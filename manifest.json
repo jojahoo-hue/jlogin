@@ -1,5 +1,5 @@
 {
-  "total": 1572,
+  "total": 1578,
   "artefacts": [
     {
       "path": "gallery/scribes/attractor-silhouette.svg",
@@ -9432,6 +9432,42 @@
       "name": "spirograph",
       "ext": "svg",
       "date": "2026-11-27"
+    },
+    {
+      "path": "gallery/routine/2026-11-29/forest.png",
+      "name": "forest",
+      "ext": "png",
+      "date": "2026-11-29"
+    },
+    {
+      "path": "gallery/routine/2026-11-29/forest.svg",
+      "name": "forest",
+      "ext": "svg",
+      "date": "2026-11-29"
+    },
+    {
+      "path": "gallery/routine/2026-11-29/harmonograph.svg",
+      "name": "harmonograph",
+      "ext": "svg",
+      "date": "2026-11-29"
+    },
+    {
+      "path": "gallery/routine/2026-11-29/mandala.svg",
+      "name": "mandala",
+      "ext": "svg",
+      "date": "2026-11-29"
+    },
+    {
+      "path": "gallery/routine/2026-11-29/metatron.svg",
+      "name": "metatron",
+      "ext": "svg",
+      "date": "2026-11-29"
+    },
+    {
+      "path": "gallery/routine/2026-11-29/spirograph.svg",
+      "name": "spirograph",
+      "ext": "svg",
+      "date": "2026-11-29"
     }
   ]
 }
