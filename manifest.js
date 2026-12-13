@@ -1,5 +1,5 @@
 const MANIFEST = {
-  "total": 1770,
+  "total": 1776,
   "artefacts": [
     {
       "path": "gallery/scribes/attractor-silhouette.svg",
@@ -10620,6 +10620,42 @@ const MANIFEST = {
       "name": "superformula",
       "ext": "svg",
       "date": "2026-12-12"
+    },
+    {
+      "path": "gallery/routine/2026-12-13/flower.svg",
+      "name": "flower",
+      "ext": "svg",
+      "date": "2026-12-13"
+    },
+    {
+      "path": "gallery/routine/2026-12-13/horse.png",
+      "name": "horse",
+      "ext": "png",
+      "date": "2026-12-13"
+    },
+    {
+      "path": "gallery/routine/2026-12-13/horse.svg",
+      "name": "horse",
+      "ext": "svg",
+      "date": "2026-12-13"
+    },
+    {
+      "path": "gallery/routine/2026-12-13/sri-yantra.svg",
+      "name": "sri-yantra",
+      "ext": "svg",
+      "date": "2026-12-13"
+    },
+    {
+      "path": "gallery/routine/2026-12-13/streamlines.svg",
+      "name": "streamlines",
+      "ext": "svg",
+      "date": "2026-12-13"
+    },
+    {
+      "path": "gallery/routine/2026-12-13/superformula.svg",
+      "name": "superformula",
+      "ext": "svg",
+      "date": "2026-12-13"
     }
   ]
 };
