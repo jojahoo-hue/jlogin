@@ -1,5 +1,5 @@
 const MANIFEST = {
-  "total": 1818,
+  "total": 1824,
   "artefacts": [
     {
       "path": "gallery/scribes/attractor-silhouette.svg",
@@ -10,6 +10,12 @@ const MANIFEST = {
     {
       "path": "gallery/stencils/enneagram-silhouette.svg",
       "name": "enneagram-silhouette",
+      "ext": "svg",
+      "date": ""
+    },
+    {
+      "path": "gallery/routine/2026-12-21b/flower.svg",
+      "name": "flower",
       "ext": "svg",
       "date": ""
     },
@@ -35,6 +41,18 @@ const MANIFEST = {
       "path": "gallery/horse.png",
       "name": "horse",
       "ext": "png",
+      "date": ""
+    },
+    {
+      "path": "gallery/routine/2026-12-21b/horse.png",
+      "name": "horse",
+      "ext": "png",
+      "date": ""
+    },
+    {
+      "path": "gallery/routine/2026-12-21b/horse.svg",
+      "name": "horse",
+      "ext": "svg",
       "date": ""
     },
     {
@@ -92,14 +110,32 @@ const MANIFEST = {
       "date": ""
     },
     {
+      "path": "gallery/routine/2026-12-21b/sri-yantra.svg",
+      "name": "sri-yantra",
+      "ext": "svg",
+      "date": ""
+    },
+    {
       "path": "gallery/stencils/sri-yantra-silhouette.svg",
       "name": "sri-yantra-silhouette",
       "ext": "svg",
       "date": ""
     },
     {
+      "path": "gallery/routine/2026-12-21b/streamlines.svg",
+      "name": "streamlines",
+      "ext": "svg",
+      "date": ""
+    },
+    {
       "path": "gallery/scribes/streamlines-silhouette.svg",
       "name": "streamlines-silhouette",
+      "ext": "svg",
+      "date": ""
+    },
+    {
+      "path": "gallery/routine/2026-12-21b/superformula.svg",
+      "name": "superformula",
       "ext": "svg",
       "date": ""
     },
