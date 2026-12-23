@@ -225,6 +225,50 @@ class TestCliList(unittest.TestCase):
         self.assertIn("sri-yantra", result.stdout)
 
 
+class TestOriginal(unittest.TestCase):
+    def test_new_reproducible_and_distinct(self):
+        import tempfile
+        from mathart.original import SEUIL, creer, proximite
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            for d in range(1, 13):
+                creer(f"2027-01-{d:02d}", 3, 400, a)
+                creer(f"2027-01-{d:02d}", 3, 400, b)
+            from mathart.original import lire_registre
+            reg = lire_registre(a)
+            self.assertEqual(reg, lire_registre(b))
+            self.assertGreaterEqual(len(reg), 30)
+            files = [open(os.path.join(a, p["id"] + ".svg")).read() for p in reg]
+            self.assertEqual(len(set(files)), len(reg))
+            for i, p in enumerate(reg):
+                for q in reg[:i]:
+                    if p["famille"] == q["famille"]:
+                        self.assertLess(proximite(p["empreinte"], q["empreinte"]), SEUIL)
+
+    def test_manifest_matches_page(self):
+        import json
+        import tempfile
+        from mathart.original import creer
+        from mathart.site import build_manifest
+        with tempfile.TemporaryDirectory() as d:
+            creer("2027-01-01", 2, 400, os.path.join(d, "gallery", "originaux"))
+            build_manifest(d)
+            m = json.load(open(os.path.join(d, "manifest.json")))
+            self.assertEqual(m["count"], 2)
+            for k in ("items", "types", "formats", "families"):
+                self.assertIn(k, m)
+
+    def test_vitrine_only_selected(self):
+        import tempfile
+        from mathart.original import creer
+        from mathart.vitrine import construire
+        with tempfile.TemporaryDirectory() as d:
+            ids = [p["id"] for p in creer("2027-01-01", 3, 400, d)]
+            sel = os.path.join(d, "selection.txt")
+            open(sel, "w").write(f"{ids[0]} | Titre\n")
+            construire(sel, d, os.path.join(d, "dist"))
+            self.assertEqual(os.listdir(os.path.join(d, "dist", "oeuvres")), [ids[0] + ".svg"])
+
+
 if __name__ == "__main__":
     loader = unittest.TestLoader()
     suite = loader.loadTestsFromModule(sys.modules[__name__])

@@ -1,0 +1,68 @@
+[
+ {
+  "id": "2026-12-23-superformule-e71160",
+  "date": "2026-12-23",
+  "famille": "superformule",
+  "graine": "2026-12-23/0/superformule/0",
+  "params": {
+   "m": 12,
+   "n1": 5.78,
+   "n2": 3.87,
+   "n3": 5.46,
+   "echos": 16,
+   "torsion": 0.395
+  },
+  "palette": "encre",
+  "trait": 0.0017,
+  "proximite_max": 0.0,
+  "empreinte": "00000000996006a80000000000000005acfa9bcd500000000000000abcbebbbed00000000009dddcaacecbaecb99a000000cacecbbbdec9ebbddd000000d9bbedbbacaded99af000000d9d9cdbaddeadbdcfd00008eddd9dadcbc9cbdadeba809cecdeecdaeccdcd9ceabba999cc9dabeeaacadbceaacaca5cb9d9e9daccddadcacacce509bcdbdcccdbabcccebdeea009edeaeacbcbcecedddedcb05fddbbaddbdccdad9e9e9ba59cabbbecbe9cc9deaac9ccaa9bbabeb9ccecceadceedcdb908baecadcc9cbcead9ccee80000dfcdadaeecbcdb9d9d000000f999ced9cacadebb9d000000dddbcd9dedabbcec9d000000999cdeaabeccabddda0000000000cecabecbba000000000000005dbc9bfbc5000000000000000996006a800000000"
+ },
+ {
+  "id": "2026-12-23-harmonographe-42886b",
+  "date": "2026-12-23",
+  "famille": "harmonographe",
+  "graine": "2026-12-23/1/harmonographe/0",
+  "params": {
+   "fx": [
+    4,
+    5
+   ],
+   "fy": [
+    5,
+    4
+   ],
+   "desaccord": [
+    -0.0089,
+    0.0081,
+    0.0086,
+    -0.0095
+   ],
+   "phases": [
+    1.137,
+    5.875,
+    4.811,
+    2.476
+   ],
+   "amortissement": 0.0189
+  },
+  "palette": "nuit",
+  "trait": 0.00171,
+  "proximite_max": 0.0,
+  "empreinte": "00000000000000000000000000000001000000000000000000000002100000000000000000000000310000000000000000110000230001200000000000023100132002200000000000002331024112210000000000000134314322310000000000000013443432300111100000000122356643422212200001223344567964422222100001122223458fd7433331000000000111356ef96432000000000000024346975430000000000000132244555543210000000000222234354233332100000000212123324300122220000000110003202420000000000000000002210232000000000000000002210023100000000000000000210001200000000000000000110000010000000000000000000000000000000000000000000000000000"
+ },
+ {
+  "id": "2026-12-23-maurer-89ab8c",
+  "date": "2026-12-23",
+  "famille": "maurer",
+  "graine": "2026-12-23/2/maurer/0",
+  "params": {
+   "n": 8,
+   "d": 113,
+   "contour": true
+  },
+  "palette": "indigo",
+  "trait": 0.00251,
+  "proximite_max": 0.0,
+  "empreinte": "0000000039855893000000000000034298acca892430000000003aadefeddefedaa3000000007aeecbbccbbceea700000037cecbbb9aa9bbbcec730003baebb99a9999a99bbeab3004aecb9b97a77a79b9bcea4003deaaa99a7aa7a99aaaed3039ebb999b8a99a8b999bbe9397fbba7a7b9aa9b7a7abbf799aeb9998a9aaaa9a8999bea94cdca97a9aafeaa9a79acdc44cdba97a99affa99a79abdc48aeb9998a9aaaa9a8999bea899fcba898a9999a898abcf9929ebb999b8b99b8b999bbe9203deb9a99a8aa8a99a9bed30049ecb9b97977979b9bce94003aaebc99a9999a99cbeaa300037debbab9aa9babbed730000007adebcbccbcbeda7000000002aadefeddefedaa200000000034398acca8934300000000000002994499200000000"
+ }
+]
