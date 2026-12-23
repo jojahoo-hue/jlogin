@@ -24,7 +24,8 @@ EXTS = {".png", ".svg", ".json"}
 # motif families, for the "type" facet
 SACRED = {"wheel", "seal", "flower", "metatron", "mandala",
           "spiral", "enneagram", "sri-yantra"}
-SCRIBES = {"harmonograph", "spirograph", "lissajous", "rose",
+SCRIBES = {"harmonograph", "spirograph", "lissajous", "rose", "rosace", "maurer",
+           "superformule", "harmonographe", "epicycles", "phyllotaxie", "courants",
            "phyllotaxis", "superformula", "streamlines", "attractor"}
 WORKS = {"forest", "horse", "turbines", "turbines_exact"}
 
@@ -97,7 +98,7 @@ def scan(root: str, dirs=DEFAULT_DIRS) -> List[dict]:
         for dirpath, _, files in os.walk(base):
             for fn in sorted(files):
                 ext = os.path.splitext(fn)[1].lower()
-                if ext not in EXTS:
+                if ext not in EXTS or fn == "registre.json":
                     continue
                 abspath = os.path.join(dirpath, fn)
                 relpath = os.path.relpath(abspath, root).replace(os.sep, "/")

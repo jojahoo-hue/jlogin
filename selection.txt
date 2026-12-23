@@ -1,0 +1,2 @@
+# Œuvres à publier, une par ligne : identifiant | Titre
+# L'identifiant est le nom du fichier dans gallery/originaux/, sans .svg

@@ -4,17 +4,7 @@ import argparse
 import sys
 import os
 
-SITE_URL = "https://jojahoo-hue.github.io/jlogin"
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-def _web_url(file_path):
-    """Convert a local file path to its GitHub Pages URL, only for files inside the repo."""
-    abs_path = os.path.abspath(file_path)
-    rel = os.path.relpath(abs_path, REPO_ROOT).replace(os.sep, "/")
-    if rel.startswith(".."):
-        return None
-    return f"{SITE_URL}/{rel}"
 
 
 def cmd_sacred(args):
@@ -32,8 +22,6 @@ def cmd_sacred(args):
         kwargs["rings"] = args.rings
     out = fn(**kwargs)
     print(f"Saved: {out}")
-    if _web_url(out):
-        print(f"  Web: {_web_url(out)}")
 
 
 def cmd_plot(args):
@@ -44,8 +32,6 @@ def cmd_plot(args):
         sys.exit(1)
     out = PLOTS[name](size=args.size, out_dir=args.out)
     print(f"Saved: {out}")
-    if _web_url(out):
-        print(f"  Web: {_web_url(out)}")
 
 
 def cmd_render(args):
@@ -60,8 +46,6 @@ def cmd_render(args):
         kwargs["width"] = args.width
     out = fn(**kwargs)
     print(f"Saved: {out}")
-    if _web_url(out):
-        print(f"  Web: {_web_url(out)}")
 
 
 def cmd_trace(args):
@@ -75,44 +59,26 @@ def cmd_trace(args):
         save_formula=getattr(args, "save_formula", False),
     )
     print(f"Saved: {out}")
-    if _web_url(out):
-        print(f"  Web: {_web_url(out)}")
 
 
 def cmd_site(args):
-    import json
-    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    gallery = os.path.join(repo_root, "gallery")
-    artefacts = []
-    excluded = {"input"}
-    for root, dirs, files in os.walk(gallery):
-        dirs[:] = [d for d in dirs if d not in excluded]
-        for f in sorted(files):
-            if not f.endswith((".svg", ".png")):
-                continue
-            fp = os.path.join(root, f)
-            rel = os.path.relpath(fp, repo_root).replace(os.sep, "/")
-            parts = rel.split("/")
-            # date from path segment like routine/YYYY-MM-DD
-            date = ""
-            for p in parts:
-                if len(p) == 10 and p.count("-") == 2:
-                    date = p
-                    break
-            name, ext = os.path.splitext(f)
-            artefacts.append({"path": rel, "name": name, "ext": ext.lstrip("."), "date": date})
-    artefacts.sort(key=lambda a: (a["date"], a["name"]))
-    manifest = {"total": len(artefacts), "artefacts": artefacts}
-    manifest_path = os.path.join(repo_root, "manifest.json")
-    with open(manifest_path, "w") as fh:
-        json.dump(manifest, fh, indent=2)
-    js_path = os.path.join(repo_root, "manifest.js")
-    with open(js_path, "w") as fh:
-        fh.write("const MANIFEST = ")
-        json.dump(manifest, fh, indent=2)
-        fh.write(";\n")
-    print(f"Site updated: {len(artefacts)} artefacts indexed → manifest.json + manifest.js")
-    print(f"  Gallery: {SITE_URL}/")
+    from mathart.site import build_manifest
+    res = build_manifest(REPO_ROOT)
+    print(f"Site updated: {res['count']} artefacts indexed → manifest.json + manifest.js")
+
+
+def cmd_original(args):
+    import datetime
+    from mathart.original import creer
+    date = args.date or datetime.date.today().isoformat()
+    for p in creer(date, args.count, args.size, args.out):
+        print(f"{p['id']}  (proximité max {p['proximite_max']})")
+
+
+def cmd_vitrine(args):
+    from mathart.vitrine import construire
+    n = construire(args.selection, out=args.out, titre=args.titre)
+    print(f"{n} œuvres prêtes dans {args.out}/")
 
 
 def cmd_list(args):
@@ -196,6 +162,21 @@ def main():
     # site
     p_site = sub.add_parser("site", help="Rebuild manifest.json and manifest.js from gallery")
     p_site.set_defaults(func=cmd_site)
+
+    # original
+    p_o = sub.add_parser("original", help="Create new, never-repeated pieces")
+    p_o.add_argument("--count", type=int, default=3)
+    p_o.add_argument("--size", type=int, default=1400)
+    p_o.add_argument("--date", help="YYYY-MM-DD (default: today)")
+    p_o.add_argument("--out", default="gallery/originaux")
+    p_o.set_defaults(func=cmd_original)
+
+    # vitrine
+    p_v = sub.add_parser("vitrine", help="Build the public site from selection.txt")
+    p_v.add_argument("--selection", default="selection.txt")
+    p_v.add_argument("--out", default="dist")
+    p_v.add_argument("--titre", default="Géométries")
+    p_v.set_defaults(func=cmd_vitrine)
 
     # list
     p_list = sub.add_parser("list", help="List available works and gallery artefacts")
