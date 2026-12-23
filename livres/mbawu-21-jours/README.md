@@ -76,12 +76,16 @@ chapitres 18 et 21.
 
 ## Où est quoi
 
-```
-Notion  Manuscrits — Chapitres Rédigés   le manuscrit, source de vérité
-Notion  ChatGPT conversations            les journaux sources, filtre rik = Nza Ngai dia Nzayi
-local   livres/mbawu-21-jours/PLAN.md    cadrage éditorial et périmètre de non-divulgation
-local   livres/mbawu-21-jours/chapitres/ copie de travail, exclue de Git
-```
+| Lieu | Contenu |
+|------|---------|
+| **[Nza Ngai dia Nzayi — Manuscrit](https://app.notion.com/p/42292f894f8c8152bcfccb544e5d16bb)** | **Le livre comme livre : page de garde, sommaire ordonné, état, reste à faire** |
+| Notion, base *Manuscrits — Chapitres Rédigés* | Le texte de chaque chapitre, source de vérité |
+| Notion, base *ChatGPT conversations* | Les journaux sources, filtre `rik = Nza Ngai dia Nzayi` |
+| `livres/mbawu-21-jours/PLAN.md` | Cadrage éditorial et périmètre de non-divulgation |
+| `livres/mbawu-21-jours/chapitres/` | Copie de travail locale, exclue de Git |
+
+La page manuscrit est dans l'espace d'équipe, à côté de la base des chapitres. Elle les
+référence par mention Notion : on édite le chapitre, jamais la copie.
 
 Le dépôt `jojahoo-hue/jlogin` est **public**. Ni les chapitres ni les notes sources n'y
 sont versionnés, le `.gitignore` les bloque. Voir `PLAN.md` section 2.
