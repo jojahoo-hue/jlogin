@@ -1,5 +1,5 @@
 const MANIFEST = {
-  "total": 1872,
+  "total": 1920,
   "artefacts": [
     {
       "path": "gallery/scribes/attractor-silhouette.svg",
@@ -10664,6 +10664,24 @@ const MANIFEST = {
       "date": "2026-12-13"
     },
     {
+      "path": "gallery/routine/2026-12-13/forest.png",
+      "name": "forest",
+      "ext": "png",
+      "date": "2026-12-13"
+    },
+    {
+      "path": "gallery/routine/2026-12-13/forest.svg",
+      "name": "forest",
+      "ext": "svg",
+      "date": "2026-12-13"
+    },
+    {
+      "path": "gallery/routine/2026-12-13/harmonograph.svg",
+      "name": "harmonograph",
+      "ext": "svg",
+      "date": "2026-12-13"
+    },
+    {
       "path": "gallery/routine/2026-12-13/horse.png",
       "name": "horse",
       "ext": "png",
@@ -10672,6 +10690,24 @@ const MANIFEST = {
     {
       "path": "gallery/routine/2026-12-13/horse.svg",
       "name": "horse",
+      "ext": "svg",
+      "date": "2026-12-13"
+    },
+    {
+      "path": "gallery/routine/2026-12-13/mandala.svg",
+      "name": "mandala",
+      "ext": "svg",
+      "date": "2026-12-13"
+    },
+    {
+      "path": "gallery/routine/2026-12-13/metatron.svg",
+      "name": "metatron",
+      "ext": "svg",
+      "date": "2026-12-13"
+    },
+    {
+      "path": "gallery/routine/2026-12-13/spirograph.svg",
+      "name": "spirograph",
       "ext": "svg",
       "date": "2026-12-13"
     },
@@ -10692,6 +10728,78 @@ const MANIFEST = {
       "name": "superformula",
       "ext": "svg",
       "date": "2026-12-13"
+    },
+    {
+      "path": "gallery/routine/2026-12-14/flower.svg",
+      "name": "flower",
+      "ext": "svg",
+      "date": "2026-12-14"
+    },
+    {
+      "path": "gallery/routine/2026-12-14/forest.png",
+      "name": "forest",
+      "ext": "png",
+      "date": "2026-12-14"
+    },
+    {
+      "path": "gallery/routine/2026-12-14/forest.svg",
+      "name": "forest",
+      "ext": "svg",
+      "date": "2026-12-14"
+    },
+    {
+      "path": "gallery/routine/2026-12-14/harmonograph.svg",
+      "name": "harmonograph",
+      "ext": "svg",
+      "date": "2026-12-14"
+    },
+    {
+      "path": "gallery/routine/2026-12-14/horse.png",
+      "name": "horse",
+      "ext": "png",
+      "date": "2026-12-14"
+    },
+    {
+      "path": "gallery/routine/2026-12-14/horse.svg",
+      "name": "horse",
+      "ext": "svg",
+      "date": "2026-12-14"
+    },
+    {
+      "path": "gallery/routine/2026-12-14/mandala.svg",
+      "name": "mandala",
+      "ext": "svg",
+      "date": "2026-12-14"
+    },
+    {
+      "path": "gallery/routine/2026-12-14/metatron.svg",
+      "name": "metatron",
+      "ext": "svg",
+      "date": "2026-12-14"
+    },
+    {
+      "path": "gallery/routine/2026-12-14/spirograph.svg",
+      "name": "spirograph",
+      "ext": "svg",
+      "date": "2026-12-14"
+    },
+    {
+      "path": "gallery/routine/2026-12-14/sri-yantra.svg",
+      "name": "sri-yantra",
+      "ext": "svg",
+      "date": "2026-12-14"
+    },
+    {
+      "path": "gallery/routine/2026-12-14/streamlines.svg",
+      "name": "streamlines",
+      "ext": "svg",
+      "date": "2026-12-14"
+    },
+    {
+      "path": "gallery/routine/2026-12-14/superformula.svg",
+      "name": "superformula",
+      "ext": "svg",
+      "date": "2026-12-14"
     },
     {
       "path": "gallery/routine/2026-12-15/flower.svg",
@@ -10766,6 +10874,150 @@ const MANIFEST = {
       "date": "2026-12-15"
     },
     {
+      "path": "gallery/routine/2026-12-16/flower.svg",
+      "name": "flower",
+      "ext": "svg",
+      "date": "2026-12-16"
+    },
+    {
+      "path": "gallery/routine/2026-12-16/forest.png",
+      "name": "forest",
+      "ext": "png",
+      "date": "2026-12-16"
+    },
+    {
+      "path": "gallery/routine/2026-12-16/forest.svg",
+      "name": "forest",
+      "ext": "svg",
+      "date": "2026-12-16"
+    },
+    {
+      "path": "gallery/routine/2026-12-16/harmonograph.svg",
+      "name": "harmonograph",
+      "ext": "svg",
+      "date": "2026-12-16"
+    },
+    {
+      "path": "gallery/routine/2026-12-16/horse.png",
+      "name": "horse",
+      "ext": "png",
+      "date": "2026-12-16"
+    },
+    {
+      "path": "gallery/routine/2026-12-16/horse.svg",
+      "name": "horse",
+      "ext": "svg",
+      "date": "2026-12-16"
+    },
+    {
+      "path": "gallery/routine/2026-12-16/mandala.svg",
+      "name": "mandala",
+      "ext": "svg",
+      "date": "2026-12-16"
+    },
+    {
+      "path": "gallery/routine/2026-12-16/metatron.svg",
+      "name": "metatron",
+      "ext": "svg",
+      "date": "2026-12-16"
+    },
+    {
+      "path": "gallery/routine/2026-12-16/spirograph.svg",
+      "name": "spirograph",
+      "ext": "svg",
+      "date": "2026-12-16"
+    },
+    {
+      "path": "gallery/routine/2026-12-16/sri-yantra.svg",
+      "name": "sri-yantra",
+      "ext": "svg",
+      "date": "2026-12-16"
+    },
+    {
+      "path": "gallery/routine/2026-12-16/streamlines.svg",
+      "name": "streamlines",
+      "ext": "svg",
+      "date": "2026-12-16"
+    },
+    {
+      "path": "gallery/routine/2026-12-16/superformula.svg",
+      "name": "superformula",
+      "ext": "svg",
+      "date": "2026-12-16"
+    },
+    {
+      "path": "gallery/routine/2026-12-17/flower.svg",
+      "name": "flower",
+      "ext": "svg",
+      "date": "2026-12-17"
+    },
+    {
+      "path": "gallery/routine/2026-12-17/forest.png",
+      "name": "forest",
+      "ext": "png",
+      "date": "2026-12-17"
+    },
+    {
+      "path": "gallery/routine/2026-12-17/forest.svg",
+      "name": "forest",
+      "ext": "svg",
+      "date": "2026-12-17"
+    },
+    {
+      "path": "gallery/routine/2026-12-17/harmonograph.svg",
+      "name": "harmonograph",
+      "ext": "svg",
+      "date": "2026-12-17"
+    },
+    {
+      "path": "gallery/routine/2026-12-17/horse.png",
+      "name": "horse",
+      "ext": "png",
+      "date": "2026-12-17"
+    },
+    {
+      "path": "gallery/routine/2026-12-17/horse.svg",
+      "name": "horse",
+      "ext": "svg",
+      "date": "2026-12-17"
+    },
+    {
+      "path": "gallery/routine/2026-12-17/mandala.svg",
+      "name": "mandala",
+      "ext": "svg",
+      "date": "2026-12-17"
+    },
+    {
+      "path": "gallery/routine/2026-12-17/metatron.svg",
+      "name": "metatron",
+      "ext": "svg",
+      "date": "2026-12-17"
+    },
+    {
+      "path": "gallery/routine/2026-12-17/spirograph.svg",
+      "name": "spirograph",
+      "ext": "svg",
+      "date": "2026-12-17"
+    },
+    {
+      "path": "gallery/routine/2026-12-17/sri-yantra.svg",
+      "name": "sri-yantra",
+      "ext": "svg",
+      "date": "2026-12-17"
+    },
+    {
+      "path": "gallery/routine/2026-12-17/streamlines.svg",
+      "name": "streamlines",
+      "ext": "svg",
+      "date": "2026-12-17"
+    },
+    {
+      "path": "gallery/routine/2026-12-17/superformula.svg",
+      "name": "superformula",
+      "ext": "svg",
+      "date": "2026-12-17"
+    },
+    {
       "path": "gallery/routine/2026-12-18/flower.svg",
       "name": "flower",
       "ext": "svg",
@@ -10836,6 +11088,42 @@ const MANIFEST = {
       "name": "superformula",
       "ext": "svg",
       "date": "2026-12-18"
+    },
+    {
+      "path": "gallery/routine/2026-12-19/forest.png",
+      "name": "forest",
+      "ext": "png",
+      "date": "2026-12-19"
+    },
+    {
+      "path": "gallery/routine/2026-12-19/forest.svg",
+      "name": "forest",
+      "ext": "svg",
+      "date": "2026-12-19"
+    },
+    {
+      "path": "gallery/routine/2026-12-19/harmonograph.svg",
+      "name": "harmonograph",
+      "ext": "svg",
+      "date": "2026-12-19"
+    },
+    {
+      "path": "gallery/routine/2026-12-19/mandala.svg",
+      "name": "mandala",
+      "ext": "svg",
+      "date": "2026-12-19"
+    },
+    {
+      "path": "gallery/routine/2026-12-19/metatron.svg",
+      "name": "metatron",
+      "ext": "svg",
+      "date": "2026-12-19"
+    },
+    {
+      "path": "gallery/routine/2026-12-19/spirograph.svg",
+      "name": "spirograph",
+      "ext": "svg",
+      "date": "2026-12-19"
     },
     {
       "path": "gallery/routine/2026-12-20/flower.svg",
