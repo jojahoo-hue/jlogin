@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bibliothèque de mouvements (outil de développement)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #e9e7e1; overflow: hidden; font: 12px/1.2 system-ui, sans-serif; color: #1c1c1c; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .tag { position: absolute; transform: translate(-50%, 0); white-space: nowrap; background: rgba(255, 255, 255, 0.78); padding: 1px 4px; border-radius: 3px; }
+  #info { position: absolute; left: 8px; top: 6px; background: rgba(255, 255, 255, 0.8); padding: 3px 6px; border-radius: 3px; max-width: 96%; }
+</style>
+<script type="importmap">{"imports":{"three":"../vendor/three/three.module.js","three/addons/":"../vendor/three/addons/"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info"></div>
+<script type="module">
+// Development viewer of the motion library: the canonical skeleton as a solid stick figure.
+//   ?clip=<name>&t=<seconds>[&view=persp|side|front|back|top][&mirror=1][&play=1]
+//   ?sheet=<name>&n=12[&from=s&to=s][&mirror=1][&travel=1][&dx=m]   contact sheet: side views above, front views below
+//                                    (travel=1 keeps the horizontal displacement of the hips)
+//   ?all=1[&view=front|side|persp]                           one representative pose of every clip, labelled
+// Left limbs are red, right limbs blue. window.__ready is true once the picture is drawn.
+import * as THREE from 'three';
+import { loadMotionLibrary, createPose, samplePose, poseJointPositions } from '../js/game/render/athlete/motion/library.js';
+
+const params = new URLSearchParams(location.search);
+const canvas = document.getElementById('c');
+const info = document.getElementById('info');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(1);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xe9e7e1);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 2.4));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.position.set(2, 5, 6);
+scene.add(sun);
+
+const COLORS = { L: 0xc8402e, R: 0x2f62c8, C: 0x4a4a48 };
+const mats = {};
+for (const k of Object.keys(COLORS)) mats[k] = new THREE.MeshStandardMaterial({ color: COLORS[k], roughness: 0.7, metalness: 0 });
+const floorMat = new THREE.MeshStandardMaterial({ color: 0xbdb8ac, roughness: 1, metalness: 0 });
+const sideOf = (name) => (name.endsWith('L') ? 'L' : name.endsWith('R') ? 'R' : 'C');
+
+// Geometry of one bone in the T-pose, origin at its joint. Rotating it by the pose quaternion of the
+// joint gives the bone in the pose, twist included (hands are flat, the trunk is wide).
+function boneGeometry(joint, H) {
+  const len = joint.length * H;
+  const d = new THREE.Vector3(...joint.dir);
+  const n = joint.name;
+  let g;
+  if (n === 'head') {
+    g = new THREE.SphereGeometry(0.105, 20, 14);
+    g.scale(0.88, 1.08, 1);
+    g.translate(0, 0.1, 0.02);
+    const nose = new THREE.ConeGeometry(0.022, 0.07, 10);
+    nose.rotateX(Math.PI / 2);
+    nose.translate(0, 0.09, 0.135);
+    return [g, nose];
+  }
+  if (n.startsWith('hand')) {
+    g = new THREE.BoxGeometry(len, 0.03, 0.085);
+    g.translate(d.x * len / 2, 0, 0);
+    const thumb = new THREE.BoxGeometry(0.03, 0.025, 0.06);
+    thumb.translate(d.x * len * 0.3, 0, 0.07);
+    return [g, thumb];
+  }
+  if (n.startsWith('foot')) {
+    // Sole from the heel to the ball of the foot, flat on the floor in the T-pose.
+    g = new THREE.BoxGeometry(0.085, 0.05, 0.2);
+    g.translate(0, d.y * len + 0.005, 0.045);
+    return [g];
+  }
+  if (n.startsWith('toes')) {
+    g = new THREE.BoxGeometry(0.085, 0.035, len);
+    g.translate(0, -0.002, len / 2);
+    return [g];
+  }
+  if (n === 'hips') { g = new THREE.BoxGeometry(0.3, 0.14, 0.17); g.translate(0, 0.03, 0); return [g]; }
+  if (n === 'spine' || n === 'chest') { g = new THREE.BoxGeometry(0.25, len * 0.92, 0.16); g.translate(0, len / 2, 0); return [g]; }
+  if (n === 'upperChest') { g = new THREE.BoxGeometry(0.34, len * 0.95, 0.18); g.translate(0, len / 2, 0); return [g]; }
+  const radius = n.startsWith('thigh') ? 0.062 : n.startsWith('shin') ? 0.046 : n.startsWith('upperArm') ? 0.042 : n.startsWith('forearm') ? 0.034 : 0.036;
+  g = new THREE.CapsuleGeometry(radius, Math.max(0.01, len - radius), 6, 12);
+  g.translate(0, len / 2, 0);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d));
+  return [g];
+}
+
+function makeFigure(lib) {
+  const H = lib.hipHeight;
+  const group = new THREE.Group();
+  const parts = lib.joints.map((joint) => {
+    const node = new THREE.Group();
+    for (const g of boneGeometry(joint, H)) node.add(new THREE.Mesh(g, mats[sideOf(joint.name)]));
+    group.add(node);
+    return node;
+  });
+  const pos = new Float32Array(lib.joints.length * 3);
+  return {
+    group,
+    apply(pose, keepTravel) {
+      poseJointPositions(lib, pose, pos, H);
+      const ox = keepTravel ? 0 : pos[0];
+      const oz = keepTravel ? 0 : pos[2];
+      for (let j = 0; j < parts.length; j++) {
+        parts[j].position.set(pos[j * 3] - ox, pos[j * 3 + 1], pos[j * 3 + 2] - oz);
+        parts[j].quaternion.set(pose.rot[j * 4], pose.rot[j * 4 + 1], pose.rot[j * 4 + 2], pose.rot[j * 4 + 3]);
+      }
+    },
+  };
+}
+
+function floorStrip(x0, x1, y, z0, z1) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.02, z1 - z0), floorMat);
+  m.position.set((x0 + x1) / 2, y - 0.01, (z0 + z1) / 2);
+  scene.add(m);
+  return m;
+}
+
+const tags = [];
+function tag(text, x, y, z) { tags.push({ text, v: new THREE.Vector3(x, y, z) }); }
+function placeTags(camera) {
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  for (const t of tags) {
+    const p = t.v.clone().project(camera);
+    const el = document.createElement('div');
+    el.className = 'tag';
+    el.textContent = t.text;
+    el.style.left = `${((p.x + 1) / 2) * w}px`;
+    el.style.top = `${((1 - p.y) / 2) * h}px`;
+    document.body.appendChild(el);
+  }
+}
+
+function ortho(cx, cy, width, height, dir) {
+  const aspect = canvas.clientWidth / canvas.clientHeight;
+  let w = width;
+  let h = height;
+  if (w / h < aspect) w = h * aspect; else h = w / aspect;
+  const cam = new THREE.OrthographicCamera(-w / 2, w / 2, h / 2, -h / 2, 0.1, 200);
+  cam.position.set(cx + dir[0] * 50, cy + dir[1] * 50, dir[2] * 50);
+  cam.lookAt(cx, cy, 0);
+  return cam;
+}
+
+function eventLabel(clip, t) {
+  const hit = Object.entries(clip.events).filter(([, v]) => Math.abs(v - t) < 0.5 / clip.fps + 1e-6).map(([k]) => k);
+  return hit.length ? ` [${hit.join(', ')}]` : '';
+}
+
+async function main() {
+  const lib = await loadMotionLibrary(new URL('../assets/motion/', import.meta.url));
+  const mirror = params.get('mirror') === '1';
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  renderer.setSize(w, h, false);
+  const pose = createPose(lib);
+  let camera;
+
+  if (params.get('all')) {
+    const names = lib.clipNames;
+    const view = params.get('view') || 'persp';
+    const cols = Math.ceil(Math.sqrt(names.length * 1.9));
+    const rows = Math.ceil(names.length / cols);
+    const dx = 1.5;
+    const dy = 2.45;
+    names.forEach((name, i) => {
+      const clip = lib.clips[name];
+      const ev = clip.events;
+      const t = ev.release ?? ev.apex ?? ev.peak ?? ev.contact ?? clip.duration * (clip.kind === 'cycle' ? 0.25 : 0.5);
+      const fig = makeFigure(lib);
+      fig.apply(samplePose(clip, t, pose, { mirror }), false);
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      fig.group.position.set(col * dx, -row * dy, 0);
+      fig.group.rotation.y = view === 'side' ? Math.PI / 2 : view === 'persp' ? 0.6 : 0;
+      scene.add(fig.group);
+      tag(`${name} (${clip.kind}, ${clip.duration.toFixed(2)} s)`, col * dx, -row * dy - 0.06, 0);
+    });
+    for (let r = 0; r < rows; r++) floorStrip(-0.8, (cols - 1) * dx + 0.8, -r * dy, -0.6, 0.6);
+    camera = ortho(((cols - 1) * dx) / 2, -((rows - 1) * dy) / 2 + 0.95, cols * dx + 0.3, rows * dy + 0.2, [0, 0.12, 1]);
+    info.textContent = `${names.length} mouvements, vue ${view}`;
+  } else if (params.get('sheet')) {
+    const name = params.get('sheet');
+    const clip = lib.clips[name];
+    if (!clip) throw new Error(`Unknown clip ${name}. Known: ${lib.clipNames.join(', ')}`);
+    const n = Math.max(2, Math.min(40, parseInt(params.get('n') || '12', 10)));
+    const span = clip.kind === 'cycle' ? clip.duration * (1 - 1 / n) : clip.duration;
+    const from = parseFloat(params.get('from') || '0');
+    const to = params.has('to') ? parseFloat(params.get('to')) : from + (params.has('from') ? clip.duration - from : span);
+    const travel = params.get('travel') === '1';
+    const dx = parseFloat(params.get('dx') || '1.3');
+    // Row height follows the highest joint of the clip (jumps, raised arms).
+    const probe = new Float32Array(lib.joints.length * 3);
+    let top = 1.9;
+    for (let i = 0; i < n; i++) {
+      poseJointPositions(lib, samplePose(clip, from + ((to - from) * i) / (n - 1), pose, { mirror }), probe, lib.hipHeight);
+      for (let j = 1; j < probe.length; j += 3) top = Math.max(top, probe[j] + 0.25);
+    }
+    const rowY = top + 0.6;
+    for (let i = 0; i < n; i++) {
+      const t = from + ((to - from) * i) / (n - 1);
+      samplePose(clip, t, pose, { mirror });
+      const side = makeFigure(lib);
+      side.apply(pose, travel);
+      side.group.rotation.y = Math.PI / 2; // forward (+Z) towards the right of the screen
+      side.group.position.set(i * dx, rowY, 0);
+      scene.add(side.group);
+      const front = makeFigure(lib);
+      front.apply(pose, travel);
+      front.group.position.set(i * dx, 0, 0);
+      scene.add(front.group);
+      const label = clip.kind === 'cycle' ? `φ ${(t / clip.duration).toFixed(2)}` : `${t.toFixed(2)} s${eventLabel(clip, t)}`;
+      tag(label, i * dx, rowY - 0.05, 0);
+    }
+    floorStrip(-0.8, (n - 1) * dx + 0.8, rowY, -0.5, 0.5);
+    floorStrip(-0.8, (n - 1) * dx + 0.8, 0, -0.5, 0.5);
+    camera = ortho(((n - 1) * dx) / 2, rowY / 2 + top / 2 - 0.1, n * dx + 0.2, rowY + top + 0.25, [0, 0.06, 1]);
+    info.textContent = `${name} (${clip.kind}, ${clip.duration.toFixed(2)} s, ${clip.frames} images, source CMU ${clip.source.clip})`
+      + ` vitesse ${clip.speed.toFixed(2)} m/s${mirror ? ', miroir' : ''} : profil en haut, face en bas`;
+  } else {
+    const name = params.get('clip') || lib.clipNames[0];
+    const clip = lib.clips[name];
+    if (!clip) throw new Error(`Unknown clip ${name}. Known: ${lib.clipNames.join(', ')}`);
+    const view = params.get('view') || 'persp';
+    const fig = makeFigure(lib);
+    scene.add(fig.group);
+    const grid = new THREE.GridHelper(10, 20, 0x777777, 0xaaaaaa);
+    scene.add(grid);
+    const dirs = { side: [1, 0.05, 0], front: [0, 0.05, 1], back: [0, 0.05, -1], top: [0, 1, 0.001], persp: [0.75, 0.35, 1] };
+    const d = new THREE.Vector3(...(dirs[view] || dirs.persp)).normalize();
+    camera = new THREE.PerspectiveCamera(30, w / h, 0.1, 100);
+    const show = (t) => {
+      samplePose(clip, t, pose, { mirror });
+      fig.apply(pose, true);
+      const cx = pose.hips[0] * lib.hipHeight;
+      const cz = pose.hips[2] * lib.hipHeight;
+      camera.position.set(cx + d.x * 6, 0.95 + d.y * 6, cz + d.z * 6);
+      camera.lookAt(cx, 0.95, cz);
+      info.textContent = `${name} t = ${t.toFixed(3)} s / ${clip.duration.toFixed(2)} s${eventLabel(clip, t)}`;
+      renderer.render(scene, camera);
+    };
+    const t0 = parseFloat(params.get('t') || '0');
+    show(t0);
+    if (params.get('play') === '1') {
+      let start = null;
+      const total = clip.duration + (clip.kind === 'cycle' ? 0 : 0.6);
+      renderer.setAnimationLoop((ts) => {
+        if (start === null) start = ts;
+        show(((ts - start) / 1000) % total);
+      });
+    }
+    window.__ready = true;
+    return;
+  }
+  renderer.render(scene, camera);
+  placeTags(camera);
+  window.__ready = true;
+}
+
+main().catch((err) => {
+  info.textContent = `Erreur : ${err.message}`;
+  window.__error = String(err && err.stack ? err.stack : err);
+  window.__ready = true;
+  throw err;
+});
+</script>
+</body>
+</html>
