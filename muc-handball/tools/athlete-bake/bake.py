@@ -46,7 +46,7 @@ PRECISION = {'skin': (1.0e-4, 2.5e-4), 'eyes': (1.0e-4, 2.0e-4), 'kit': (2.0e-4,
 # Which level each quality tier uses for body.setDetail(0 | 1 | 2).
 TIERS = {'ultra': [0, 1, 3], 'high': [0, 1, 3], 'medium': [0, 2, 3], 'low': [2, 3, 3]}
 SKIN_SIZE = {'ultra': 2048, 'high': 2048, 'medium': 1024, 'low': 1024}
-BROWS = ['eyebrow001', 'eyebrow004', 'eyebrow009']
+BROWS = ['eyebrow001', 'eyebrow004', 'eyebrow009', 'eyebrow010', 'eyebrow012', 'eyebrow003']
 LASHES = 'eyelashes01'
 SHOES = 'shoes02'
 
@@ -72,9 +72,51 @@ def strip_part(src, rig, folder, name, part_name, slot):
     return part
 
 
+LASH_INFO = {}  # fields of the eyelash cards, filled by the first category baked (same cards for both)
+
+
+def lash_fields(lash, pos, eyes_pos):
+    """For the eyelash cards: (source uv, tris, t, upper) with t = 0 on the lid .. 1 at the tips of
+    the lashes and upper = 1 for the lashes of the upper lid."""
+    n = len(pos)
+    parent = np.arange(n)
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    # Vertices at the same place belong together even across a texture seam.
+    key = {}
+    for i in range(n):
+        k = tuple(np.round(pos[i] * 2e3).astype(np.int64))
+        if k in key:
+            parent[find(i)] = find(key[k])
+        else:
+            key[k] = i
+    for a, b, c in lash.tris:
+        parent[find(a)] = find(b)
+        parent[find(c)] = find(b)
+    root = np.array([find(i) for i in range(n)])
+    t = np.zeros(n)
+    upper = np.zeros(n)
+    for r in np.unique(root):
+        sel = np.where(root == r)[0]
+        side = eyes_pos[np.sign(eyes_pos[:, 0]) == np.sign(pos[sel, 0].mean())]
+        centre = side.mean(axis=0)
+        for half in (1, -1):  # an eye's upper and lower lashes may be one piece
+            hs = sel[(pos[sel, 1] - centre[1]) * half >= 0]
+            if not len(hs):
+                continue
+            dist = np.linalg.norm(pos[hs] - centre, axis=1)
+            t[hs] = (dist - dist.min()) / max(float(np.ptp(dist)), 1e-9)
+            upper[hs] = 1.0 if half > 0 else 0.0
+    return lash.local_uv, lash.tris, t, upper
+
+
 def eye_up_dirs(eyes, pos):
-    """For each eyeball of the eye texture: the texture-space direction of "up and towards the
-    player's left" (where the key light usually is), found from the mesh around the pupil."""
+    """For each eyeball of the eye texture: the texture-space directions of "up" and of "up and towards
+    the player's left" (where the key light usually is), found from the mesh around the pupil."""
     u0, v0, u1, v1 = parts.EYE_RECT
     uv = (eyes.uv - [u0, v0]) / [u1 - u0, v1 - v0]
     dirs = [None, None]
@@ -88,9 +130,11 @@ def eye_up_dirs(eyes, pos):
         jac, *_ = np.linalg.lstsq(a, b, rcond=None)  # (2, 2): d(uv) = d(xy) @ jac
         d = np.array([0.5, 0.86]) @ jac
         d /= np.linalg.norm(d)
+        up = np.array([0.0, 1.0]) @ jac
+        up /= np.linalg.norm(up)
         px = np.array([uv[pupil, 0] * 1024, (1 - uv[pupil, 1]) * 1024])
         which = int(np.argmin([np.linalg.norm(px - np.array(c)) for c in textures.IRIS_CENTRES]))
-        dirs[which] = (float(d[0]), float(d[1]))
+        dirs[which] = (float(up[0]), float(up[1]), float(d[0]), float(d[1]))
     return dirs
 
 
@@ -152,11 +196,11 @@ def build_category(src, cat, log):
         kits[outfit] = garments.Kit(src, rig, reg, cat, outfit, shoe)
         plist.append(kits[outfit].build_part())
     scalp = scalp_mask(src, cat, skin, plist[1], rig, ref)
-    hair_map, hair_src = hairstyles.build(src, rig, reg, cat, plist, scalp)
+    hair_map = hairstyles.build(skin, rig, ref, cat, plist, scalp)
     for i, name in enumerate(BROWS):
         plist.append(strip_part(src, rig, 'eyebrows', name, f'brows_{i}', f'brow{i}'))
     plist.append(strip_part(src, rig, 'eyelashes', LASHES, 'lashes', 'lashes'))
-    return {'model': model, 'rig': rig, 'reg': reg, 'parts': plist, 'hair': hair_map, 'hair_src': hair_src, 'guides': kits['field'].guides}
+    return {'model': model, 'rig': rig, 'reg': reg, 'parts': plist, 'hair': hair_map, 'guides': kits['field'].guides}
 
 
 def bake_category(src, cat, out_dir, log, with_textures=True):
@@ -175,12 +219,14 @@ def bake_category(src, cat, out_dir, log, with_textures=True):
     tex_dir = os.path.join(src.dist, 'skins', 'textures')
     variants = [('dark', f'young_darkskinned_{tone}_diffuse.png'), ('light', f'young_lightskinned_{tone}_diffuse.png')]
     eyes_ref = ref_pos['eyes']
+    if 'fields' not in LASH_INFO:
+        LASH_INFO['fields'] = lash_fields([p for p in plist if p.name == 'lashes'][0], ref_pos['lashes'], eyes_ref)
     log(f'[{cat}] scalp vertices: {(skin.mask > 0.5).sum()} of {skin.nv}')
 
     # Levels of detail.
     lods = {}
     for p in plist:
-        targets = BUDGET[family(p.name)]
+        targets = p.budget or BUDGET[family(p.name)]
         if targets[0] >= len(p.tris) and all(t == 0 for t in targets[1:]):
             res = [(p.tris, p.tri_group)] + [(p.tris[:0], p.tri_group[:0])] * (LEVELS - 1)
         else:
@@ -226,6 +272,12 @@ def bake_category(src, cat, out_dir, log, with_textures=True):
         total = 0
         for p in plist:
             tris, groups = lods[p.name][lv]
+            hair = dict(p.hair) if p.hair else None
+            if hair and 'layers' in hair:  # shells: the runtime extrudes this many layers at this level
+                hair['layers'] = hair['layers'][lv]
+                hair['hmax'] = hair['hmax'][lv]
+                if hair['layers'] == 0:
+                    continue
             if len(tris) == 0:
                 continue
             used, inv = np.unique(tris.reshape(-1), return_inverse=True)
@@ -253,6 +305,17 @@ def bake_category(src, cat, out_dir, log, with_textures=True):
                 raise ValueError(f'{p.name}: too many vertices for 16-bit indices')
             if p.zone is not None:
                 pe['zone'] = bw.add(p.zone[used], np.uint8)
+            if hair:
+                pe['hair'] = hair
+                pe['edge'] = bw.add(np.clip(np.floor(p.edge[used] * 255 + 0.5), 0, 255), np.uint8)
+                if p.huv is not None:
+                    pe['huv'] = bw.add(np.clip(np.floor(p.huv[used] / hairstyles.HUV_RANGE * 65535 + 0.5), 0, 65535).reshape(-1), np.uint16)
+                if 'layers' in hair:
+                    ext = p.ext[used] * mh.DM
+                    peak = max(float(np.abs(ext).max()), 1e-9)
+                    pe['ext'] = bw.add(np.floor(ext / peak * 32767 + 0.5).reshape(-1), np.int16)
+                    pe['extScale'] = float(f'{peak / 32767:.7g}')
+                    total += len(tri) * (hair['layers'] - 1)
             for ai, dp in deltas[p.name].items():
                 enc = pack.encode_delta(bw, dp[used], *PRECISION.get(family(p.name), PRECISION['skin']))
                 if enc is not None:
@@ -272,7 +335,6 @@ def bake_category(src, cat, out_dir, log, with_textures=True):
         'rig': rig_entry,
         'levels': levels,
         'hair': built['hair'],
-        'hairSrc': built['hair_src'],
         'kitGuides': built['guides'],
         'brows': [f'brows_{i}' for i in range(len(BROWS))],
         'refHeight': float(ref_pos['skin'][:, 1].max() - ref_pos['kit_field'][:, 1].min()),
@@ -329,14 +391,12 @@ def main():
                 'pieces': list(garments.PIECES)},
     })
     manifest.setdefault('categories', {})
-    hair_used = {}
     for cat in ([args.only] if args.only else ['F', 'M']):
         entry = bake_category(src, cat, args.out, log, with_textures=not args.no_textures)
         if args.no_textures:  # geometry-only rebake: keep the texture entries of the previous bake
             for key in ('scalpMask', 'skin'):
                 if key in manifest['categories'].get(cat, {}):
                     entry[key] = manifest['categories'][cat][key]
-        hair_used.update(entry.pop('hairSrc'))
         manifest['categories'][cat] = entry
     if not args.no_textures:
         strip = {f'brow{i}': os.path.join(src.dist, 'eyebrows', n, n + '.png') for i, n in enumerate(BROWS)}
@@ -344,12 +404,10 @@ def main():
         for n in BROWS:
             src.used_files.append((f'eyebrows/{n}/{n}.png', 'dist'))
         src.used_files.append((f'eyelashes/{LASHES}/{LASHES}.png', 'dist'))
-        textures.bake_hair_atlas(src.dist, hairstyles.ATLAS_HAIR, strip, os.path.join(args.out, 'hair.webp'), used=hair_used,
-                                 proc_strips=hairstyles.PROC_STRIPS)
-        for n in hairstyles.ATLAS_HAIR:
-            src.used_files.append((f'hair/{n}/*_diffuse.png', 'dist'))
+        textures.bake_hair_atlas(strip, os.path.join(args.out, 'hair.webp'), LASH_INFO.get('fields'))
         manifest['hair'] = {'file': 'hair.webp', 'size': list(textures.HAIR_ATLAS), 'meanLinear': 0.2}
         log('hair atlas written')
+    manifest['hair']['huvRange'] = hairstyles.HUV_RANGE
     with open(manifest_path, 'w', encoding='utf-8') as f:
         json.dump(manifest, f, separators=(',', ':'))
     write_licence(os.path.join(args.out, 'LICENSE-MakeHuman-CC0.md'), src)

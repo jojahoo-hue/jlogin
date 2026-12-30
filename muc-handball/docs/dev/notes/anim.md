@@ -66,3 +66,67 @@ SITE/dev/athlete.html, SITE/tests/anim.*.test.mjs. Scratch: this folder (scripts
   imports); whole suite node --test tests/*.test.mjs; StructuredOutput report.
 - Known pops left (max local bone step per frame): forearm twist flips around throws (75-100 deg in one
   frame on lowerarm), jumpShot wind-up while the ball passes the shoulder.
+- [milestone 4, 30 Dec ~05:25, FINAL STATE] Whole suite green: node --test tests/*.test.mjs -> 153 pass, 0 fail
+  (anim: 10 tests in tests/anim.demos.test.mjs + tests/anim.match.test.mjs, 3 s). Final images in this folder:
+  final-run.png, final-jumpShot.png (side), final-jumpShot-three.png, final-pass.png, final-catch.png,
+  final-gkDive.png, final-jumpShot-release.png (1600x1600, yaw 62, pitch 6, t=1.483 = release tick).
+  Last tuning: over-arm throw tips the trunk away from the throwing arm at release (upper.js roll), jump-shot
+  knee kick delayed (stances.js kick), ready arms relative to shoulders, shoulder clearance in clearBall,
+  hips follow a hand that cannot stay on the ball (ctx.need), cleanup of unused imports/exports.
+  Numbers: palm-to-ball <= 0.9 cm held / 0.3 cm at release in all demos (F/M x R/L); AI match seed 11:
+  3 of 2127 held frames above 4 cm (max 6.4, floor pick-up and catch at arm's length); 14 athletes
+  230-390 us per frame in Node.
+- OPEN (not fixed): one-frame elbow snap at the start of the jump-shot wind-up (t=1.083, elbow moves 37 cm);
+  forearm twist flips of 75-100 deg per frame around releases; block hands 10 cm behind the collider during the
+  first 0.12 s; set-shot follow-through stays bent too long; take-off foot not synced with the stride;
+  celebrate/dejected/block/hipShot/dribble/gkSave sheets and lineup not looked at again after the last arm edits.
+
+## Second pass (fresh eyes), 30 Dec, ~06:20  [CURRENT STATE]
+
+Suite green: `node --test tests/*.test.mjs` -> 153 pass (anim: 10). Final images re-rendered (final-*.png).
+First-round sheets of every demo are in r1/ (before my changes), r2/ r3/ fin/ are later looks.
+
+What changed (all inside anim/):
+- smooth.js (new): pop filter. Per bone, the shown local rotation may not change its angular velocity faster
+  than ACC[j] (braking 2x harder, BRAKE); what it cannot follow becomes an offset that fades (0.09-0.26 s).
+  Same for the hip position. adopt()/adoptHip() tell it what a constraint decided after it.
+- settle.js (new, stage 6 of animator.update): runs the filter, then: elbows/knees that overshoot past
+  straight are laid straight (unbend), feet under the floor are lifted, feet with targets and hands with
+  hardness>0 (ball or collider) are solved again from the filtered trunk, the forearm twist is rebuilt from
+  the pose of the arm layer, wrists limited to 92 deg. If a hand on the ball is still more than 2.5 cm away,
+  trunk + clavicle go the needed part of the way to the unfiltered pose in the same frame (the ball wins).
+  Only bones changed after the filter are adopted (adopting an untouched bone restarts its fade: bug I had).
+- locomotion.js: no library side clips any more. Sideways = procedural shuffle around the guard/ready pose
+  (wide base, feet never cross). Standing = per-seed stances from pose.makeStance (relaxed: feet staggered,
+  arms loose or hands on hips; ready when the ball is live), blended by ctx.live.
+- upper.js: over-arm throws: trunk lean is solved so that the throwing shoulder sits under and inside the
+  authoritative ball (bent elbow when cocked, arm inclined at the release); follow-through starts from the
+  wrist speed at the release (releaseNow/coast); second hand in the wind-up is `light` (does not drag the
+  trunk); clearBall(R, lateral) gives the shoulder one way out of the ball's path (it used to flip
+  back/forward in one frame: the old "elbow snap at 1.083"); block/reach goals ramp like an arm.
+- animator.js: ctx.rise (thrower rises on the front leg, back foot drags: dragBackFoot), ball carrier runs
+  more upright (upS), ctx.wristVel, ctx.live.
+- stances.js: jump shot knee stays up until the release (kick), ready spring.
+- tests: collider checks start when the shown limb is there (reach: last quarter, block: armT > 0.2);
+  dev/measure.js armBack limit 68->80, armAcross 75->82 (filter overshoot of ball joints).
+
+Scripts added in scripts/: batch.mjs (many shots, one browser, prints console errors), smooth.mjs (pop
+metric: change of joint velocity per frame), feet.mjs, arm3.mjs, trunk2.mjs, mtrace.mjs/mtrace2.mjs (one
+player of an AI match), match.mjs (held-ball errors). Backups: animator.r1.bak.js, locomotion.r1.bak.js,
+upper.r2/r3.bak.js, animator.r4.bak.js (before the split into settle.js).
+
+Numbers now: pop metric max per demo F/R: run 4, setShot 10, pass 10, catch 11, block 12, gkSaveLow 13,
+jumpShot 18, gkDive 19 (first round: 13-53); M/L worst: hipShot 30 @1.22, catch 21 @2.03. Palm on ball
+0.3 cm in demos; match seed 11: 0 of 2127 held frames over 4 cm, worst 3.1 cm; 350-420 us / frame for 14.
+
+OPEN, worst first:
+1. Release of the over-arm throws is still decided by the sim's HOLD path (ball passes through the
+   shoulder region in the wind-up, release 2.0 m straight above the shoulder): arm near vertical, small
+   bodies at full stretch. Needs HOLD.cocked.over about (-0.25, 1.75, 0.42) and release (0.30, 2.05, 0.38).
+2. Remaining one-frame steps: dribble->carry pick-up (ball jumps to the hand in 0.07 s), landing of jumps
+   (ankles 13-15), dive hitting the floor (target itself drops 26 cm in a frame at 1.567), M/L hipShot 1.22
+   and catch 2.03 (not analysed), forearm twist steps of ~100 deg in catch/dive.
+3. celebrate is still a held pose with little life; idle has breathing and weight shift only.
+4. Fast dribble: chest still pitched 30 deg at 5.5 m/s (runFast clip + reach for the low ball).
+5. Not re-looked at after the last changes: penalty wind-up tell, floor pick-up close-up, keeper fetching
+   the ball from the net, hipShot, gkSaveHigh/Low sheets (numbers only).

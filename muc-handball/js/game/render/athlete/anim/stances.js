@@ -28,8 +28,8 @@ export function createStances(ctx, sampler, loco) {
   const B = createPoseBuffer();
   const dejected = sampler.clip('dejected');
   const Qc = new Float64Array(NB * 4), hipC = new Float64Array(3);
-  const inp = { phase: 0, vx: 0, vz: 0, period: 0, low: 0, double: false };
-  const state = { dive: 1, foot: false, land: new Float64Array(2), lowS: new Float64Array(2) };
+  const inp = { phase: 0, vx: 0, vz: 0, period: 0, low: 0, double: false, ready: 0 };
+  const state = { dive: 1, foot: false, land: new Float64Array(2), lowS: new Float64Array(2), readyS: new Float64Array(2) };
 
   const refresh = (ps) => fk(rig, ps.Q, ps.hip, ps.P);
   // Ankle relative to the hip joint of that leg (metres for the 1.80 m body), knee towards the pole offset.
@@ -51,7 +51,7 @@ export function createStances(ctx, sampler, loco) {
   }
 
   function locomotion(low) {
-    inp.phase = ctx.phase; inp.vx = ctx.mvx; inp.vz = ctx.mvz; inp.period = ctx.period; inp.low = low; inp.double = ctx.shuffle;
+    inp.phase = ctx.phase; inp.vx = ctx.mvx; inp.vz = ctx.mvz; inp.period = ctx.period; inp.low = low; inp.double = ctx.shuffle; inp.ready = state.ready;
     loco.evaluate(inp, base);
     ctx.legs = 'gait';
   }
@@ -86,7 +86,7 @@ export function createStances(ctx, sampler, loco) {
     if (shot) {
       // Jump shot: the take-off leg (opposite to the throwing arm) trails, the other knee lifts and
       // opens the hips, kicks down as the arm comes through, then the take-off leg reaches for the floor.
-      const kick = smooth(ctx.throwS * 1.15);
+      const kick = smooth(clamp01(ctx.throwS * 0.38 + ctx.throwF * 0.9));
       const land = Math.max(down, smooth(ctx.throwF * 1.3));
       const L0 = LEG / k;
       setTrunk(pose, 0, 0.04 + 0.22 * land, 0, 0.5);
@@ -251,6 +251,9 @@ export function createStances(ctx, sampler, loco) {
     const lowT = st === 'defend' ? 0.52 : st === 'gkReady' ? 0.27 : 0;
     if (ctx.snap) { state.lowS[0] = lowT; state.lowS[1] = 0; }
     const low = clamp01(spring(state.lowS, 0, lowT, 0.09, dt));
+    const readyT = ctx.live && st === 'free' ? 1 : 0;
+    if (ctx.snap) { state.readyS[0] = readyT; state.readyS[1] = 0; }
+    state.ready = clamp01(spring(state.readyS, 0, readyT, 0.22, dt));
     if (st === 'dive' && (ctx.stanceChanged || p.stanceT < 0.07)) {
       // Direction of the dive: where the body is thrown, or where the save is.
       const lat = Math.abs(ctx.rawVx) > 0.3 ? ctx.rawVx : ctx.aim[0];

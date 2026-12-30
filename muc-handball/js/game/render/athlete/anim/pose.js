@@ -2,7 +2,7 @@
 // expressed in model space (x = left, y = up, z = forward), using the rig's measured frames.
 // Used wherever the motion library has nothing suitable.
 import { NB, J, fk } from './rig.js';
-import { solveLimb, swivelLimb } from './ik.js';
+import { solveLimb } from './ik.js';
 import { qalign, qcopy, qeuler, qmul, qnlerp, qrot, qset } from './math.js';
 
 const T = new Float64Array(16);
@@ -128,24 +128,58 @@ export function copyPose(dst, src) {
 }
 
 /**
- * The relaxed standing pose of this body: its own rest stance with the arms hanging.
+ * A standing pose built for this body. Nobody stands like the bind pose: the knees are a little
+ * bent, one foot is ahead of the other, the trunk leans, the arms hang loose or are ready.
+ * @param {object} rig
+ * @param {{crouch?: number, lean?: number, stagger?: number, arms?: 'hang'|'ready'|'hips', tilt?: number}} o
+ *   crouch: metres the hips come down (1.80 m body); lean: forward lean of the trunk (radians);
+ *   stagger: +1 left foot ahead, -1 right foot ahead; tilt: sideways shift of the weight (-1..1)
  * @returns pose buffer
  */
-export function makeStandPose(rig) {
+export function makeStance(rig, o = {}) {
   const pose = createPoseBuffer();
   resetPose(rig, pose);
-  poseFk(rig, pose);
   const k = rig.scale;
+  const crouch = (o.crouch ?? 0.02) * k;
+  const lean = o.lean ?? 0.05;
+  const st = o.stagger ?? 1;
+  const tilt = o.tilt ?? 0;
+  const arms = o.arms || 'hang';
+  setTrunk(pose, 0.05 * st, lean, -0.03 * tilt, 0.35);
+  // The head stays level.
+  qeuler(0.02 * st, lean * 0.25, 0, pose.Q, J.NECK * 4);
+  qeuler(0, 0, 0, pose.Q, J.HEAD * 4);
+  pose.hip[0] = 0.02 * k * tilt; pose.hip[1] = rig.hipMid[1] - crouch; pose.hip[2] = -lean * 0.12 * k;
+  poseFk(rig, pose);
+  const P = pose.P;
+  for (const side of [rig.L, rig.R]) {
+    const sx = side.sx;
+    const ahead = sx * st; // +1: this foot is the front one
+    const h = side.TH * 3;
+    const wide = Math.abs(side.footX) + (0.012 + crouch * 0.35) * k;
+    legTo(rig, pose, side, sx * wide, side.ankleY, (0.05 * ahead + 0.01) * k + crouch * 0.1,
+      P[h] + sx * 0.22, P[h + 1] - 0.3, P[h + 2] + 1, sx * (0.14 + 0.05 * ahead), 0);
+  }
   for (const side of [rig.L, rig.R]) {
     const s = side.U * 3;
     const sx = side.sx;
-    const P = pose.P;
-    armTo(rig, pose, side, P[s] + sx * 0.085 * k, P[s + 1] - rig.armLen * 0.955, P[s + 2] + 0.075 * k, P[s] + sx * 0.4, P[s + 1] - 0.3, P[s + 2] - 1);
-    // Palm towards the thigh, fingers down and a little forward.
-    handAim(pose, side, sx * 0.05, -0.97, 0.22, -sx, -0.05, 0.1);
+    const fore = sx * st > 0 ? 1 : 0; // a little asymmetry between the two arms
+    if (arms === 'ready') {
+      // Ready to receive: elbows bent, open hands in front of the waist.
+      armTo(rig, pose, side, P[s] + sx * 0.02 * k, P[s + 1] - (0.3 - 0.03 * fore) * k, P[s + 2] + (0.25 + 0.03 * fore) * k, P[s] + sx * 0.7, P[s + 1] - 0.8, P[s + 2] - 0.5);
+      handAim(pose, side, -sx * 0.25, 0.3, 0.92, -sx * 0.9, -0.3, -0.1);
+    } else if (arms === 'hips') {
+      // Hands on the hips, elbows out.
+      const hp = side.TH * 3;
+      armTo(rig, pose, side, P[hp] + sx * 0.1 * k, P[hp + 1] + 0.1 * k, P[hp + 2] + 0.03 * k, P[s] + sx * 1, P[s + 1] - 0.4, P[s + 2] - 0.5);
+      handAim(pose, side, -sx * 0.25, -0.75, 0.6, -sx, 0.1, -0.2);
+    } else {
+      // Hanging loose: elbows slightly bent, hands a little in front of the thighs.
+      armTo(rig, pose, side, P[s] + sx * (0.075 + 0.01 * fore) * k, P[s + 1] - rig.armLen * (0.93 - 0.012 * fore), P[s + 2] + (0.1 + 0.03 * fore) * k, P[s] + sx * 0.5, P[s + 1] - 0.3, P[s + 2] - 1);
+      handAim(pose, side, sx * 0.03, -0.95, 0.3, -sx, -0.05, 0.12);
+    }
   }
   poseFk(rig, pose);
   return pose;
 }
 
-export { T, V };

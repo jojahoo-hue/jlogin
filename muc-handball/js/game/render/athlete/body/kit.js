@@ -160,8 +160,13 @@ export function createKitAtlas({ kit, size, layout, guides, font, anisotropy = 4
         ctx.moveTo(-0.05, neck[0][1]);
         for (const [u, v] of neck) ctx.lineTo(u, v);
         ctx.lineTo(1.05, neck[neck.length - 1][1]);
-        ctx.lineWidth = 0.05;
+        // A ribbed band about 1.5 cm wide (half of the stroke lies outside the cloth), with a dark
+        // seam under it: the edge reads crisp at any distance.
         ctx.lineJoin = 'round';
+        ctx.lineWidth = 0.062;
+        ctx.strokeStyle = shade(shirt, 0.6);
+        ctx.stroke();
+        ctx.lineWidth = 0.05;
         ctx.strokeStyle = accent;
         ctx.stroke();
       }
@@ -191,6 +196,13 @@ export function createKitAtlas({ kit, size, layout, guides, font, anisotropy = 4
         rect(r[0] + (c - 0.035) * w, 0, r[0] + (c + 0.035) * w, 0.5, accent);
         rect(r[0] + (c - 0.008) * w, 0, r[0] + (c + 0.008) * w, 0.5, lower);
       }
+      // Hem: a stitched band, then the dark lining seen inside a leg (the lowest rows; the hem
+      // return of the mesh is mapped there).
+      if (!gk) {
+        const sv = (v) => r[1] + (r[3] - r[1]) * v;
+        rect(0, sv(0.06), 1, sv(0.085), shade(lower, 0.8));
+        rect(0, 0, 1, sv(0.045), shade(lower, 0.3));
+      }
       // Sleeve: cuff band at the hem (low v).
       r = m.sleeve;
       rect(0, 0.5, 0.5, 1, shirt);
@@ -200,8 +212,11 @@ export function createKitAtlas({ kit, size, layout, guides, font, anisotropy = 4
       r = m.sock;
       rect(0.5, 0.5, 0.745, 1, kit.socks);
       const sh = r[3] - r[1];
-      rect(0.5, r[3] - sh * 0.16, 0.745, r[3] - sh * 0.10, accent);
-      rect(0.5, r[3] - sh * 0.26, 0.745, r[3] - sh * 0.22, accent);
+      rect(0.5, r[3] - sh * 0.19, 0.745, r[3] - sh * 0.13, accent);
+      rect(0.5, r[3] - sh * 0.29, 0.745, r[3] - sh * 0.25, accent);
+      // Ribbed cuff at the top: slightly darker, with a seam under it.
+      rect(0.5, r[3] - sh * 0.085, 0.745, 1, shade(kit.socks, 0.9));
+      rect(0.5, r[3] - sh * 0.095, 0.745, r[3] - sh * 0.085, shade(kit.socks, 0.72));
       // Court shoe (our own design): dark upper, accent heel and side band, laces, light midsole,
       // gum sole. The layout of the shoe mesh: upper as a fan with the toe at the bottom centre and
       // the heel in the top corners, sole as a separate island above it.

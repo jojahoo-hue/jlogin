@@ -1,5 +1,33 @@
 # BODY module: working notes (keep current)
 
+## PASS 3 (third engineer): HEADS + KIT FINISH - IN PROGRESS, read this block first
+Brief: hair (new geometry: shells / cards / tubes), eyes (lids, shadow, whites), eyebrows (variety for
+women), kit finish (collar edge, sock tops, shorts hem). API, 53 bones, rest pose, helpers, finalizePose
+must NOT change. Bake into ./wip3 (never straight into SITE), swap with deploy.sh at the end of each
+finished step, suite green at all times.
+Log (latest first):
+- [p3-1] HAIR REBUILT (not deployed yet: bake in ./wip3, runtime already live and compatible with the old
+  assets). Design:
+  * bake hairstyles.py: no MakeHuman hair mesh any more. Scalp shells = the scalp patch of the skin mesh
+    (keeps skin uv -> the hair shader reads the same scalp mask as the skin) + per-vertex extrusion vector
+    (part.ext); the RUNTIME extrudes `hair.layers` layers per level (build.js buildGeometry(..., hair=true)).
+    Curl volumes (bun, tail) = small core meshes + ext. Tubes: cornrows (plait), locks. Per part JSON
+    `hair: {mode, curl, layers, hmax}`, arrays edge (u8), huv (u16 x2, pattern uv / 64), ext (i16 x3).
+    manifest.categories[c].hair[style] is now a LIST of part names (look.hairParts).
+  * runtime: hairtex.js = tiling pattern generated in JS (R curl height, G tone, B strands, A plait);
+    materials.js createHairMaterial(map, scalpMap, pattern, quality, manifest.hair): attribute hairFx
+    (x layer level, y thinning, z mode*32, w curl size), hairUv; modes 0 card, 1 curls+scalp mask,
+    2 curls free, 3 strands+mask, 4 strands, 5 plait, 6 lock. Curl pattern projected from the rest
+    position (main axis of the rest normal, textureGrad). Kajiya-Kay highlight for modes 3..5.
+    Shadows: mesh.customDepthMaterial = material.userData.depthMaterial (same coverage function).
+  * tools here: sheet.mjs (contact sheet of heads in one page: dev/body.html?sheet=heads&cat=&px=&styles=
+    &skins=&hairColors=&yaws=&detail=&light=sun|back), rebake3.sh M|F|both (geometry into ./wip3),
+    WIP=wip3 node sheet.mjs out.png "query". Before: h0/*.png. After: h1/*.png.
+  * TODO hair: LOD 1/2 check at 120 px, light skin + brown hair, sun light, tests (triangle count must
+    use tris * layers), atlas shrink (MH hair tiles are gone), licence text, README.
+- [p3-0] Read everything. Baseline renders of the heads as found go to ./h0/ (viewer got &hair= &skin=
+  &hairColor= overrides, JS only).
+
 ## STATE AT HAND-OVER (takeover finished) - read this first
 
 Everything below is LIVE in SITE (assets + runtime + tests). Whole suite: 143 tests pass (21 of them BODY).

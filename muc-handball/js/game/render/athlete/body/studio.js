@@ -8,15 +8,23 @@ import { handFrame } from './hands.js';
 
 const FOV = 22;
 
-function buildStage(scene, renderer, floors) {
+function buildStage(scene, renderer, floors, light) {
   scene.background = new THREE.Color(0x8b8e92);
   const pmrem = new THREE.PMREMGenerator(renderer);
   const env = pmrem.fromScene(new RoomEnvironment(), 0.04);
   scene.environment = env.texture;
   scene.environmentIntensity = 0.42;
   pmrem.dispose();
-  const key = new THREE.DirectionalLight(0xfff4e8, 3.0);
+  const sunny = light === 'sun' || light === 'back';
+  const key = new THREE.DirectionalLight(sunny ? 0xffb872 : 0xfff4e8, sunny ? 6.5 : 3.0);
   key.position.set(2.6, 4.2, 4.4);
+  if (sunny) {
+    // A low warm sun and sky light, close to what the venue gives (&light=sun: from the front left;
+    // &light=back: from behind, the rim-lit case of a replay seat facing the sun).
+    key.position.set(light === 'sun' ? 4.2 : -3.0, 1.9, light === 'sun' ? 3.4 : -4.6);
+    scene.environmentIntensity = 0.3;
+    scene.add(new THREE.HemisphereLight(0xc4d8ff, 0xb98f66, 0.9));
+  }
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
   key.shadow.bias = -0.0004;
@@ -25,12 +33,18 @@ function buildStage(scene, renderer, floors) {
   const c = key.shadow.camera;
   c.left = -floors.half; c.right = floors.half; c.top = floors.top; c.bottom = floors.bottom; c.near = 0.5; c.far = 20;
   scene.add(key);
-  const fill = new THREE.DirectionalLight(0xdde8ff, 0.9);
-  fill.position.set(-4, 2.2, 3.2);
-  scene.add(fill);
-  const rim = new THREE.DirectionalLight(0xffffff, 2.2);
-  rim.position.set(-1.6, 3.6, -4.5);
-  scene.add(rim);
+  if (!sunny) {
+    const fill = new THREE.DirectionalLight(0xdde8ff, 0.9);
+    fill.position.set(-4, 2.2, 3.2);
+    scene.add(fill);
+    const rim = new THREE.DirectionalLight(0xffffff, 2.2);
+    rim.position.set(-1.6, 3.6, -4.5);
+    scene.add(rim);
+  } else {
+    const bounce = new THREE.DirectionalLight(0xffe4c4, 0.75);
+    bounce.position.set(-1, 1.5, 5);
+    scene.add(bounce);
+  }
   const mat = new THREE.MeshStandardMaterial({ color: 0x8b8e92, roughness: 0.95, metalness: 0 });
   for (const y of floors.ys) {
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(floors.width, floors.depth), mat);
@@ -75,7 +89,12 @@ export async function runStudio({ canvas, info, params }) {
   renderer.toneMapping = THREE.NeutralToneMapping;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 50);
-  const roster = makeRoster(cat, seed);
+  const light = params.get('light') || '';
+  // &hair= &skin=rrggbb &hairColor=rrggbb replace the look of the roster entries (to see any combination).
+  const withLook = (e, o) => ({ ...e, look: { ...e.look, ...Object.fromEntries(Object.entries(o).filter(([, v]) => v || v === 0)) } });
+  const hex = (v) => (v ? `#${String(v).replace('#', '')}` : '');
+  const forced = { hair: params.get('hair') || '', skin: hex(params.get('skin')), hairColor: hex(params.get('hairColor')) };
+  const roster = makeRoster(cat, seed).map((e) => withLook(e, forced));
   // &assets=<url of another assets/athletes/ folder, relative to the page> (work-in-progress bakes).
   const assetsBase = params.get('assets') || undefined;
   const factory = await createBodyFactory({ category: cat, quality, assetsBase });
@@ -84,6 +103,55 @@ export async function runStudio({ canvas, info, params }) {
   let extent = 2;
   let yaw = 0;
   let pitch = 0;
+
+  if (params.get('sheet') === 'heads') {
+    // Contact sheet of heads in ONE page: a column per (hairstyle, skin tone, hair colour), a row per yaw.
+    //   &styles=afro,short  &skins=4a2f22,c99d7a  &hairColors=14100e  &yaws=0,40,90,180  &px=<head height>  &brows=0,1,2 (eyebrow shapes)
+    const list = (k, d) => (params.get(k) || d).split(',').filter(Boolean);
+    const styles = list('styles', cat === 'M' ? 'short,fade,shaved,afro,locks' : 'braids,bun,ponytail,afro,short');
+    const skins = list('skins', '4a2f22,c99d7a');
+    const colors = list('hairColors', '14100e');
+    const yaws = list('yaws', '0,40,90,180').map(Number);
+    const px = parseFloat(params.get('px') || '250') || 250;
+    const field = roster.filter((e) => e.role !== 'GK');
+    const cols = [];
+    const browList = params.get('brows') ? params.get('brows').split(',').map(Number) : [null];
+    for (const st of styles) for (const sk of skins) for (const hc of colors) for (const br of browList) cols.push({ hair: st, skin: hex(sk), hairColor: hex(hc), brow: br });
+    cols.forEach((o, i) => {
+      const body = factory.create(withLook(field[(i * 5 + id) % field.length], o));
+      body.setDetail(detail);
+      applyPose(body, pose, false);
+      body.object3d.visible = false;
+      scene.add(body.object3d);
+      bodies.push(body);
+    });
+    buildStage(scene, renderer, { half: 1.2, top: 2.6, bottom: -1.2, ys: [0], width: 30, depth: 30 }, light);
+    const cw = Math.round(px * 1.22);
+    const ch = Math.round(px * 1.5);
+    canvas.style.width = `${cw * cols.length}px`;
+    canvas.style.height = `${ch * yaws.length}px`;
+    renderer.setSize(cw * cols.length, ch * yaws.length, false);
+    renderer.setScissorTest(true);
+    camera.aspect = cw / ch;
+    bodies.forEach((body, c) => {
+      for (const b of bodies) b.object3d.visible = b === body;
+      const m = body.metrics;
+      target.set(0, m.eyeHeight + 0.012 * m.height, -0.012);
+      yaws.forEach((y, r) => {
+        renderer.setViewport(c * cw, (yaws.length - 1 - r) * ch, cw, ch);
+        renderer.setScissor(c * cw, (yaws.length - 1 - r) * ch, cw, ch);
+        frame(camera, target, (ch / px) * 0.132 * m.height, camera.aspect, y * Math.PI / 180, deg('pitch', 0), zoom);
+        renderer.render(scene, camera);
+      });
+    });
+    info.style.display = 'none';
+    window.__stats = { athletes: bodies.length, perAthlete: bodies[0].triangles(), columns: cols };
+    window.__bodies = bodies;
+    window.__factory = factory;
+    window.__renderer = renderer;
+    window.__ready = true;
+    return;
+  }
 
   if (lineup) {
     const rowGap = 2.3;
@@ -96,7 +164,7 @@ export async function runStudio({ canvas, info, params }) {
       scene.add(body.object3d);
       bodies.push(body);
     }
-    buildStage(scene, renderer, { half: 4.2, top: 3.2, bottom: -4.6, ys: [0, -rowGap], width: 7.4, depth: 2.2 });
+    buildStage(scene, renderer, { half: 4.2, top: 3.2, bottom: -4.6, ys: [0, -rowGap], width: 7.4, depth: 2.2 }, light);
     const tallest = Math.max(...roster.map((e) => e.height));
     target.set(0, (tallest + 0.04 - rowGap) / 2, 0);
     extent = rowGap + tallest + 0.14;
@@ -119,7 +187,7 @@ export async function runStudio({ canvas, info, params }) {
       ball.position.sub(body.rest[`hand_${posed.ballHand}`].head);
       body.object3d.updateMatrixWorld(true);
     }
-    buildStage(scene, renderer, { half: 2.2, top: 2.6, bottom: -2.2, ys: [0], width: 30, depth: 30 });
+    buildStage(scene, renderer, { half: 2.2, top: 2.6, bottom: -2.2, ys: [0], width: 30, depth: 30 }, light);
     const m = body.metrics;
     const h = m.height;
     const lifted = body.root.position.y;

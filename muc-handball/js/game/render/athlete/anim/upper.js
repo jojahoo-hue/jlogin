@@ -60,13 +60,30 @@ export function createUpper(ctx) {
     norm3(a.g, 0, gx, gy, gz);
     norm3(a.f, 0, fx, fy, fz);
   };
+  const lean = new Float64Array(2); // pitch and roll of the trunk that carry the throwing shoulder
+  const relV = new Float64Array(3);
+  const fol = new Float64Array(3);
+  /** Start of a follow-through: the hand leaves the ball where it is and at the speed it has. */
+  function releaseNow() {
+    if (relValid) return;
+    for (let c = 0; c < 3; c++) { rel[c] = ctx.wristPrev[c]; relV[c] = ctx.wristVel[c]; }
+    const v = Math.hypot(relV[0], relV[1], relV[2]);
+    if (v > 14) { relV[0] *= 14 / v; relV[1] *= 14 / v; relV[2] *= 14 / v; }
+    relValid = true;
+  }
+  /** Where the wrist is `tau` seconds after the release if nothing but its own braking acts on it. */
+  function coast(tau, stop) {
+    const t = Math.min(tau, stop);
+    const d = t - (t * t) / (2 * stop);
+    fol[0] = rel[0] + relV[0] * d; fol[1] = rel[1] + relV[1] * d; fol[2] = rel[2] + relV[2] * d;
+  }
   const fingers = (i, curl, spread, thumb) => { const f = ctx.fingerGoal; f[i * 3] = curl; f[i * 3 + 1] = spread; f[i * 3 + 2] = thumb; };
 
   /**
    * The ball is authoritative: where it would be inside the rib cage or against a shoulder (a
    * sprinter leaning over the ball he carries), the trunk gives way, and the hips a little.
    */
-  function clearBall(R) {
+  function clearBall(R, lateral = 0) {
     const bm = ctx.bm;
     const n = J.NECK * 3;
     for (let it = 0; it < 3; it++) {
@@ -85,6 +102,12 @@ export function createUpper(ctx) {
         if (0.26 * k - e > lack) {
           lack = 0.26 * k - e; d = e; dx = ex; dy = ey; dz = ez;
           rx = P[s] - P[0]; ry = P[s + 1] - P[1]; rz = P[s + 2] - P[2];
+          if (lateral && sd === T) {
+            // A ball that travels past the throwing shoulder (wind-up): the shoulder gives way inwards and
+            // down the whole time, not backwards first and forwards a frame later.
+            dx = dx / (e || 1) + tx * 1.6 * lateral; dy = dy / (e || 1) + 0.5 * lateral; dz /= e || 1;
+            d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+          }
         }
       }
       if (lack <= 0.002) return;
@@ -186,19 +209,31 @@ export function createUpper(ctx) {
       const yawP = tx * (back * 0.6 * u - (back * 0.6 + fwd * 0.5) * sP - 0.12 * easeOut(f)) + tellYaw * 0.4;
       const yawC = tx * (back * u - (back + fwd) * sC - 0.28 * easeOut(f)) + tellYaw;
       const sway = Math.sin(hold * 5.2) * 0.012 * clamp01(hold * 4);
-      let pitch, roll;
-      if (side) {
-        pitch = 0.1 * u + 0.12 * sC + 0.1 * easeOut(f);
-        roll = -tx * (0.24 * u - 0.1 * sC);
-      } else {
-        pitch = (-0.13 - 0.06 * high - (air ? 0.1 : 0)) * u + (0.36 + (air ? 0.1 : 0)) * sC + (air ? 0.22 : 0.34) * easeOut(f) + sway;
-        roll = tx * (0.12 * u - 0.2 * sC - 0.06 * easeOut(f));
-      }
-      addTrunk(Q, yawP, yawC, pitch, roll, air ? 0.5 : 0.36);
-      if (!air) { hip[2] += (0.1 * sC + 0.05 * easeOut(f)) * k; P[2] += (0.1 * sC + 0.05 * easeOut(f)) * k; } // the weight goes onto the front leg
-      refresh();
-      if (holding) clearBall(R);
       const sT = T.U * 3, sO = O.U * 3;
+      const share = air ? 0.5 : 0.36;
+      if (!air) { hip[2] += (0.1 * sC + 0.05 * easeOut(f)) * k; P[2] += (0.1 * sC + 0.05 * easeOut(f)) * k; } // the weight goes onto the front leg
+      if (side) {
+        addTrunk(Q, yawP, yawC, 0.1 * u + 0.12 * sC + 0.1 * easeOut(f), -tx * (0.24 * u - 0.1 * sC), share);
+      } else {
+        // Over-arm: the trunk turns as styled above, and leans so that the throwing shoulder sits under
+        // the authoritative ball the way a thrower's does: the ball a hand's width outside the shoulder,
+        // just in front of it when cocked (the back arches), well in front of it at the release.
+        addTrunk(Q, yawP, yawC, 0, 0, share);
+        refresh();
+        // On the floor the thrower rises onto the balls of the feet as the arm comes through: tall at the release.
+        if (!air) { ctx.rise = smooth(clamp01(wind ? (p.armT - 0.06) / 0.2 : 1)) * (1 - smooth(f)); }
+        if (holding) {
+          const lever = Math.max(0.3 * k, P[sT + 1] - hip[1]);
+          const dz = bm[2] - lerp(0.05, 0.13, s) * k - P[sT + 2];
+          const dx = bm[0] - tx * lerp(0.15, 0.3, s) * k - P[sT];
+          lean[0] = clamp(dz / lever, -0.4, 0.55) * u;
+          lean[1] = clamp(-dx / lever * 0.8, -0.3, 0.3) * u;
+        }
+        const g = smooth(f);
+        addTrunk(Q, 0, 0, lean[0] - 0.05 * high * u * (1 - s) + sway + (air ? 0.2 : 0.3) * g, lean[1] * (1 - 0.5 * g), share);
+      }
+      refresh();
+      if (holding) clearBall(R, side ? 0 : 1);
       // Aim direction from the throwing shoulder (model space).
       let ax = am[0] - P[sT], ay = am[1] - P[sT + 1], az = am[2] - P[sT + 2];
       const al = Math.hypot(ax, ay, az) || 1;
@@ -212,7 +247,7 @@ export function createUpper(ctx) {
             lerp(tx * 0.86, tx * 0.3 - ax * 0.6 * s, e), lerp(-0.22, -0.1, e), lerp(-0.42, -0.95 + 0.2 * s, e),
             lerp(-tx * 0.3, tx * 0.95, e), lerp(-0.12, -0.25, e), lerp(0.93, 0.1 + 0.5 * s, e));
         } else {
-          armTo(rig, pose, T, bm[0] + tx * 0.03, bm[1] - (R + 0.04) * (1 - s), bm[2] - (R + 0.05), P[sT] + tx * (0.9 - 0.5 * s), P[sT + 1] - 0.15 + 0.5 * s, P[sT + 2] - 0.5 + 1.0 * s);
+          armTo(rig, pose, T, bm[0] + tx * 0.03, bm[1] - (R + 0.04) * (1 - s), bm[2] - (R + 0.05), P[sT] + tx * (1 - 0.5 * s), P[sT + 1] + 0.05 + 0.4 * s, P[sT + 2] - 0.45 + 1.0 * s);
           // Grip: from the side of the ball (carry) to under and behind it (cocked), to behind it (release).
           attach(0, true, bm[0], bm[1], bm[2], R,
             lerp(tx * 0.86, tx * 0.12 - ax * 0.75 * s, e), lerp(-0.22, -0.5 + 0.38 * s - ay * 0.5 * s, e), lerp(-0.42, -0.86 - 0.1 * s, e),
@@ -222,15 +257,14 @@ export function createUpper(ctx) {
         relValid = false;
       } else {
         // After the release: the arm whips through and across the body, the wrist snapped.
-        if (!relValid) { rel[0] = ctx.wristPrev[0]; rel[1] = ctx.wristPrev[1]; rel[2] = ctx.wristPrev[2]; relValid = true; }
-        const g = easeOut(f);
-        const ex = side ? -tx * 0.22 * k : -tx * 0.14 * k;
-        const ey = side ? 0.98 * k : 1.06 * k;
-        const ez = side ? 0.42 * k : 0.4 * k;
-        // The hand first keeps going along the throw, then comes down.
-        const along = Math.sin(Math.PI * clamp01(f * 1.2)) * 0.16 * k;
-        // The elbow leaves from where it was at the release (see the poles of the held arm above).
-        armTo(rig, pose, T, lerp(rel[0], ex, g) + ax * along, lerp(rel[1], ey, g * g) + ay * along, lerp(rel[2], ez, g) + az * along,
+        releaseNow();
+        const g = smooth(f);
+        // The hand keeps the speed it had at the release and brakes, then swings down across the body.
+        coast(Math.max(0, p.armT - tRel), 0.11);
+        const ex = side ? -tx * 0.2 * k : -tx * 0.16 * k;
+        const ey = side ? 0.96 * k : 1.0 * k;
+        const ez = side ? 0.4 * k : 0.36 * k;
+        armTo(rig, pose, T, lerp(fol[0], ex, g), lerp(fol[1], ey, g), lerp(fol[2], ez, g),
           P[sT] + tx * lerp(side ? 0.6 : 0.4, 0.35, g), P[sT + 1] + lerp(side ? -0.8 : 0.35, -0.4, g), P[sT + 2] + lerp(side ? 0.2 : 0.5, 0, g));
         const snap = clamp01(f * 3);
         handAim(pose, T, ax * (1 - snap * 0.3), ay - 0.75 * snap, az, ax * 0.2, -snap * 0.8 - 0.1, -1 + snap * 0.6);
@@ -259,7 +293,11 @@ export function createUpper(ctx) {
         armTo(rig, pose, O, bm[0] - tx * (R + 0.03), bm[1] - 0.03, bm[2] - 0.1, P[sO] - tx * 0.4, P[sO + 1] - 0.7, P[sO + 2] - 0.5);
         fingers(1, 0.3, 0.9, 0.2);
       }
-      if (holding && wind && lead < 0.12) attach(1, true, bm[0], bm[1], bm[2], R, -tx * 0.86, -0.22, -0.42, tx * 0.3, -0.12, 0.93);
+      if (holding && wind && lead < 0.12) {
+        // The second hand stays on the ball while its arm reaches it; it does not bend the trunk after it.
+        attach(1, true, bm[0], bm[1], bm[2], R, -tx * 0.86, -0.22, -0.42, tx * 0.3, -0.12, 0.93);
+        ctx.att[1].light = true;
+      }
       ctx.look(am[0], am[1], am[2], 1);
       return;
     }
@@ -288,10 +326,11 @@ export function createUpper(ctx) {
         fingers(0, 0.3, 0.9, 0.2);
         relValid = false;
       } else {
-        if (!relValid) { rel[0] = ctx.wristPrev[0]; rel[1] = ctx.wristPrev[1]; rel[2] = ctx.wristPrev[2]; relValid = true; }
-        const g = easeOut(f);
-        const ext = Math.sin(Math.PI * clamp01(f * 0.9)) * 0.14 * k;
-        armTo(rig, pose, T, rel[0] + ax * ext, rel[1] + ay * ext - 0.12 * k * g * g, rel[2] + az * ext - 0.05 * k * g, P[sT] + tx * 0.5, P[sT + 1] - 0.7, P[sT + 2] - 0.2);
+        releaseNow();
+        const g = smooth(f);
+        // The arm follows the ball out towards the receiver, then drops.
+        coast(Math.max(0, p.armT - tRel), 0.09);
+        armTo(rig, pose, T, fol[0], fol[1] - 0.14 * k * g * g, fol[2] - 0.06 * k * g, P[sT] + tx * 0.5, P[sT + 1] - 0.7, P[sT + 2] - 0.2);
         handAim(pose, T, ax, ay - 0.5 * clamp01(f * 3), az, 0, -1, 0.2);
         fingers(0, 0.05, 0.6, 0);
       }
@@ -341,7 +380,8 @@ export function createUpper(ctx) {
         const wx = m[0] + sd.sx * 0.08 * hl, wy = m[1] - 0.99 * hl, wz = m[2] - 0.08 * hl;
         armTo(rig, pose, sd, wx, wy, wz, P[s3] + sd.sx * 0.7, P[s3 + 1] + 0.1, P[s3 + 2] + 0.5);
         handAim(pose, sd, -sd.sx * 0.08, 0.99, 0.08, 0, -0.1, 1);
-        ctx.wristGoal(sd === T ? 0 : 1, wx, wy, wz, clamp01(p.armT / 0.07));
+        // The arms rise at a human rate and are on the simulation's points when its own rise ends (0.16 s).
+        ctx.wristGoal(sd === T ? 0 : 1, wx, wy, wz, sstep(0, 0.2, p.armT));
       }
       fingers(0, -0.12, 1, -0.3); fingers(1, -0.12, 1, -0.3);
       ctx.look(bm[0], bm[1], bm[2], 1);
@@ -358,7 +398,7 @@ export function createUpper(ctx) {
       const posed = ctx.legs === 'pose'; // a dive: the stance layer already throws the body at the ball
       // The limb is exactly where the simulation has it once the move is under way; at the very end of a
       // dive the body is on the floor and the hand comes down with it.
-      let gw = clamp01(p.armT / 0.06);
+      let gw = sstep(0.08, 0.72, p.armDur > 0 ? p.armT / p.armDur : 1);
       if (p.stance === 'dive' && p.stanceDur > 0) gw *= 1 - sstep(0.8, 1, p.stanceT / p.stanceDur);
       if (isFoot) {
         // Low save with the leg: the body sinks on the other leg, hands stay ready.
@@ -404,5 +444,3 @@ export function createUpper(ctx) {
 
   return { evaluate };
 }
-
-export { sstep };

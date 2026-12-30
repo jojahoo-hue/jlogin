@@ -23,6 +23,9 @@ export function hexToLinear(hex) {
 
 const ROLE_WEIGHT = { GK: 0.1, LW: -0.14, RW: -0.14, LB: 0.02, RB: 0.02, CB: -0.02, PV: 0.2 };
 const MEAN_HEIGHT = { F: 1.73, M: 1.86 };
+// Eyebrow shapes offered to each category (indices into the manifest's brows).
+const BROWS_F = [0, 4, 0, 3, 5, 4];
+const BROWS_M = [2, 4, 2, 4, 0, 3];
 
 /**
  * @param {object} entry roster entry from makeRoster
@@ -30,7 +33,8 @@ const MEAN_HEIGHT = { F: 1.73, M: 1.86 };
  * @param {object} cat category entry of the manifest
  * @param {object} manifest
  * @returns {{weights: Float32Array, skinTint: number[], scalpRatio: number[], scalpFade: boolean, skinVariant: number,
- *            hairTint: number[], browTint: number[], hairPart: string|null, browPart: string|null, seed: number, style: string}}
+ *            hairTint: number[], browTint: number[], browThin: number, eyeTint: number[], hairPart: string|null, hairParts: string[], browPart: string|null,
+ *            seed: number, style: string}}
  */
 export function describeLook(entry, category, cat, manifest) {
   const look = entry.look || {};
@@ -60,6 +64,8 @@ export function describeLook(entry, category, cat, manifest) {
     } else {
       v = clamp(bell() * 1.25, -1, 1) * c.amp;
       if (c.neg === undefined) v = Math.max(0, v); // one-sided face shapes are not run backwards
+      // Wide-open eyes stare: the lids only vary towards a calmer eye.
+      if (c.name === 'eye-open') v = Math.min(v, 0.08);
     }
     set(c, v);
   }
@@ -74,17 +80,29 @@ export function describeLook(entry, category, cat, manifest) {
   const hm = (manifest.hair && manifest.hair.meanLinear) || 0.2;
   const hairTint = hair.map((c) => clamp((c * 1.15 + 0.004) / hm, 0, 4));
   const style = look.hair || 'short';
-  const hairPart = Object.prototype.hasOwnProperty.call(cat.hair, style) ? cat.hair[style] : cat.hair.short;
+  // The hair of a style is one or several baked parts (a list; older bakes gave one name or null).
+  const hairParts = [].concat((Object.prototype.hasOwnProperty.call(cat.hair, style) ? cat.hair[style] : cat.hair.short) || []);
+  const hairPart = hairParts.length ? hairParts[0] : null;
   // Scalp: the skin under the hair takes the hair colour (stubble on shaved heads and fades).
   // How much of the scalp colour is hair: stubble on a shaved head, a dense crop without a hair mesh.
   const cover = style === 'shaved' ? 0.58 : hairPart ? 0.9 : 0.94;
   // Colour of the scalp relative to the skin (the scalp of the textures is plain skin).
   const scalpRatio = [0, 1, 2].map((k) => clamp(((1 - cover) * skin[k] + cover * (hair[k] * 1.3 + 0.003)) / Math.max(skin[k], 1e-4), 0.01, 4));
   const brows = cat.brows || [];
-  // The arched variant (1) reads as a frown on these faces: it is not used.
-  const pick = category === 'F' ? [0, 0, 0, 0] : [2, 0, 2, 0];
-  const browPart = brows.length ? brows[Math.min(pick[Math.floor(rng() * pick.length)], brows.length - 1)] : null;
+  // Eyebrow shapes (see BROWS in the bake tool): 0 thin arch, 1 straight and low, 2 thick, 3 full
+  // arch, 4 thick tapered, 5 curved. The low one (1) reads as a frown on these faces: it is not used.
+  const pick = category === 'F' ? BROWS_F : BROWS_M;
+  const r0 = rng();
+  let browIndex = pick[Math.floor(r0 * pick.length)];
+  if (Number.isInteger(look.brow)) browIndex = look.brow; // viewer override
+  const browPart = brows.length ? brows[Math.min(browIndex, brows.length - 1)] : null;
   // Eyebrows: the hair colour, softened towards the skin on light faces.
   const browTint = hairTint.map((c, k) => c * 0.8 + 0.25 * skin[k] / hm);
-  return { weights, skinTint, scalpRatio, scalpFade: style === 'fade', skinVariant: variant, hairTint, browTint, hairPart, browPart, seed, style };
+  // New draws come after every older one: the faces of the earlier bakes stay the same.
+  const browThin = (category === 'F' ? 0.05 + rng() * 0.2 : 0.05 + rng() * 0.14);
+  // The white of the eye is never white: ivory on a light face, darker and warmer on a dark one
+  // (a bright white next to dark skin is what makes eyes stare).
+  const light = Math.sqrt(clamp((lum - 0.02) / 0.3, 0, 1));
+  const eyeTint = [0.6 + 0.4 * light, 0.55 + 0.42 * light, 0.49 + 0.44 * light];
+  return { weights, skinTint, scalpRatio, scalpFade: style === 'fade', skinVariant: variant, hairTint, browTint, browThin, eyeTint, hairPart, hairParts, browPart, seed, style };
 }

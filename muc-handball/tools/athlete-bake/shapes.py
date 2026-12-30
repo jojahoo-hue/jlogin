@@ -102,6 +102,10 @@ BODY_CONTROLS = [
 
 # Detail targets added to the reference athlete of each category: a slightly smaller head and longer
 # legs than the MakeHuman default (athletic proportions), softer features for the women.
+# A relaxed eye: the upper lid rests on the top of the iris (the neutral MakeHuman eye is wide open and
+# stares). A fraction of the "eye closed" expression, baked into the reference face.
+EYE_REST = {'F': 0.13, 'M': 0.06}
+
 REF_DETAILS = {
     'F': [
         ('head/head-scale-vert-decr', 0.16), ('head/head-scale-horiz-decr', 0.16), ('head/head-scale-depth-decr', 0.16),
@@ -111,11 +115,13 @@ REF_DETAILS = {
         ('eyes/l-eye-scale-incr', 0.2), ('eyes/r-eye-scale-incr', 0.2),
         ('eyebrows/eyebrows-trans-up', 0.2), ('cheek/l-cheek-bones-incr', 0.2), ('cheek/r-cheek-bones-incr', 0.2),
         ('nose/nose-scale-horiz-decr', 0.12),
+        ('expression/units/caucasian/eye-left-closure', EYE_REST['F']), ('expression/units/caucasian/eye-right-closure', EYE_REST['F']),
     ],
     'M': [
         ('head/head-scale-vert-decr', 0.16), ('head/head-scale-horiz-decr', 0.16), ('head/head-scale-depth-decr', 0.16),
         ('measure/measure-upperleg-height-incr', 0.15), ('measure/measure-lowerleg-height-incr', 0.15),
         ('measure/measure-shoulder-dist-incr', 0.15),
+        ('expression/units/caucasian/eye-left-closure', EYE_REST['M']), ('expression/units/caucasian/eye-right-closure', EYE_REST['M']),
     ],
 }
 

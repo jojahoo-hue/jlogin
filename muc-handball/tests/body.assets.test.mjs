@@ -54,18 +54,21 @@ test('manifest: helper bones hang from game bones and sit on game joints', () =>
   for (const s of ['l', 'r']) for (const n of ['h_shoulder', 'h_upperarm_sw', 'h_hip', 'h_sleeve', 'h_short']) assert.ok(known.has(`${n}_${s}`), `${n}_${s}`);
 });
 
-/** Triangles of the heaviest athlete a level can produce. */
-function athleteTriangles(parts, hairNames) {
-  const t = (n) => (parts[n] ? parts[n].tris : 0);
+/**
+ * Triangles of the heaviest athlete a level can produce. A hairstyle is one or several parts; a
+ * shell part is drawn once per layer (the runtime extrudes the layers).
+ */
+function athleteTriangles(parts, styles) {
+  const t = (n) => (parts[n] ? parts[n].tris * ((parts[n].hair && parts[n].hair.layers) || 1) : 0);
   const field = t('skin') + t('kit_field');
   const keeper = (parts.skin ? parts.skin.groups[0] : 0) + t('kit_gk');
-  const hair = Math.max(0, ...hairNames.map(t));
+  const hair = Math.max(0, ...styles.map((names) => names.reduce((sum, n) => sum + t(n), 0)));
   const brows = Math.max(0, ...Object.keys(parts).filter((n) => n.startsWith('brows_')).map(t));
   return Math.max(field, keeper) + t('eyes') + hair + brows + t('lashes');
 }
 
 for (const [cat, entry] of Object.entries(manifest.categories)) {
-  const hairNames = [...new Set(Object.values(entry.hair).filter(Boolean))];
+  const hairNames = Object.values(entry.hair).map((names) => [].concat(names || []));
 
   test(`${cat}: controls, hair table and rig`, () => {
     assert.ok(entry.axes.length >= 40);
@@ -77,7 +80,12 @@ for (const [cat, entry] of Object.entries(manifest.categories)) {
     assert.ok(entry.controls.filter((c) => c.kind === 'face').length >= 20, 'enough face controls for individual faces');
     for (const style of ['braids', 'bun', 'ponytail', 'afro', 'short', 'shaved', 'locks', 'fade']) {
       assert.ok(style in entry.hair, `hair style ${style}`);
-      if (entry.hair[style]) assert.ok(entry.levels[0].parts[entry.hair[style]], `part of ${style}`);
+      for (const name of [].concat(entry.hair[style] || [])) {
+        const part = entry.levels[0].parts[name];
+        assert.ok(part, `part ${name} of ${style}`);
+        assert.ok(part.hair && part.hair.mode >= 1 && part.hair.mode <= 6 && part.hair.layers >= 1, `hair settings of ${name}`);
+        if (part.hair.layers > 1) assert.ok(part.ext, `${name} has the extrusion of its layers`);
+      }
     }
     assert.equal(size(entry.rig.file), entry.rig.bytes);
     const rig = buffer(entry.rig.file);

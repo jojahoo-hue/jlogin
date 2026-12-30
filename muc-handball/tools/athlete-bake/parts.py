@@ -23,6 +23,11 @@ class Part:
         self.bone_wx = None  # optional (nv, 53 + helpers): weights with the helper bones (helpers.py)
         self.zone = None  # optional (nv,) uint8
         self.importance = None  # (nv,) relative importance for decimation
+        self.budget = None  # optional triangle targets per level (default: by part family)
+        self.hair = None  # hair parts: {'mode', 'curl', 'layers' per level, 'hmax' per level} (hairstyles.py)
+        self.edge = None  # hair parts: (nv,) 0..1 thinning
+        self.ext = None  # shell parts: (nv, 3) extrusion vector, dm
+        self.huv = None  # hair parts: (nv, 2) pattern coordinates
         self.evaluate = None  # base (N, 3) dm -> (nv, 3) dm
 
     @property

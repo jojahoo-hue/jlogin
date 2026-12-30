@@ -16,7 +16,8 @@ export function view(buf, ref, Type) {
  * @param {ArrayBuffer} buf the level file
  * @param {object} p the part entry of the manifest
  * @returns {{nv: number, pos: Float32Array, uv: Uint16Array, si: Uint8Array, sw: Uint8Array, weld: Uint16Array,
- *            index: Uint16Array, groups: number[], zone: Uint8Array|null, morphs: object[]}}
+ *            index: Uint16Array, groups: number[], zone: Uint8Array|null, hair: object|null, edge: Uint8Array|null,
+ *            huv: Uint16Array|null, ext: Int16Array|null, extScale: number, morphs: object[]}}
  */
 export function decodePart(buf, p) {
   const q = view(buf, p.pos, Uint16Array);
@@ -41,6 +42,13 @@ export function decodePart(buf, p) {
     index: view(buf, p.index, Uint16Array),
     groups: p.groups,
     zone: p.zone ? view(buf, p.zone, Uint8Array) : null,
+    // Hair parts: how the shader reads them (mode, curl size; shells: layers, hmax), thinning per
+    // vertex, pattern coordinates, and for shells the extrusion vector of each vertex.
+    hair: p.hair || null,
+    edge: p.edge ? view(buf, p.edge, Uint8Array) : null,
+    huv: p.huv ? view(buf, p.huv, Uint16Array) : null,
+    ext: p.ext ? view(buf, p.ext, Int16Array) : null,
+    extScale: p.extScale || 0,
     morphs,
   };
 }

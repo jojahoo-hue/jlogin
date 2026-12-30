@@ -11,6 +11,7 @@ import { describeLook } from './look.js';
 import { buildGeometry, buildSkeleton, modelTransform } from './build.js';
 import { createKitAtlas, loadKitFont } from './kit.js';
 import { createHairMaterial, createKitMaterial, createSkinMaterial } from './materials.js';
+import { createHairPattern } from './hairtex.js';
 import { createHelpers } from './helpers.js';
 
 const SKIN_TINT_MAX = 16;
@@ -60,7 +61,8 @@ export async function createBodyFactory({ category = 'F', quality = 'medium', ki
     m.color.setScalar(SKIN_TINT_MAX);
     return m;
   });
-  const hairMaterial = createHairMaterial(hairTex, quality);
+  const hairPattern = createHairPattern(Math.min(anisotropy, 4));
+  const hairMaterial = createHairMaterial(hairTex, scalpTex, hairPattern, quality, manifest.hair);
   hairMaterial.color.setScalar(HAIR_TINT_MAX);
   const kitMaterials = atlases.map((a) => createKitMaterial(a.texture, quality));
   const names = manifest.bones;
@@ -118,6 +120,7 @@ export async function createBodyFactory({ category = 'F', quality = 'medium', ki
         geometry.boundingSphere = sphere;
         geometry.boundingBox = box;
         const mesh = new THREE.SkinnedMesh(geometry, material);
+        if (material.userData.depthMaterial) mesh.customDepthMaterial = material.userData.depthMaterial;
         mesh.boundingSphere = sphere;
         mesh.boundingBox = box;
         mesh.castShadow = true;
@@ -132,7 +135,7 @@ export async function createBodyFactory({ category = 'F', quality = 'medium', ki
       const scalp = { ratio: look.scalpRatio };
       if (look.scalpFade) scalp.fade = [sk.rest.head.head.y + 0.01 * height, height - 0.06 * height];
       const skinItems = [{ part: parts.skin, weights: w, color: look.skinTint, scalp, tris: gk ? parts.skin.groups[0] : undefined }];
-      if (parts.eyes) skinItems.push({ part: parts.eyes, weights: w, color: [1, 1, 1] });
+      if (parts.eyes) skinItems.push({ part: parts.eyes, weights: w, color: look.eyeTint });
       add(buildGeometry(skinItems, xf, SKIN_TINT_MAX), skinMaterials[look.skinVariant]);
       // Kit: texture coordinates point to this player's tiles of the team atlas.
       const kitPart = parts[kitName];
@@ -147,10 +150,12 @@ export async function createBodyFactory({ category = 'F', quality = 'medium', ki
       // Hair, eyebrows, eyelashes.
       const hairItems = [];
       const tint = look.hairTint;
-      if (look.hairPart && parts[look.hairPart]) hairItems.push({ part: parts[look.hairPart], weights: w, color: tint });
-      if (look.browPart && parts[look.browPart]) hairItems.push({ part: parts[look.browPart], weights: w, color: look.browTint });
+      for (const name of look.hairParts) {
+        if (parts[name]) hairItems.push({ part: parts[name], weights: w, color: tint, fade: look.scalpFade ? scalp.fade : undefined });
+      }
+      if (look.browPart && parts[look.browPart]) hairItems.push({ part: parts[look.browPart], weights: w, color: look.browTint, thin: look.browThin });
       if (parts.lashes) hairItems.push({ part: parts.lashes, weights: w, color: [0.05, 0.04, 0.04] });
-      if (hairItems.length) add(buildGeometry(hairItems, xf, HAIR_TINT_MAX), hairMaterial);
+      if (hairItems.length) add(buildGeometry(hairItems, xf, HAIR_TINT_MAX, true), hairMaterial);
       built.set(lv, meshes);
     }
 
@@ -232,7 +237,9 @@ export async function createBodyFactory({ category = 'F', quality = 'medium', ki
     dispose() {
       for (const b of [...bodies]) b.dispose();
       for (const m of skinMaterials) m.dispose();
+      hairMaterial.userData.depthMaterial.dispose();
       hairMaterial.dispose();
+      hairPattern.dispose();
       for (const m of kitMaterials) m.dispose();
       for (const a of atlases) a.dispose();
       for (const t of skinTex) t.dispose();

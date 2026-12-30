@@ -22,6 +22,7 @@ MISC_RECTS = {
     'shoe': (0.76, 0.52, 0.98, 0.98),
 }
 ZONE_FRONT, ZONE_BACK, ZONE_MISC = 0, 1, 2
+HEM_RETURN_UP = 0.32  # dm: how far above the hem the lining of a shorts leg meets the thigh
 JERSEY_THIGH_RELEASE = 0.5  # share of the thigh weights of the jersey given back to the pelvis
 PIECES = ('jersey', 'shorts', 'socks', 'shoes')
 
@@ -219,6 +220,18 @@ class Kit:
         cage.out_top = {s: leg[s][v] & (reg.s_leg[s][v] < rg.SOCK_TOP) for s in 'lr'}
         cage.out_bottom = {s: leg[s][v] & (reg.s_leg[s][v] > rg.SOCK_BOTTOM) for s in 'lr'}
         cage.leg = {s: leg[s][v] for s in 'lr'}
+        # Vertices snapped onto the top keep the girth of the calf higher up, which is wider: the top
+        # would flare like a cup. They take the girth of their neighbours inside the sock instead.
+        lq = np.searchsorted(v, quads)
+        cage.top_fix = {}
+        for s in 'lr':
+            fix = []
+            for i in np.where(cage.out_top[s])[0]:
+                nb = np.unique(lq[(lq == i).any(axis=1)])
+                nb = nb[~cage.out_top[s][nb] & ~cage.out_bottom[s][nb]]
+                if len(nb):
+                    fix.append((int(i), nb))
+            cage.top_fix[s] = fix
         pieces['socks'] = cage
         self.cages = pieces
 
@@ -228,6 +241,37 @@ class Kit:
             rows, fq, _ = meshops.catmull_clark(len(cage.verts), cage.quads)
             st = meshops.Stencil.identity(np.arange(len(cage.verts))).compose(rows)
             self.fine[name] = (st, fq)
+
+        # Hem return of the shorts: a ring of faces from each leg hem in to the thigh. The opening of
+        # a leg then never shows a hollow tube when the knee comes up (it does in every sport pose).
+        self.hem_return = None
+        if not o.long:
+            st, fq = self.fine['shorts']
+            cage = pieces['shorts']
+            at_hem = st.apply((cage.out_leg['l'] | cage.out_leg['r']).astype(float)) > 0.999
+            e = np.concatenate([np.stack([fq[:, i], fq[:, (i + 1) % 4]], axis=1) for i in range(4)])
+            _, inv, counts = np.unique(np.sort(e, axis=1), axis=0, return_inverse=True, return_counts=True)
+            be = e[counts[inv.reshape(-1)] == 1]
+            be = be[at_hem[be].all(axis=1)]
+            ring = np.unique(be)
+            n0 = len(st.idx)
+            # The inner edge sits on the thigh a few centimetres above the hem (like a lining that
+            # goes up inside the leg): each hem vertex is paired with the surface vertex nearest to
+            # that place on the reference shape.
+            surface = st.apply(self._cage_positions('shorts', reg))
+            src = np.zeros(len(ring), dtype=np.int64)
+            for s, sign in (('l', 1), ('r', -1)):
+                a, b, _c = reg.leg_axis[s]
+                up = (a - b) / np.linalg.norm(a - b)
+                mine = np.where(surface[ring, 0] * sign > 0)[0]
+                cand = np.where((surface[:, 0] * sign > 0) & ~at_hem)[0]
+                target = surface[ring[mine]] + up[None, :] * HEM_RETURN_UP
+                src[mine] = cand[np.linalg.norm(surface[cand][None, :, :] - target[:, None, :], axis=2).argmin(axis=1)]
+            new = {int(v): n0 + k for k, v in enumerate(ring)}
+            quads = np.array([[b, a, new[int(a)], new[int(b)]] for a, b in be], dtype=np.int64)
+            st = meshops.Stencil(np.concatenate([st.idx, st.idx[src]]), np.concatenate([st.w, st.w[src]]))
+            self.fine['shorts'] = (st, np.concatenate([fq, quads]))
+            self.hem_return = (n0, src, len(quads))
 
     # ---- evaluation on any shape ------------------------------------------------------------
     @staticmethod
@@ -263,6 +307,12 @@ class Kit:
             for s in 'lr':
                 self._snap_chain(p, cage.out_top[s], *reg.leg_axis[s], rg.SOCK_TOP)
                 self._snap_chain(p, cage.out_bottom[s], *reg.leg_axis[s], rg.SOCK_BOTTOM)
+                _a, b, c = reg.leg_axis[s]
+                ax = (c - b) / np.linalg.norm(c - b)
+                for i, nb in cage.top_fix[s]:
+                    rad = p[i] - b - ((p[i] - b) @ ax) * ax
+                    rn = p[nb] - b - ((p[nb] - b) @ ax)[:, None] * ax[None, :]
+                    p[i] -= rad * (1 - 1.03 * np.linalg.norm(rn, axis=1).mean() / np.linalg.norm(rad))
         return p
 
     def _piece(self, name, reg):
@@ -272,7 +322,9 @@ class Kit:
         st, fq = self.fine[name]
         cp = self._cage_positions(name, reg)
         p = st.apply(cp)
-        tris, _ = meshops.triangulate(fq)
+        # Normals of the garment itself (the lining of the shorts would bend those of the hem).
+        own = fq[:len(fq) - self.hem_return[2]] if name == 'shorts' and self.hem_return is not None else fq
+        tris, _ = meshops.triangulate(own)
         n = meshops.vertex_normals(p, tris)
         info = {}
         if name == 'jersey':
@@ -301,6 +353,7 @@ class Kit:
             leg_r = st.apply(cage.leg['r'].astype(float))
             sl = np.where(p[:, 0] > 0, rg.chain_param(p, *reg.leg_axis['l']), rg.chain_param(p, *reg.leg_axis['r']))
             legf = np.maximum(leg_l, leg_r)
+            surface = p.copy()
             if o.long:
                 d = 0.10 + 0.23 * smoothstep(0.0, 0.6, sl) - 0.13 * smoothstep(1.35, o.leg_hem, sl)
             else:
@@ -314,12 +367,16 @@ class Kit:
             p = p + direction * d[:, None]
             cross = (side != 0) & (np.sign(p[:, 0]) != side) & (legf > 0.5)
             p[cross, 0] = side[cross] * 0.01
+            if self.hem_return is not None:
+                n0, src, _nq = self.hem_return
+                p[n0:] = surface[src] - n[src] * 0.03  # the inner edge ends just under the skin of the thigh
             info.update(leg=legf, s_leg=sl)
         else:
             sl = np.where(p[:, 0] > 0, rg.chain_param(p, *reg.leg_axis['l']), rg.chain_param(p, *reg.leg_axis['r']))
             one = np.ones(len(p))
             direction = np.where((p[:, 0] > 0)[:, None], _limb_radial(n, sl, reg.leg_axis['l'], one), _limb_radial(n, sl, reg.leg_axis['r'], one))
-            p = p + direction * 0.03
+            # The top of a sock grips the calf: no ring standing off the leg.
+            p = p + direction * (0.02 + 0.01 * smoothstep(rg.SOCK_TOP, rg.SOCK_TOP + 0.08, sl))[:, None]
             info.update(s_leg=sl)
         return p, fq, info
 
@@ -345,6 +402,23 @@ class Kit:
             if name == 'jersey':
                 top = reg.neck_point[1] + 0.25
                 v_all = 0.04 + 0.92 * (py - reg.jersey_hem_y) / (top - reg.jersey_hem_y)
+                # Near the neckline the height in the texture is the true distance to the neckline:
+                # a collar band painted there keeps one width (the flat projection smeared it over
+                # the shoulders, where the cloth is nearly level).
+                be = meshops.boundary_edges(fq)
+                surf0 = st.apply(self._cage_positions(name, reg))
+                be = be[(np.abs(reg.neck_height(surf0[be])) < 0.05).all(axis=1)]
+                near = np.where(py > p[be].reshape(-1, 3)[:, 1].min() - 1.3)[0]
+                a, ab = p[be[:, 0]], p[be[:, 1]] - p[be[:, 0]]
+                rel = p[near][:, None, :] - a[None, :, :]
+                t = np.clip((rel * ab[None]).sum(axis=2) / np.maximum((ab * ab).sum(axis=1), 1e-12)[None], 0, 1)
+                d_seg = np.linalg.norm(rel - t[..., None] * ab[None], axis=2)
+                k = d_seg.argmin(axis=1)
+                rows = np.arange(len(near))
+                dist = d_seg[rows, k]
+                v_neck = v_all[be[k, 0]] * (1 - t[rows, k]) + v_all[be[k, 1]] * t[rows, k]
+                w_n = 1 - smoothstep(0.3, 1.1, dist)
+                v_all[near] = w_n * (v_neck - 0.92 * dist / (top - reg.jersey_hem_y)) + (1 - w_n) * v_all[near]
                 th_f = np.arctan2(px, pz - zc)  # 0 at the front centre
                 th_b = np.arctan2(-px, -(pz - zc))  # 0 at the back centre
                 u_f = 0.5 + 0.44 * th_f / (np.pi / 2)
@@ -401,10 +475,15 @@ class Kit:
                 th = th_leg * (1 - blend) + th * blend
                 lo = min(py.min(), reg.knee_y) if self.outfit.long else py.min()
                 v = (py - lo) / (reg.waist_y - lo)
+                if self.hem_return is not None:
+                    # The lowest rows of the texture are the dark lining seen inside a leg.
+                    v = 0.06 + 0.94 * np.clip(v, 0, 1)
                 for f in range(len(fq)):
                     vs = fq[f]
                     corner_uv[f, :, 0] = r[0] + (r[2] - r[0]) * _unwrap(_unwrap_leg(th[vs]))
                     corner_uv[f, :, 1] = r[1] + (r[3] - r[1]) * np.clip(v[vs], 0, 1)
+                if self.hem_return is not None:
+                    corner_uv[len(fq) - self.hem_return[2]:, :, 1] = r[1]  # the hem return is all lining
                 corner_zone[:] = ZONE_MISC
             else:
                 r = MISC_RECTS['sock']
@@ -452,7 +531,13 @@ class Kit:
             all_group.append(np.full(len(tris), gi, dtype=np.int64))
             all_uv.append(flat_uv[first])
             all_zone.append(flat_zone[first])
-            all_weld.append(vsrc + weld_offset)
+            weld = vsrc + weld_offset
+            if name == 'shorts' and self.hem_return is not None:
+                # The lining does not share its normals with the outside: the hem is a crisp edge.
+                lining = flat_uv[first][:, 1] <= MISC_RECTS['shorts'][1] + 1e-9
+                weld = weld + lining * len(st.idx)
+                weld_offset += len(st.idx)
+            all_weld.append(weld)
             w_cage = rigw[cage.verts]
             w = (w_cage[st.idx[vsrc]] * st.w[vsrc][..., None]).sum(axis=1)
             if name == 'jersey':
@@ -466,7 +551,12 @@ class Kit:
                     w[:, pelvis] += moved
             cloth = name if name in ('jersey', 'shorts') and not self.outfit.long else None
             all_w.append(w)
-            all_wx.append(helpers.expand(w, p[vsrc], reg, cloth))
+            wx = helpers.expand(w, p[vsrc], reg, cloth)
+            if name == 'shorts' and self.hem_return is not None:
+                # The inner edge of the hem return follows the thigh like the skin under it.
+                inner = vsrc >= self.hem_return[0]
+                wx[inner] = helpers.expand(w[inner], p[vsrc][inner], reg, None)
+            all_wx.append(wx)
             all_imp.append(np.full(len(vsrc), 1.0))
             self.layout.append((name, vsrc))
             offset += len(vsrc)

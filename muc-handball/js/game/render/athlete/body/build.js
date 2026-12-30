@@ -27,21 +27,30 @@ export function modelTransform(skinPos, kitPos, joints, ankles, height) {
   };
 }
 
+/** Number of shell layers the runtime extrudes from a part (1 for ordinary parts). */
+export function layersOf(part) {
+  return part.hair && part.ext ? Math.max(1, part.hair.layers | 0) : 1;
+}
+
 /**
  * Builds one draw call from several parts.
  * @param {object[]} items { part, weights, tris?: number (triangle limit), color?: number[3],
  *   scalp?: { ratio: number[3], fade?: [y0, y1] } (scalp colour relative to the skin; with fade the
- *   hair thins out below y1 down to y0, model space), uvFn? }
+ *   hair thins out below y1 down to y0, model space), fade?: [y0, y1] (hair parts: same thinning),
+ *   thin?: number (cards: 0..1, narrows the painted shape), uvFn? }
  * @param {object} xf model transform
  * @param {number} [colorScale] vertex colours are stored divided by this (the material colour multiplies it back)
+ * @param {boolean} [hair] adds the attributes of the hair shader (hairFx, hairUv); shell parts are
+ *   extruded into their layers
  * @returns {THREE.BufferGeometry}
  */
-export function buildGeometry(items, xf, colorScale = 1) {
+export function buildGeometry(items, xf, colorScale = 1, hair = false) {
   let nv = 0;
   let nt = 0;
   for (const it of items) {
-    nv += it.part.nv;
-    nt += it.tris ?? it.part.index.length / 3;
+    const layers = hair ? layersOf(it.part) : 1;
+    nv += it.part.nv * layers;
+    nt += (it.tris ?? it.part.index.length / 3) * layers;
   }
   const position = new Float32Array(nv * 3);
   const normal = new Int16Array(nv * 3);
@@ -51,48 +60,87 @@ export function buildGeometry(items, xf, colorScale = 1) {
   const hasColor = items.some((it) => it.color);
   const color = hasColor ? new Uint16Array(nv * 3).fill(65535) : null;
   const scalp = items.some((it) => it.scalp) ? new Uint16Array(nv * 4) : null;
+  const hairFx = hair ? new Uint8Array(nv * 4) : null;
+  const hairUv = hair ? new Uint16Array(nv * 2) : null;
   const index = nv > 65535 ? new Uint32Array(nt * 3) : new Uint16Array(nt * 3);
   let vo = 0;
   let io = 0;
   for (const it of items) {
     const p = it.part;
     const n = p.nv;
-    const pos = position.subarray(vo * 3, (vo + n) * 3);
-    morphPositions(p, it.weights, pos);
+    const layers = hair ? layersOf(p) : 1;
+    const total = n * layers;
+    const pos = position.subarray(vo * 3, (vo + total) * 3);
+    morphPositions(p, it.weights, pos.subarray(0, n * 3));
     for (let i = 0; i < n; i++) {
       pos[i * 3] = (pos[i * 3] - xf.ox) * xf.scale;
       pos[i * 3 + 1] = (pos[i * 3 + 1] - xf.oy) * xf.scale;
       pos[i * 3 + 2] = (pos[i * 3 + 2] - xf.oz) * xf.scale;
     }
-    // Smooth normals, shared across texture seams (weld = canonical vertex of each seam class).
-    const acc = new Float32Array(n * 3);
-    const idx = p.index;
-    const weld = p.weld;
-    for (let t = 0; t < idx.length; t += 3) {
-      const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
-      const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
-      const vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
-      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-      for (const k of [idx[t], idx[t + 1], idx[t + 2]]) {
-        const w = weld[k] * 3;
-        acc[w] += nx; acc[w + 1] += ny; acc[w + 2] += nz;
+    if (hair && p.hair && p.ext) {
+      // Shells: layer k stands at (k + 1) / layers of the extrusion vector; the lowest one last,
+      // because it overwrites the base positions it is computed from.
+      const es = p.extScale * xf.scale;
+      for (let k = layers - 1; k >= 0; k--) {
+        const t = ((k + 1) / layers) * es;
+        for (let i = 0; i < n * 3; i++) pos[k * n * 3 + i] = pos[i] + p.ext[i] * t;
       }
     }
-    for (let i = 0; i < n; i++) {
-      const w = weld[i] * 3;
+    // Smooth normals, shared across texture seams (weld = canonical vertex of each seam class).
+    const acc = new Float32Array(total * 3);
+    const idx = p.index;
+    const weld = p.weld;
+    for (let k = 0; k < layers; k++) {
+      const lo = k * n;
+      for (let t = 0; t < idx.length; t += 3) {
+        const a = (lo + idx[t]) * 3, b = (lo + idx[t + 1]) * 3, c = (lo + idx[t + 2]) * 3;
+        const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
+        const vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        for (const j of [idx[t], idx[t + 1], idx[t + 2]]) {
+          const w = (lo + weld[j]) * 3;
+          acc[w] += nx; acc[w + 1] += ny; acc[w + 2] += nz;
+        }
+      }
+    }
+    for (let i = 0; i < total; i++) {
+      const w = (i - (i % n) + weld[i % n]) * 3;
       const l = Math.hypot(acc[w], acc[w + 1], acc[w + 2]) || 1;
       const o = (vo + i) * 3;
       normal[o] = Math.round((acc[w] / l) * 32767);
       normal[o + 1] = Math.round((acc[w + 1] / l) * 32767);
       normal[o + 2] = Math.round((acc[w + 2] / l) * 32767);
     }
-    if (it.uvFn) it.uvFn(p, uv, vo * 2);
-    else uv.set(p.uv, vo * 2);
-    skinIndex.set(p.si, vo * 4);
-    skinWeight.set(p.sw, vo * 4);
+    for (let k = 0; k < layers; k++) {
+      const lo = vo + k * n;
+      if (it.uvFn) it.uvFn(p, uv, lo * 2);
+      else uv.set(p.uv, lo * 2);
+      skinIndex.set(p.si, lo * 4);
+      skinWeight.set(p.sw, lo * 4);
+      if (hairUv && p.huv) hairUv.set(p.huv, lo * 2);
+      if (hairFx && p.hair) {
+        // x: level of the layer (0 root .. 1 tip), y: thinning, z: mode, w: curl size.
+        const h = p.ext ? Math.round(((k + 0.5) / layers) * (p.hair.hmax ?? 1) * 255) : 0;
+        const mode = (p.hair.mode | 0) * 32;
+        const curl = Math.round(Math.min(1, Math.max(0, p.hair.curl ?? 0)) * 255);
+        const fade = it.fade;
+        for (let i = 0; i < n; i++) {
+          let thin = p.edge ? p.edge[i] : 0;
+          if (fade) {
+            const t = Math.min(1, Math.max(0, (pos[i * 3 + 1] - fade[0]) / (fade[1] - fade[0])));
+            thin = Math.max(thin, Math.round((1 - t * t * (3 - 2 * t)) * 255));
+          }
+          const o = (lo + i) * 4;
+          hairFx[o] = h; hairFx[o + 1] = thin; hairFx[o + 2] = mode; hairFx[o + 3] = curl;
+        }
+      } else if (hairFx && it.thin) {
+        const thin = Math.round(Math.min(1, Math.max(0, it.thin)) * 255);
+        for (let i = 0; i < n; i++) hairFx[(lo + i) * 4 + 1] = thin;
+      }
+    }
     if (color && it.color) {
       const c = it.color.map((x) => Math.round(Math.min(1, Math.max(0, x / colorScale)) * 65535));
-      for (let i = 0; i < n; i++) color.set(c, (vo + i) * 3);
+      for (let i = 0; i < total; i++) color.set(c, (vo + i) * 3);
     }
     if (scalp && it.scalp) {
       const c = it.scalp.ratio.map((x) => Math.round(Math.min(1, Math.max(0, x / SCALP_RATIO_MAX)) * 65535));
@@ -107,10 +155,14 @@ export function buildGeometry(items, xf, colorScale = 1) {
         scalp[(vo + i) * 4 + 3] = Math.round(a * 65535);
       }
     }
+    // Outer layers first: they hide most of what lies under them.
     const count = (it.tris ?? idx.length / 3) * 3;
-    for (let t = 0; t < count; t++) index[io + t] = idx[t] + vo;
-    io += count;
-    vo += n;
+    for (let k = layers - 1; k >= 0; k--) {
+      const lo = vo + k * n;
+      for (let t = 0; t < count; t++) index[io + t] = idx[t] + lo;
+      io += count;
+    }
+    vo += total;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(position, 3));
@@ -120,6 +172,10 @@ export function buildGeometry(items, xf, colorScale = 1) {
   g.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4, true));
   if (color) g.setAttribute('color', new THREE.BufferAttribute(color, 3, true));
   if (scalp) g.setAttribute('scalp', new THREE.BufferAttribute(scalp, 4, true));
+  if (hairFx) {
+    g.setAttribute('hairFx', new THREE.BufferAttribute(hairFx, 4, true));
+    g.setAttribute('hairUv', new THREE.BufferAttribute(hairUv, 2, true));
+  }
   g.setIndex(new THREE.BufferAttribute(index, 1));
   return g;
 }
