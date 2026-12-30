@@ -1,0 +1,61 @@
+{
+ "status": "done",
+ "summary": "The game is assembled and playable end to end from /home/user/jlogin/muc-handball/dev/game.html and from the real index.html (launchGame). Flow: loading screen, main menu with the teams waiting behind it, loading, intro (bay fly-in, floor cut, broadcast platform, skippable), match or 7 m shoot-out, goal replay from a pose tape (slow motion, depth of field, HUD hidden, skippable), result orbit, result menu, onJoin(result). Real athletes (ANIM index.js) are used by default; stand-ins stay behind ?athletes=standin and are the automatic fallback with one console warning when the real factory throws. The loop is a 60 Hz fixed-step simulation shown interpolated between the two latest ticks, capped at 4 ticks per frame. The stick is rotated into world axes with the gameplay camera (match and both 7 m roles). Also in: 3D markers, contact shadows from the feet, quality detection, frame-time governor (render scale + reflection, hysteresis), pause on hidden tab / Escape, portrait block, resize and rotation, rebuild after WebGL context loss or a quality change, destroy() then a new launchGame, window.__game debug handle with deterministic stepFrames.\n\nOne decision differs from the venue's anchors: the 7 m keeper role is filmed from behind the thrower (other side of the court than the shooter role), not from behind the net. I tried the behind-the-net views on screenshots and rejected them: the net veils the picture and the keeper hides the thrower. The shoot-out is presented rotated by half a turn so the sun is behind the camera.\n\nNothing in this report comes from memory (the memory snapshot was empty).",
+ "verified": [
+  "Node tests: tests/game.logic.test.mjs (11) and tests/game.camera.test.mjs (8) pass. They cover tick interpolation, the half-turn of the shoot-out, stick-to-world mapping, the fixed-step clock after stalls, governor hysteresis, the replay tape and clock, a whole demo match and a whole shoot-out through the session, determinism per seed, and the camera rules.",
+  "Camera rules measured over whole simulated matches (2 seeds, 844x390 and 1280x720): ball out of the picture on 0 frames in play, mean player height 22.8 % of the screen on phone and 19.2 % on desktop (minimum 14 %), 9 to 10 players in the picture on average, minimum angle to the sun 44 degrees, never the back-lit look.",
+  "Browser tests: tests/game.browser.test.mjs (8) pass in headless Chromium with software WebGL. Whole automatic match (?auto=1&demo=1, intro included, 2 x 12 s halves) on low and on high with zero console errors and zero warnings, replays played, ball never lost, result menu, call to action delivers the result, then Rejouer starts a second match without GPU memory growth.",
+  "Browser tests also cover: two clicks on Jouer start one match; hidden tab pauses and does not resume by itself; Escape pauses; stick right/left/up moves the ball carrier right/left/up on screen; 7 m reticle follows the stick and the keeper goes to the side of the stick; resize and rotation (480x270, 844x390, 390x844, 640x360) with redraw while frozen; WEBGL_lose_context is followed by a rebuilt world and the match continues; destroy() leaves 0 children, 0 canvases and at most 2 GPU objects, including destroy during loading, then relaunch; stand-ins on request and as fallback with exactly one warning.",
+  "Whole suite once (node --test tests/*.test.mjs): 153 tests, 151 pass. The 2 failures are in ANIM's files, not mine: tests/anim.demos.test.mjs 'a planted foot stays where it struck the floor' and tests/anim.match.test.mjs 'palm 7.3 cm from a held ball'. My 27 tests were rerun green after my last edits.",
+  "By hand in the headless browser, console clean each time: launch from the real index.html via [data-play], start a match, pause, quit to the game menu; 'Retour au site' destroys the game and it reopens (twice); quality change from Légère to Moyenne in the settings during a paused match rebuilds the world and keeps the match; 24 s real-time run with the governor on (it steps down to scale 0.5 and reflection off under software GL, as designed).",
+  "Looked at screenshots (Read tool) at 844x390 and 1280x720, low and high tiers: loading, main menu, intro cuts, throw-off, positional attack with power bar, jump shot, goal splash with the camera on the scorer, replays from two seats, restart, defence, half-time, touch controls, 7 m aim / throw / keeper dive, pause menu, result screen (shoot-out win and match defeat).",
+  "Final images in /tmp/claude-0/s/147725518373/scratchpad/work/game/: final-attack-phone.png, final-attack-desktop.png, final-goal-*.png, final-replay-*.png, final-7m-aim-*.png, final-7m-throw-*.png, final-7m-keeper-*.png, final-result-*.png (each in -phone and -desktop, high tier), and final-poster-attack.png, final-poster-jumpshot.png, final-poster-kickoff.png (1600x900, ultra tier, no HUD). NOTES.md in the same folder is current.",
+  "Scan of my files: no em or en dash, no alert/confirm/prompt, no absolute URL, no three/webgpu or three/tsl, the only player-visible string I pass comes from STRINGS. No process left running."
+ ],
+ "weaknesses": [
+  "Never run on a real GPU, a real phone, Safari or Firefox. The frame-time governor is unit-tested and visibly steps down under software GL, but its thresholds (slow above 21.5 ms, fast below 18.2 ms) are untested on real hardware. Touch controls were only seen through forced-touch screenshots, never driven by real touch. Audio was never heard (headless).",
+  "Below 15 fps the match runs in slow motion, because the loop never runs more than 4 ticks per frame (about 0.8x speed under software GL). This is the stated trade-off, but a very slow phone will feel sluggish rather than choppy.",
+  "The 7 m keeper role is not seen from the goal as the venue anchors intended; both roles use a camera 3.4 m up behind the thrower. Figures are fairly small there: the keeper is about 70 px tall on a 390 px high phone.",
+  "Replays: only two seats are reliably clear (behind the goal, stand-side corner); a defender's back sometimes fills part of the foreground at the start. No 'Ralenti' label (no string for it). About 5 s each, skippable. Only goals of the user's team are replayed (all goals in a demo), none in the shoot-out. The replay tape is lost when the world is rebuilt.",
+  "The stick basis turns with the broadcast camera pan, up to about 38 degrees near the corners. That is what was specified, but it has not been felt by a human hand.",
+  "The intro line-up is lifeless: before the simulation starts all players stand in the same idle pose (visible in final-poster-kickoff.png). The intro lasts 6.8 s unless skipped.",
+  "Context loss and quality change rebuild the whole world on a new canvas (1 to 3 s, a running replay is dropped). Tested only through WEBGL_lose_context in Chromium. A context loss during the one-second match loading returns to the menu.",
+  "The result orbit is almost invisible behind the result menu's dark overlay, and it frames the home team even after a defeat. final-result-*.png shows a defeat (2-3), because that is how the scripted bot's match ended.",
+  "The final images were taken with the first-play tip boxes marked as already seen. On a real first play the HUD tip sits in the middle of the picture and covers the thrower in the 7 m views on a phone (visible in my working screenshots).",
+  "main.js is 601 lines. It reads the menus' localStorage key 'muc-hb-choice' directly to preload the remembered category, for lack of an accessor.",
+  "world.js silences three.js's forceContextLoss on the renderer instance before pipeline.dispose() when the context is already lost; without that the pipeline's dispose logs a three.js warning.",
+  "My browser tests take about 2 minutes (10 page loads, two whole matches) and are heavy on a shared machine."
+ ],
+ "files": [
+  "/home/user/jlogin/muc-handball/js/game/main.js",
+  "/home/user/jlogin/muc-handball/js/game/world.js",
+  "/home/user/jlogin/muc-handball/js/game/camera.js",
+  "/home/user/jlogin/muc-handball/js/game/replay.js",
+  "/home/user/jlogin/muc-handball/js/game/session.js",
+  "/home/user/jlogin/muc-handball/js/game/snapshots.js",
+  "/home/user/jlogin/muc-handball/js/game/timing.js",
+  "/home/user/jlogin/muc-handball/js/game/markers.js",
+  "/home/user/jlogin/muc-handball/js/game/standin.js",
+  "/home/user/jlogin/muc-handball/js/game/debug.js",
+  "/home/user/jlogin/muc-handball/js/game/options.js",
+  "/home/user/jlogin/muc-handball/dev/game.html",
+  "/home/user/jlogin/muc-handball/tests/game.logic.test.mjs",
+  "/home/user/jlogin/muc-handball/tests/game.camera.test.mjs",
+  "/home/user/jlogin/muc-handball/tests/game.browser.test.mjs",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/game/NOTES.md",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/game/final-poster-jumpshot.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/game/final-poster-attack.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/game/final-poster-kickoff.png"
+ ],
+ "numbers": "Tests: 27 of mine pass (11 logic, 8 camera, 8 browser, about 130 s); whole suite 153 tests, 151 pass, 2 fail in ANIM's files. Draw calls per frame: low 95 to 136, high 190 to 195, ultra about 187. Triangles: low about 105k, high about 372k, up to about 500k in replay close-ups. CPU for simulation + animation of 14 athletes + contacts + camera + HUD: 0.45 ms per frame on this machine (simulation alone 0.02 ms), rendering excluded. Software GL real time on low at 844x390: 70 to 100 ms per frame, governor at its lowest level within about 10 s. Replay tape: 7 s at 60 Hz, 2.6 MB. Intro 6.8 s; replay about 5 s, starting 1.9 s after the goal; result menu 2.6 s after the final signal. Broadcast lens 16 to 40 degrees; 7 m lens 26 degrees on phone, 31 on desktop. Code: 11 modules, about 2340 lines; main.js 601 lines.",
+ "requests": [
+  "ANIM: two tests fail in the whole-suite run: tests/anim.demos.test.mjs ('run F/R t=0.02: a planted foot is at 0.35 m') and tests/anim.match.test.mjs ('palm 7.3 cm from a held ball'). Also, some variety in the idle pose would help the intro line-up, where all 14 stand identically.",
+  "UI strings: add a replay label ('Ralenti'), per-step loading labels (I pass STRINGS.loading.default throughout), and the keeper tip wording the SIM report asked for (choose the side during the thrower's wind-up).",
+  "UI: add menus.getChoice() so main.js stops reading localStorage key 'muc-hb-choice' itself.",
+  "UI: on a phone the first-play tip box sits in the centre and covers the thrower and the keeper in the 7 m views; move it or shrink it. The result menu's overlay hides nearly all of the 3D result orbit; lighten it if the orbit should be seen.",
+  "VENUE / pipeline.js: dispose() should skip renderer.forceContextLoss() when the context is already lost (three.js warns 'WEBGL_lose_context extension not supported'); I work around it in world.js.",
+  "VENUE / SPEC 5.2: the anchors penaltyShooter, penaltyKeeper and their Left variants are no longer used by the director. BODY does not enable LAYER_REFLECT on its meshes; world.js does it by traversal.",
+  "SPEC 5.8: record the additions. URL parameters of dev/game.html: bot, half, athletes=standin, intro=0, touch=1, governor=0, rcam. launchGame accepts options.debug with the same switches. window.__game also has skip(), start(choice), menu(), render(), internals, and stepFrames(n, render).",
+  "Lead: there is no docs/dev/notes/game.md because that path is not among my files; say if you want one. Someone should play on a real phone and a real desktop GPU before delivery, to judge the governor thresholds, touch feel and audio."
+ ]
+}

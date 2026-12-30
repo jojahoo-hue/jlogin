@@ -15,7 +15,7 @@ import { createTape, createReplayClock } from './replay.js';
 import { createSession, DT } from './session.js';
 import { createStepper, createGovernor } from './timing.js';
 import { installDebug } from './debug.js';
-import { RESULT_DELAY, CANVAS_STYLE, nextFrame, sanitizeChoice, rememberedCategory } from './options.js';
+import { RESULT_DELAY, CANVAS_STYLE, nextFrame, sanitizeChoice, rememberedCategory, crowdBump } from './options.js';
 
 /**
  * Starts the game inside `container` (a positioned, sized element that the game fills).
@@ -174,6 +174,7 @@ export async function launchGame(container, options = {}) {
       await world.precompile();
       if (token !== G.token || G.destroyed) return;
       G.lost = false;
+      if (state === 'loading' || state === 'boot') { toMenu(); return; } // the match being loaded is gone
       G.state = state === 'replay' ? 'play' : state;
       enterCamera(true);
       if (G.session) world.present(G.session.latest, 0);
@@ -274,11 +275,9 @@ export async function launchGame(container, options = {}) {
     G.state = 'loading';
     G.stateTime = 0;
     G.preview = null;
-    G.replay = null;
-    G.resultShown = false;
-    G.introLive = false;
+    G.session = G.shown = G.replay = null;
+    G.resultShown = G.introLive = G.paused = false;
     G.scorer = -1;
-    G.paused = false;
     audio.unlock();
     audio.resume();
     menus.showLoading(0.1, loadingLabel);
@@ -378,10 +377,8 @@ export async function launchGame(container, options = {}) {
       if (e.type === EVT.NET) {
         G.world.venue.netImpact(e.side, e.x, e.y, e.z, e.vx, e.vy, e.vz);
         G.tape.mark(snap.time, e);
-      } else if (e.type === EVT.GOAL) { G.crowdBump = 1; G.scorer = e.scorer; }
-      else if (e.type === EVT.SAVE || e.type === EVT.POST || e.type === EVT.BLOCK) G.crowdBump = Math.max(G.crowdBump, 0.7);
-      else if (e.type === EVT.RELEASE && e.kind === 'shot') G.crowdBump = Math.max(G.crowdBump, 0.35);
-      else if (e.type === EVT.FULL_TIME) G.crowdBump = 1;
+      } else if (e.type === EVT.GOAL) G.scorer = e.scorer;
+      G.crowdBump = Math.max(G.crowdBump, crowdBump(e));
     }
   }
 
@@ -399,12 +396,12 @@ export async function launchGame(container, options = {}) {
   function startReplay(r) {
     const range = G.tape.range();
     const from = Math.max(range.start + 0.02, r.releaseTime - 1.5);
-    const to = Math.min(range.end, r.goalTime + 0.85);
+    const to = Math.min(range.end, r.goalTime + 0.6);
     if (to - from < 0.9 || G.tape.count < 8) return false;
     const camera = chooseReplayCamera({
       anchors: G.world.venue.anchors, sun: G.world.venue.sun, side: r.side, shooter: r.shooter, players: r.players, shooterId: r.shooterId, variety: r.index + (debug.rcam | 0),
     });
-    G.replay = { clock: createReplayClock({ from, to, slowFrom: r.releaseTime - 0.3, speed: 0.75, slowSpeed: 0.3 }), camera, info: r };
+    G.replay = { clock: createReplayClock({ from, to, slowFrom: r.releaseTime - 0.3, speed: 0.75, slowSpeed: 0.34 }), camera, info: r };
     G.state = 'replay';
     G.stateTime = 0;
     G.world.setCloseUps(true);

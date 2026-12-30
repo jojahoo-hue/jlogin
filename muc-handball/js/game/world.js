@@ -82,7 +82,8 @@ export async function createWorld({ canvas, quality, club = {} }) {
     for (let i = 0; i < athletes.length; i++) {
       const a = athletes[i];
       a.footPositions(footL, footR);
-      for (const f of [footL, footR]) {
+      for (let k = 0; k < 2; k++) {
+        const f = k ? footR : footL;
         const lift = Math.max(0, f.y - 0.1);
         const o = n * 4;
         contacts[o] = f.x; contacts[o + 1] = f.z;

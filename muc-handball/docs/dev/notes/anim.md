@@ -49,3 +49,20 @@ SITE/dev/athlete.html, SITE/tests/anim.*.test.mjs. Scratch: this folder (scripts
   celebrate, dejected. Female arm reach is 0.58 (ref) vs sim 0.66: assists make up the difference.
 - TODO: tests (tests/anim.*.test.mjs), perf (now ~40-130 us/update in Node, target < 140 us), match mode
   check, joint limits, limb error vs reachInfo/blockHand, final-*.png, cleanup of exports, NOTES.
+- [milestone 3, 30 Dec ~05:30] Constraints and anatomy. animator.js split: arm constraints now in anim/arms.js
+  (assist: clavicle -> trunk -> hips/tiptoe, also for targets too CLOSE to the shoulder; relieveShoulder: rib
+  cage turns when the upper arm would point > 49 deg behind; grip: fingers follow the forearm line; calmElbow:
+  elbow swivel limited to 16 rad/s against elbowPrev; settleWrist: elbow max 150 deg, forearm twist +-1.35,
+  wrist swing max 1.25 rad with a side-continuous clamp (a.rq)). upper.js clearBall(): the trunk gives way
+  when the authoritative ball would be inside the rib cage (sprint with the ball: was inside the chest).
+  stances.js readyArms: hands relative to the shoulders (in front, elbows down), not at the absolute sim
+  point (male keeper had a chicken wing). animator: hips come back up when a high ball needs it (needUp).
+  New: anim/dev/measure.js (joint angles + limits, palmToBall, limbPoint), anim/dev/harness.js (runDemo,
+  makeAthlete), tests/anim.demos.test.mjs (7 tests) + tests/anim.match.test.mjs (3 tests, AI match seed 11).
+  Scripts: check.mjs, limits.mjs, drift.mjs, match.mjs <seed> [cat], pop.mjs/pop4.mjs/tw.mjs/arms.mjs (traces).
+- STILL TO DO (in order): re-run tests + limits after the last edits; viewer match mode + lineup in the
+  browser; final-*.png (run, jumpShot, pass+catch, gkDive sheets, big 3/4 still of the jump shot release,
+  demo release tick ~1.47 s); cleanup (export { sstep } in upper.js, export { T, V } in pose.js, unused
+  imports); whole suite node --test tests/*.test.mjs; StructuredOutput report.
+- Known pops left (max local bone step per frame): forearm twist flips around throws (75-100 deg in one
+  frame on lowerarm), jumpShot wind-up while the ball passes the shoulder.

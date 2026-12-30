@@ -61,9 +61,13 @@ export function createStances(ctx, sampler, loco) {
     fk(rig, Q, hip, P);
     for (const side of [rig.L, rig.R]) {
       const s = side.U * 3;
-      const hx = side.sx * LIMB.handReady[2] * k, hy = LIMB.handReady[1] * k, hz = LIMB.handReady[0] * k;
+      // Near the place the simulation starts its reaches from, but always clearly in front of the
+      // shoulders (the trunk leans in a crouch) and below them: elbows down, forearms up and out.
+      const hx = side.sx * LIMB.handReady[2] * k * 0.92;
+      const hy = Math.min(LIMB.handReady[1] * k, P[s + 1] - 0.1 * k);
+      const hz = Math.max(LIMB.handReady[0] * k, P[s + 2] + 0.2 * k);
       // The wrist sits below and a little behind the palm.
-      armTo(rig, pose, side, hx - side.sx * side.handLen * 0.4, hy - side.handLen * 0.55, hz - side.handLen * 0.4, P[s] + side.sx * 0.6, P[s + 1] - 1, P[s + 2] - 0.12);
+      armTo(rig, pose, side, hx - side.sx * side.handLen * 0.4, hy - side.handLen * 0.55, hz - side.handLen * 0.4, P[s] + side.sx * 0.7, P[s + 1] - 1, P[s + 2] - 0.05);
       handAim(pose, side, side.sx * 0.5, 0.7, 0.5, 0, -0.35, 0.94);
     }
     ctx.fingerGoal[0] = ctx.fingerGoal[3] = 0.05;

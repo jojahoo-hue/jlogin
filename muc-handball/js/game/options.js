@@ -1,4 +1,5 @@
-// Small helpers of main.js: the visitor's choice, constants.
+// Small helpers of main.js: the visitor's choice, constants, how loud the crowd gets.
+import { EVT } from './sim/contracts.js';
 
 export const RESULT_DELAY = 2.6; // seconds between the final signal and the result screen
 export const CANVAS_STYLE = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none';
@@ -29,4 +30,12 @@ export function rememberedCategory() {
   } catch (e) {
     return 'F';
   }
+}
+
+/** How much an event lifts the crowd, 0..1 (the level then decays by itself). */
+export function crowdBump(e) {
+  if (e.type === EVT.GOAL || e.type === EVT.FULL_TIME) return 1;
+  if (e.type === EVT.SAVE || e.type === EVT.POST || e.type === EVT.BLOCK) return 0.7;
+  if (e.type === EVT.RELEASE && e.kind === 'shot') return 0.35;
+  return 0;
 }

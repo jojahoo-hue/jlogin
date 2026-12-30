@@ -37,3 +37,19 @@
   7 m camera now 3.4 m high at (-6.2, 3.4, +-2.9) (walkers pass under the lens), side opposite to the thrower's team.
   Broadcast: high lobs widen the lens. Replay seats rotate (variety bonus 0.12). main.js split: options.js, debug.js.
 - TODO: real-time run with governor, menu/loading/touch screenshots, replay seats pictures, result (match), final images.
+- MILESTONE 5 done: 27 tests of mine green (logic 11, camera 8, browser 8). Checked by hand in a browser too:
+  launch from the real index.html ([data-play]) -> menu -> match -> pause -> quit; "Retour au site" -> destroy -> reopen;
+  quality change in settings during a paused match (world rebuilt, match kept); real-time loop with the governor
+  (software GL: steps down to scale 0.5 / reflection off in ~10 s, no error).
+  Replay seats: behindGoal and cornerStand are the reliable ones; low seats are penalised when bodies stand in the line.
+  Result camera rises when somebody stands within 4.5 m. No input reaches the sim after the final signal.
+- FINAL IMAGES (this folder): final-attack-{phone,desktop}.png, final-goal-*, final-replay-*, final-7m-aim-*,
+  final-7m-throw-*, final-7m-keeper-*, final-result-*, final-poster-{attack,jumpshot,kickoff}.png (1600x900, ultra, no HUD).
+  Scratch tools: final.mjs (tips marked as seen, HUD optional), rt.mjs (real time), menu.mjs, load.mjs, site.mjs, settings.mjs.
+- Numbers: draw calls low 95-136, high 190-195; triangles low ~105k, high ~372k (replay close-ups up to ~500k);
+  sim + animation + HUD = 0.45 ms per frame on this machine (rendering excluded); tape 2.6 MB.
+- NOT verified: frame-time governor on real GPUs, real touch devices, audio (headless), Safari/Firefox.
+- FINAL STATE: whole suite 153 tests, 151 pass; the 2 failures are ANIM's own files (tests/anim.demos.test.mjs
+  "planted foot", tests/anim.match.test.mjs "palm 7.3 cm from a held ball"), not touched. My 27 tests green after the
+  last edits (context loss while loading -> menu, old session cleared on restart, replay 0.6 s after the goal at 0.34x,
+  crowd rule moved to options.js). main.js 601 lines. No process left running.

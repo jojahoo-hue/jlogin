@@ -13,6 +13,7 @@ import { createLocomotion } from './locomotion.js';
 import { createStances } from './stances.js';
 import { createUpper } from './upper.js';
 import { solveLimb } from './ik.js';
+import { createArms } from './arms.js';
 import { qmul, qmulConjA, qmulConjB, qrot, qeuler, qaxis, qalign, qnlerp, qslerp, spring, clamp, clamp01, smooth, smoother, lerp, damp } from './math.js';
 import { stepCadence, advanceGait, heldBallTarget, GAIT_MIN_SPEED } from '../../../sim/body.js';
 import { TIMING } from '../../../sim/contracts.js';
@@ -72,14 +73,14 @@ export function createAnimator(rig, sampler, opts = {}) {
   let offT = 1, offDur = 0;
   // Look-at: yaw, pitch (chest space) and weight, each with a velocity.
   const lookS = new Float64Array(6);
-  const mk = () => ({ on: false, live: false, w: 0, R: 0.09, c: new Float64Array(3), g: new Float64Array(3), f: new Float64Array(3), gs: new Float64Array(3), fs: new Float64Array(3), goal: false, gw: 0, gx: 0, gy: 0, gz: 0, px: 0, py: 0, pz: 0, soft: false, wasSoft: false, tw: 0, twRaw: 0 });
+  const mk = () => ({ on: false, live: false, w: 0, R: 0.09, c: new Float64Array(3), g: new Float64Array(3), f: new Float64Array(3), gs: new Float64Array(3), fs: new Float64Array(3), goal: false, gw: 0, gx: 0, gy: 0, gz: 0, px: 0, py: 0, pz: 0, soft: false, wasSoft: false, tw: 0, twRaw: 0, rq: new Float64Array(4), rv: false });
 
   const ctx = {
     rig, Q, P, hip, base, T, O, tx: T.sx, seed,
     p: null, dt: 0, time: (seed * 1.618) % 7, phase: (seed * 0.37) % 1, period: 0,
     speed: 0, mvx: 0, mvz: 0, rawVx: 0, shuffle: false, air: false, snap: true, stanceChanged: false,
     ballHeld: false, ballR: 0.09, bm: new Float64Array(3), aim: new Float64Array(3),
-    att: [mk(), mk()], fingerGoal: new Float64Array(6), hipDrop: 0, tiptoe: 0, throwS: 0, throwF: 0, legs: 'gait',
+    att: [mk(), mk()], fingerGoal: new Float64Array(6), hipDrop: 0, tiptoe: 0, need: new Float64Array(4), throwS: 0, throwF: 0, legs: 'gait',
     lookT: new Float64Array(3), lookW: 0, wristPrev: new Float64Array(3),
     look(x, y, z, w) { ctx.lookT[0] = x; ctx.lookT[1] = y; ctx.lookT[2] = z; ctx.lookW = w; },
     lookAhead(w) { ctx.lookT[0] = 0; ctx.lookT[1] = rig.eyeY; ctx.lookT[2] = 8; ctx.lookW = w; },
@@ -94,9 +95,11 @@ export function createAnimator(rig, sampler, opts = {}) {
   };
   const stances = createStances(ctx, sampler, loco);
   const upper = createUpper(ctx);
+  const arms = createArms(ctx, hands);
+  const constrainHands = arms.constrain;
   let started = false;
   let lastStance = '', lastArm = '', lastKind = '', lastLegs = 'gait';
-  let landT = 9, landA = 0, lastVy = 0, lastHeld = false;
+  let landT = 9, landA = 0, lastVy = 0, lastHeld = false, lastDrop = 0;
 
   const toModelX = (wx, wz) => (wx - world.x) * world.cos - (wz - world.z) * world.sin;
   const toModelZ = (wx, wz) => (wx - world.x) * world.sin + (wz - world.z) * world.cos;
@@ -152,14 +155,14 @@ export function createAnimator(rig, sampler, opts = {}) {
         }
       }
       if (ft.pinned) { wx = ft.wx; wz = ft.wz; }
-      if (!started) { ft.pinned = true; ft.wx = twx; ft.wz = twz; ft.yaw = world.yaw; ft.rel = 1; wx = twx; wz = twz; }
+      if (!started) { ft.pinned = want; ft.wx = twx; ft.wz = twz; ft.yaw = world.yaw; ft.rel = 1; wx = twx; wz = twz; }
       ft.x = toModelX(wx, wz);
       ft.z = toModelZ(wx, wz);
       ft.y = Math.max(ty + lift, side.ballY - 0.004);
     }
   }
 
-  function solveLegs(gait) {
+  function solveLegs(gait, maxDrop) {
     // Ankle targets from the ball-of-foot targets and the foot orientation of the pose.
     let drop = 0;
     const floor = -world.y;
@@ -193,6 +196,7 @@ export function createAnimator(rig, sampler, opts = {}) {
         if (need > drop) drop = need;
       }
     }
+    if (drop > maxDrop) drop = maxDrop;
     if (drop > 0 && ctx.tiptoe > 0) {
       // Stretching up for a high ball: the heels leave the floor before the reach gives in.
       const lift = Math.min(drop, ctx.tiptoe, 0.07 * k);
@@ -206,7 +210,7 @@ export function createAnimator(rig, sampler, opts = {}) {
       }
       drop -= lift;
     }
-    drop = Math.min(drop, 0.22 * k);
+    lastDrop = drop;
     if (drop > 0) {
       hip[1] -= drop;
       for (let j = 0; j < NB; j++) P[j * 3 + 1] -= drop;
@@ -229,199 +233,6 @@ export function createAnimator(rig, sampler, opts = {}) {
       P[o] = P[a] + V[0]; P[o + 1] = P[a + 1] + V[1]; P[o + 2] = P[a + 2] + V[2];
       ft.lwx = toWorldX(P[o], P[o + 2]); ft.lwz = toWorldZ(P[o], P[o + 2]);
       ft.hadGoal = ft.goal;
-    }
-  }
-
-  /**
-   * A wrist target the arm cannot reach from where the shoulder is: the shoulder girdle rises towards
-   * it, then the trunk leans, then (first pass only) the whole body stretches up on the toes.
-   */
-  function assist(side, tx, ty, tz, allowHip) {
-    const max = (side.upperLen + side.lowerLen) * 0.992;
-    // Too close is a problem as well: an elbow does not fold flat, the shoulder has to give way.
-    const min = Math.sqrt(side.upperLen * side.upperLen + side.lowerLen * side.lowerLen - 1.732 * side.upperLen * side.lowerLen) + 0.003;
-    const s = side.U * 3;
-    let dx = 0, dy = 0, dz = 0, over = 0;
-    const measure = () => {
-      dx = tx - P[s]; dy = ty - P[s + 1]; dz = tz - P[s + 2];
-      const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
-      dx /= d; dy /= d; dz /= d;
-      over = d > max ? d - max : d < min ? d - min : 0;
-      return Math.abs(over) > 4e-4;
-    };
-    if (!measure()) return;
-    const c = side.CL * 3;
-    let rx = P[s] - P[c], ry = P[s + 1] - P[c + 1], rz = P[s + 2] - P[c + 2];
-    let ax = ry * dz - rz * dy, ay = rz * dx - rx * dz, az = rx * dy - ry * dx;
-    let al = Math.sqrt(ax * ax + ay * ay + az * az);
-    if (al > 0.01) {
-      qaxis(ax / al, ay / al, az / al, clamp(over / al, -0.36, 0.36), TMP, 0);
-      for (let j = side.CL; j <= side.H; j++) qmul(TMP, 0, Q, j * 4, Q, j * 4);
-      fkChain(rig, Q, P, side.U, side.H);
-    }
-    let total = 0;
-    for (let it = 0; it < 3 && total < 0.6; it++) {
-      if (!measure()) return;
-      rx = P[s] - P[3]; ry = P[s + 1] - P[4]; rz = P[s + 2] - P[5];
-      ax = ry * dz - rz * dy; ay = rz * dx - rx * dz; az = rx * dy - ry * dx;
-      al = Math.sqrt(ax * ax + ay * ay + az * az);
-      if (al < 0.05) break;
-      const ang = clamp((over / al) * 1.03, -0.3, 0.3);
-      total += Math.abs(ang);
-      qaxis(ax / al, ay / al, az / al, ang, TMP, 0);
-      for (let j = J.SPINE1; j <= J.HAND_R; j++) qmul(TMP, 0, Q, j * 4, Q, j * 4);
-      fkChain(rig, Q, P, J.SPINE2, J.HAND_R);
-    }
-    if (allowHip && measure() && over > 0) {
-      const m = Math.min(over, 0.3 * k);
-      hip[0] += dx * m; hip[1] += dy * m; hip[2] += dz * m;
-      for (let j = 0; j < NB; j++) { P[j * 3] += dx * m; P[j * 3 + 1] += dy * m; P[j * 3 + 2] += dz * m; }
-      if (dy > 0) ctx.tiptoe += dy * m;
-    }
-  }
-
-  /**
-   * A shoulder does not let the upper arm point far behind the back: the rib cage turns towards
-   * the arm instead (the caller solves the arm again afterwards).
-   */
-  function relieveShoulder(side) {
-    const c = J.SPINE3 * 4;
-    const d = side.upperDir;
-    qrot(Q, side.U * 4, d[0], d[1], d[2], V, 0);
-    qrot(Q, c, 0, 0, 1, V, 3); // forward of the rib cage
-    const back = Math.asin(clamp(-(V[0] * V[3] + V[1] * V[4] + V[2] * V[5]), -1, 1));
-    const over = back - 0.85;
-    if (over <= 0.01) return false;
-    qrot(Q, c, 0, 1, 0, V, 6);
-    qaxis(V[6], V[7], V[8], side.sx * Math.min(0.6, over * 1.1), TMP, 0);
-    for (let j = J.SPINE1; j <= J.HAND_R; j++) qmul(TMP, 0, Q, j * 4, Q, j * 4);
-    fkChain(rig, Q, P, J.SPINE2, J.HAND_R);
-    return true;
-  }
-
-  function constrainHands(dt, pass) {
-    const held = ctx.ballHeld;
-    {
-      // Second pass: the throwing hand last, so that nothing moves it off the ball afterwards.
-      for (let n = 0; n < 2; n++) {
-        const i = pass === 0 ? n : 1 - n;
-        const a = ctx.att[i];
-        const side = hands[i];
-        const h = side.H * 3;
-        if (a.on || a.w > 0) {
-          if (pass === 0 && !a.on) {
-            // Letting go: the hold fades (quickly after a throw, more softly when dribbling).
-            a.w = ctx.snap ? 0 : Math.max(0, a.w - dt / (i === 1 ? 0.14 : a.wasSoft ? 0.1 : 0.05));
-          } else if (pass === 0) {
-            a.wasSoft = a.soft;
-            // The grip slides around the ball instead of jumping from one hold to the next.
-            if (!a.live && !ctx.snap) {
-              // First contact: start from the way the hand is turned now, then roll onto the wanted grip.
-              const fd0 = side.fingerDir, pn0 = side.palmNormal;
-              qrot(Q, side.H * 4, -pn0[0], -pn0[1], -pn0[2], a.gs, 0);
-              qrot(Q, side.H * 4, fd0[0], fd0[1], fd0[2], a.fs, 0);
-            } else {
-              const m = ctx.snap ? 1 : 1 - damp(0.045, dt);
-              for (let c = 0; c < 3; c++) { a.gs[c] += (a.g[c] - a.gs[c]) * m; a.fs[c] += (a.f[c] - a.fs[c]) * m; }
-            }
-            // The throwing hand is on a held ball at once; the helping hand joins it in a few frames.
-            a.w = ctx.snap || (held && !a.soft && i === 0) ? 1 : Math.min(1, a.w + dt / 0.08);
-          }
-          let gx = a.gs[0], gy = a.gs[1], gz = a.gs[2];
-          let l = Math.sqrt(gx * gx + gy * gy + gz * gz) || 1;
-          gx /= l; gy /= l; gz /= l;
-          let fx = a.fs[0], fy = a.fs[1], fz = a.fs[2];
-          let d = fx * gx + fy * gy + fz * gz;
-          fx -= gx * d; fy -= gy * d; fz -= gz * d;
-          l = Math.sqrt(fx * fx + fy * fy + fz * fz) || 1;
-          fx /= l; fy /= l; fz /= l;
-          // The fingers lie on the ball along the line of the forearm as far as the wanted grip allows:
-          // the hand wraps the ball from where the arm comes, the wrist is not broken to obey a direction.
-          const e = side.L * 3;
-          let ux = P[h] - P[e], uy = P[h + 1] - P[e + 1], uz = P[h + 2] - P[e + 2];
-          d = ux * gx + uy * gy + uz * gz;
-          ux -= gx * d; uy -= gy * d; uz -= gz * d;
-          l = Math.sqrt(ux * ux + uy * uy + uz * uz);
-          if (l > 0.3 * side.lowerLen) {
-            const b = 0.62 / l;
-            fx = fx * 0.38 + ux * b; fy = fy * 0.38 + uy * b; fz = fz * 0.38 + uz * b;
-            l = Math.sqrt(fx * fx + fy * fy + fz * fz);
-            if (l > 0.05) { fx /= l; fy /= l; fz /= l; } else { fx = ux * b / 0.62; fy = uy * b / 0.62; fz = uz * b / 0.62; }
-          }
-          const fd = side.fingerDir, pn = side.palmNormal;
-          qalign(fd[0], fd[1], fd[2], pn[0], pn[1], pn[2], fx, fy, fz, -gx, -gy, -gz, TMP, 4);
-          qrot(TMP, 4, side.palm[0], side.palm[1], side.palm[2], V, 0);
-          let wx = a.c[0] + gx * (a.R + 0.003) - V[0], wy = a.c[1] + gy * (a.R + 0.003) - V[1], wz = a.c[2] + gz * (a.R + 0.003) - V[2];
-          if (a.w < 1) {
-            const w = smooth(a.w);
-            if (pass === 0) { a.px = P[h]; a.py = P[h + 1]; a.pz = P[h + 2]; }
-            wx = lerp(a.px, wx, w); wy = lerp(a.py, wy, w); wz = lerp(a.pz, wz, w);
-            qnlerp(Q, side.H * 4, TMP, 4, w, TMP, 4);
-          }
-          TMP[20] = TMP[4]; TMP[21] = TMP[5]; TMP[22] = TMP[6]; TMP[23] = TMP[7];
-          assist(side, wx, wy, wz, !a.soft && (pass === 0 || ctx.legs !== 'gait'));
-          solveLimb(Q, P, side.U, side.L, side.H, side.upperLen, side.lowerLen, side.elbowHinge, wx, wy, wz, 0.9995);
-          if (relieveShoulder(side)) solveLimb(Q, P, side.U, side.L, side.H, side.upperLen, side.lowerLen, side.elbowHinge, wx, wy, wz, 0.9995);
-          TMP[4] = TMP[20]; TMP[5] = TMP[21]; TMP[6] = TMP[22]; TMP[7] = TMP[23];
-          Q[side.H * 4] = TMP[4]; Q[side.H * 4 + 1] = TMP[5]; Q[side.H * 4 + 2] = TMP[6]; Q[side.H * 4 + 3] = TMP[7];
-        } else if (a.goal) {
-          if (pass === 0) { a.px = P[h]; a.py = P[h + 1]; a.pz = P[h + 2]; }
-          const w = a.gw;
-          const wx = lerp(a.px, a.gx, w), wy = lerp(a.py, a.gy, w), wz = lerp(a.pz, a.gz, w);
-          if (w > 0.5) assist(side, wx, wy, wz, pass === 0 || ctx.legs !== 'gait');
-          solveLimb(Q, P, side.U, side.L, side.H, side.upperLen, side.lowerLen, side.elbowHinge, wx, wy, wz, 0.9995);
-        }
-        if (pass === 1) {
-          settleWrist(side, a);
-          a.live = a.on;
-        }
-      }
-    }
-  }
-
-  /**
-   * Wrist anatomy: the turn of the hand about the forearm axis is made by the forearm (pronation,
-   * supination), and what is left at the wrist is limited to what a wrist can bend.
-   */
-  function settleWrist(side, a) {
-    const l = side.L * 4, h = side.H * 4;
-    const d = side.lowerDir;
-    qrot(Q, l, d[0], d[1], d[2], V, 0);
-    qmulConjB(Q, h, Q, l, TMP, 0); // model-space rotation from the forearm frame to the hand frame
-    const pr = TMP[0] * V[0] + TMP[1] * V[1] + TMP[2] * V[2];
-    let tw = 2 * Math.atan2(pr, TMP[3]);
-    if (tw > Math.PI) tw -= 2 * Math.PI; else if (tw < -Math.PI) tw += 2 * Math.PI;
-    // Near half a turn the side is ambiguous: stay on the side of the previous frame, and never flip at once.
-    if (tw - a.twRaw > Math.PI && tw - 2 * Math.PI > -3.9) tw -= 2 * Math.PI;
-    else if (tw - a.twRaw < -Math.PI && tw + 2 * Math.PI < 3.9) tw += 2 * Math.PI;
-    a.twRaw = tw;
-    const want = clamp(tw * 0.9, -1.35, 1.35);
-    a.tw = ctx.snap ? want : a.tw + (want - a.tw) * (1 - damp(0.035, ctx.dt));
-    tw = a.tw;
-    if (Math.abs(tw) > 1e-3) {
-      qaxis(V[0], V[1], V[2], tw, TMP, 4);
-      qmul(TMP, 4, Q, l, Q, l);
-    }
-    // What remains between forearm and hand.
-    for (let round = 0; round < 2; round++) {
-    qmulConjA(Q, l, Q, h, TMP, 0);
-    const ang = 2 * Math.acos(Math.min(1, Math.abs(TMP[3])));
-    const max = 1.25;
-    if (ang <= max) break;
-    {
-      qslerp(TMP, 0, ID, 0, 1 - max / ang, TMP, 0);
-      qmul(Q, l, TMP, 0, TMP, 4);
-      if (a.on && a.w >= 1) {
-        // Keep the palm on the ball: the wrist moves with the corrected hand, the arm follows.
-        qrot(TMP, 4, side.palm[0], side.palm[1], side.palm[2], V, 3);
-        const pn = side.palmNormal;
-        qrot(TMP, 4, -pn[0], -pn[1], -pn[2], V, 6); // where the palm now looks from
-        const r = a.R + 0.003;
-        const wx = a.c[0] + V[6] * r - V[3], wy = a.c[1] + V[7] * r - V[4], wz = a.c[2] + V[8] * r - V[5];
-        solveLimb(Q, P, side.U, side.L, side.H, side.upperLen, side.lowerLen, side.elbowHinge, wx, wy, wz, 0.9995);
-      }
-      Q[h] = TMP[4]; Q[h + 1] = TMP[5]; Q[h + 2] = TMP[6]; Q[h + 3] = TMP[7];
-    }
     }
   }
 
@@ -594,8 +405,19 @@ export function createAnimator(rig, sampler, opts = {}) {
     constrainHands(dt, 0);
     if (gait) plantFeet(dt, speed);
     else { feet[0].pinned = false; feet[1].pinned = false; }
-    solveLegs(gait);
+    solveLegs(gait, 0.22 * k);
+    ctx.need[3] = 0;
     constrainHands(dt, 1);
+    if (gait && ctx.need[3] > 0.003) {
+      // A hand cannot stay on the ball from where the hips are (they sank for a long stride, or the
+      // ball is at arm's length): the hand wins, the hips go after it and the far foot gives a little.
+      const m = 0.08 * k;
+      const nx = clamp(ctx.need[0], -m, m), ny = clamp(ctx.need[1], -m, Math.max(0, lastDrop)), nz = clamp(ctx.need[2], -m, m);
+      hip[0] += nx; hip[1] += ny; hip[2] += nz;
+      for (let j = 0; j < NB; j++) { P[j * 3] += nx; P[j * 3 + 1] += ny; P[j * 3 + 2] += nz; }
+      solveLegs(gait, ny > 0 ? 0 : 0.22 * k);
+      constrainHands(dt, 1);
+    }
     applyLook(dt);
     toLocal();
     pelvis[0] = P[0]; pelvis[1] = P[1]; pelvis[2] = P[2];
@@ -611,6 +433,7 @@ export function createAnimator(rig, sampler, opts = {}) {
     prevHip[0] = hip[0]; prevHip[1] = hip[1]; prevHip[2] = hip[2];
     const wr = T.H * 3;
     ctx.wristPrev[0] = P[wr]; ctx.wristPrev[1] = P[wr + 1]; ctx.wristPrev[2] = P[wr + 2];
+    arms.remember();
     lastStance = st; lastArm = p.arm; lastKind = p.throwKind; lastLegs = ctx.legs; lastHeld = held;
     started = true;
   }
@@ -621,7 +444,7 @@ export function createAnimator(rig, sampler, opts = {}) {
     offT = 1; offDur = 0;
     landT = 9;
     for (const f of feet) { f.pinned = false; f.rel = 1; f.goal = false; f.hadGoal = false; f.force = false; }
-    for (const a of ctx.att) { a.live = false; a.w = 0; }
+    for (const a of ctx.att) { a.live = false; a.w = 0; a.rv = false; }
     lastStance = ''; lastArm = ''; lastKind = ''; lastLegs = 'gait';
   }
 

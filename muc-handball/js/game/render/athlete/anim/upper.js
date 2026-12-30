@@ -7,7 +7,7 @@
 // throwing side (-1 for a right-hander), so lateral offsets written `tx * a` are on that side.
 import { J, fkChain } from './rig.js';
 import { armTo, handAim } from './pose.js';
-import { qeuler, qmul, clamp, clamp01, smooth, easeOut, easeIn, lerp, sstep } from './math.js';
+import { qeuler, qaxis, qmul, clamp, clamp01, smooth, easeOut, easeIn, lerp, sstep } from './math.js';
 import { TIMING } from '../../../sim/contracts.js';
 import { reachInfo, blockHand, LIMB } from '../../../sim/body.js';
 
@@ -62,6 +62,46 @@ export function createUpper(ctx) {
   };
   const fingers = (i, curl, spread, thumb) => { const f = ctx.fingerGoal; f[i * 3] = curl; f[i * 3 + 1] = spread; f[i * 3 + 2] = thumb; };
 
+  /**
+   * The ball is authoritative: where it would be inside the rib cage or against a shoulder (a
+   * sprinter leaning over the ball he carries), the trunk gives way, and the hips a little.
+   */
+  function clearBall(R) {
+    const bm = ctx.bm;
+    const n = J.NECK * 3;
+    for (let it = 0; it < 3; it++) {
+      // Rib cage: a capsule from the pelvis to the base of the neck, wider than it is deep.
+      const ax = P[n] - P[0], ay = P[n + 1] - P[1], az = P[n + 2] - P[2];
+      const t = clamp(((bm[0] - P[0]) * ax + (bm[1] - P[1]) * ay + (bm[2] - P[2]) * az) / (ax * ax + ay * ay + az * az), 0, 1);
+      let rx = ax * t, ry = ay * t, rz = az * t; // lever: from the pelvis to the point that must move
+      let dx = (bm[0] - P[0] - rx) * 0.7, dy = bm[1] - P[1] - ry, dz = bm[2] - P[2] - rz;
+      let d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      let lack = 0.13 * k + R + 0.01 - d;
+      // Shoulders: an arm cannot hold a ball that sits on its own shoulder joint.
+      for (const sd of [T, O]) {
+        const s = sd.U * 3;
+        const ex = bm[0] - P[s], ey = bm[1] - P[s + 1], ez = bm[2] - P[s + 2];
+        const e = Math.sqrt(ex * ex + ey * ey + ez * ez);
+        if (0.26 * k - e > lack) {
+          lack = 0.26 * k - e; d = e; dx = ex; dy = ey; dz = ez;
+          rx = P[s] - P[0]; ry = P[s + 1] - P[1]; rz = P[s + 2] - P[2];
+        }
+      }
+      if (lack <= 0.002) return;
+      const px = d > 1e-3 ? -dx / d : 0, py = d > 1e-3 ? -dy / d : 0, pz = d > 1e-3 ? -dz / d : -1;
+      const cx = ry * pz - rz * py, cy = rz * px - rx * pz, cz = rx * py - ry * px;
+      const cl = Math.sqrt(cx * cx + cy * cy + cz * cz);
+      if (cl > 0.03 * k) {
+        // cl is the lever arm of the push about the lumbar spine.
+        qaxis(cx / cl, cy / cl, cz / cl, Math.min(0.45, (lack * 0.8) / Math.max(cl, 0.22 * k)), E, 0);
+        for (let j = J.SPINE1; j <= J.HAND_R; j++) qmul(E, 0, Q, j * 4, Q, j * 4);
+      }
+      hip[0] += px * lack * 0.25; hip[2] += pz * lack * 0.25;
+      P[0] += px * lack * 0.25; P[2] += pz * lack * 0.25;
+      refresh();
+    }
+  }
+
   /** Trunk and hips reach for a point that the arms alone cannot get to (low, far or to the side). */
   function reachBody(cx, cy, cz, amount) {
     const sy = rig.shoulderY;
@@ -95,6 +135,7 @@ export function createUpper(ctx) {
       if (!holding) return;
       addTrunk(Q, 0, 0, 0.06, 0, 0.3);
       refresh();
+      clearBall(R);
       armTo(rig, pose, T, bm[0] + tx * (R + 0.03), bm[1] - 0.03, bm[2] - 0.1, P[T.U * 3] + tx * 0.4, P[T.U * 3 + 1] - 0.7, P[T.U * 3 + 2] - 0.5);
       armTo(rig, pose, O, bm[0] - tx * (R + 0.03), bm[1] - 0.03, bm[2] - 0.1, P[O.U * 3] - tx * 0.4, P[O.U * 3 + 1] - 0.7, P[O.U * 3 + 2] - 0.5);
       attach(0, true, bm[0], bm[1], bm[2], R, tx * 0.86, -0.22, -0.42, -tx * 0.3, -0.12, 0.93);
@@ -154,8 +195,9 @@ export function createUpper(ctx) {
         roll = tx * (0.12 * u - 0.2 * sC - 0.06 * easeOut(f));
       }
       addTrunk(Q, yawP, yawC, pitch, roll, air ? 0.5 : 0.36);
-      if (!air) hip[2] += (0.1 * sC + 0.05 * easeOut(f)) * k; // the weight goes onto the front leg
+      if (!air) { hip[2] += (0.1 * sC + 0.05 * easeOut(f)) * k; P[2] += (0.1 * sC + 0.05 * easeOut(f)) * k; } // the weight goes onto the front leg
       refresh();
+      if (holding) clearBall(R);
       const sT = T.U * 3, sO = O.U * 3;
       // Aim direction from the throwing shoulder (model space).
       let ax = am[0] - P[sT], ay = am[1] - P[sT + 1], az = am[2] - P[sT + 2];
@@ -232,6 +274,7 @@ export function createUpper(ctx) {
       const turn = clamp(aimYaw, -0.9, 0.9);
       addTrunk(Q, turn * 0.15 * s, turn * 0.45 * smooth(s) + tx * 0.12 * (1 - s) - tx * 0.1 * f, 0.05 + 0.08 * s, 0, 0.3);
       refresh();
+      if (holding) clearBall(R);
       const sT = T.U * 3, sO = O.U * 3;
       let ax = am[0] - P[sT], ay = am[1] - P[sT + 1], az = am[2] - P[sT + 2];
       const al = Math.hypot(ax, ay, az) || 1;
