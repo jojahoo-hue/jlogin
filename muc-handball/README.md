@@ -1,0 +1,222 @@
+# Site du MUC Handball
+
+Ce dossier contient le site du **Martinique Université Club Handball** : une page de présentation du club
+et un jeu de handball en 3D qui se joue directement dans le navigateur.
+
+Le site a un seul but : donner envie de venir jouer au club. Le visiteur joue un match, lit pourquoi le
+handball vaut le coup, trouve le groupe qui correspond à son âge, puis écrit au club.
+
+Ce document s'adresse à la personne du club qui s'occupe du site. Il n'y a pas besoin de savoir programmer.
+
+---
+
+## 1. Ce que fait le site, et ce qu'il ne fait pas
+
+- **Une seule page** (`index.html`) : le jeu, pourquoi le handball, le club, les groupes par âge,
+  l'inscription en trois étapes, le formulaire « Écris au club », les questions fréquentes.
+- **Le jeu** s'ouvre en plein écran quand on clique sur « Jouer ». Il n'est téléchargé qu'à ce moment-là :
+  la page elle-même reste légère et rapide, même sur téléphone.
+- **Le formulaire n'envoie rien lui-même.** Il prépare un message, puis ouvre la messagerie du visiteur
+  (ou lui propose de copier le texte). C'est le visiteur qui appuie sur « Envoyer ». Le club reçoit donc un
+  e-mail normal, à l'adresse indiquée dans la configuration.
+- **Aucune donnée n'est enregistrée** : pas de cookie, pas de statistiques, pas de compte, aucun service
+  extérieur. Il n'y a donc pas de bandeau de consentement à prévoir.
+- **Le site n'invente rien sur le club.** Ce qui n'est pas renseigné dans la configuration n'apparaît pas,
+  ou la page invite simplement à poser la question au club.
+
+---
+
+## 2. Modifier les informations du club
+
+Tout se passe dans **un seul fichier : `js/config.js`**. Ouvre-le avec un éditeur de texte simple
+(Bloc-notes sous Windows, TextEdit en mode « texte brut » sur Mac). N'utilise pas Word.
+
+### Les règles à respecter
+
+1. Chaque ligne ressemble à `nom: 'valeur',`. **Ne change que ce qui est entre les apostrophes.**
+2. Garde l'apostrophe au début, l'apostrophe à la fin, et la virgule au bout de la ligne.
+3. Si ton texte contient une apostrophe, écris `\'` à la place. Exemple : `'Séance d\'essai le mercredi'`.
+4. **Une valeur vide (`''`) fait disparaître la partie correspondante de la page.** C'est voulu : mieux vaut
+   ne rien afficher qu'afficher une information fausse.
+5. Enregistre le fichier, puis remets-le en ligne (voir la partie 4). Recharge la page pour vérifier.
+
+Si la page s'affiche sans les informations du club après une modification, c'est presque toujours une
+apostrophe ou une virgule oubliée dans `js/config.js`. Reprends la dernière ligne modifiée.
+
+### Ce que tu peux régler
+
+| Dans `js/config.js` | À quoi ça sert | Si c'est vide |
+|---|---|---|
+| `name`, `short` | Nom complet et nom court du club | (à ne pas vider) |
+| `federation` | Fédération d'affiliation | La mention disparaît |
+| `place.venue`, `place.campus`, `place.postcode`, `place.city` | Lieu d'entraînement et de match | La ligne « Où ? » disparaît |
+| `place.near` | Repère géographique (« à quelques minutes de... ») | La mention disparaît |
+| `place.mapUrl` | Lien vers une carte | Pas de lien « Voir sur une carte » |
+| `contact.email` | Adresse e-mail publique du club | Le formulaire propose seulement de copier le message |
+| `contact.phone` | Téléphone | Non affiché |
+| `contact.facebook`, `contact.helloasso`, `contact.instagram` | Liens publics du club | Le lien disparaît |
+| `form.to` | Adresse qui reçoit les messages du formulaire | On utilise `contact.email` |
+| `form.subject` | Objet des messages reçus | Objet par défaut |
+| `teamsSeen` | Liste des équipes du club | La ligne « Quelles équipes ? » disparaît |
+| `trainings` | Horaires d'entraînement par groupe | La page invite à demander au club |
+| `fees` | Tarifs (texte libre) | La page invite à demander au club |
+| `kits` | Couleurs des maillots dans le jeu | (à ne pas vider) |
+| `boardMessages` | Messages des panneaux lumineux dans le jeu | Messages par défaut |
+| `poster` | Image du jeu affichée en haut de la page | La page affiche son illustration |
+
+### Exemple : ajouter les horaires et le tarif
+
+Dans `js/config.js`, remplace
+
+```js
+  trainings: [],
+```
+
+par
+
+```js
+  trainings: [
+    { group: 'École de hand (6 à 10 ans)', when: 'mercredi, 14 h à 15 h 30' },
+    { group: 'Seniors féminines', when: 'mardi et jeudi, 19 h à 20 h 30' },
+  ],
+```
+
+et
+
+```js
+  fees: '',
+```
+
+par
+
+```js
+  fees: 'Cotisation annuelle, licence comprise : jeunes 000 €, adultes 000 €.',
+```
+
+Les horaires et le tarif apparaissent alors dans la partie « Le club » et dans les questions fréquentes, à
+la place de la phrase qui invite à demander au club. (Les horaires et montants ci-dessus sont des exemples
+inventés : mets les vrais.)
+
+### Quelques informations sont aussi écrites dans `index.html`
+
+Pour les rares visiteurs dont le navigateur bloque JavaScript, et pour les moteurs de recherche,
+`index.html` contient une copie des informations de base. Si tu changes **le nom du club, le lieu, l'adresse
+e-mail ou les liens Facebook et HelloAsso**, cherche aussi l'ancienne valeur dans `index.html` (fonction
+« Rechercher » de l'éditeur) et remplace-la. Elle se trouve :
+
+- tout en haut, dans les lignes `<title>` et `<meta name="description" ...>` ;
+- dans le texte de la page, entre des balises qui portent `data-club="..."` ;
+- dans les deux blocs `<noscript>` de la partie « Écris au club » et dans le pied de page.
+
+Les autres textes de la page (titres, arguments, questions fréquentes) se modifient aussi dans `index.html`.
+Ne touche qu'au texte, pas aux balises entre `<` et `>`. Les espaces écrites `&nbsp;` empêchent une coupure
+de ligne avant `:`, `;`, `!` et `?` : garde-les.
+
+### L'image du jeu en haut de la page
+
+Tant que `poster` est vide, le haut de la page montre une illustration dessinée (un terrain au bord de la
+mer). Pour la remplacer par une vraie image du jeu, dépose un fichier `poster.jpg` (format paysage, environ
+1600 × 900 pixels, moins de 300 Ko) dans `assets/site/`, puis écris dans `js/config.js` :
+
+```js
+  poster: 'assets/site/poster.jpg',
+```
+
+---
+
+## 3. Voir le site sur ton ordinateur avant de le publier
+
+Un double-clic sur `index.html` affiche la page, mais **le jeu et le formulaire ne démarrent pas** de cette
+façon (les navigateurs bloquent les scripts d'une page ouverte directement depuis le disque). Il faut un
+petit serveur local. Le plus simple, si Python est installé sur l'ordinateur :
+
+1. ouvre un terminal dans ce dossier ;
+2. tape `python3 -m http.server 8000` ;
+3. ouvre `http://localhost:8000/` dans le navigateur.
+
+Pour arrêter : `Ctrl + C` dans le terminal.
+
+---
+
+## 4. Mettre le site en ligne
+
+Le site est fait de **fichiers simples** : pas de base de données, pas de PHP, rien à installer sur le
+serveur. N'importe quel hébergement de site « statique » convient, gratuit ou payant, y compris un
+sous-dossier d'un site existant (par exemple `https://exemple.org/handball/`).
+
+1. Copie sur l'hébergement **le dossier tel quel**, en gardant son organisation :
+
+   | À mettre en ligne | Contenu |
+   |---|---|
+   | `index.html` | La page |
+   | `css/` | La mise en forme |
+   | `js/` | La configuration, le script de la page et le jeu |
+   | `assets/` | Polices, joueurs, mouvements, images |
+   | `vendor/` | Le moteur 3D (three.js) |
+
+   Les dossiers `dev/`, `tests/`, `tools/` et `docs/` ont servi à fabriquer le site. Ils ne sont pas
+   nécessaires en ligne.
+2. Utilise une adresse en **https** : certains navigateurs limitent le son et le plein écran sans cela.
+3. Ouvre l'adresse sur un ordinateur **et** sur un téléphone. Vérifie que la page s'affiche, que le jeu se
+   lance, et que le bouton « Ouvrir ma messagerie » prépare bien un message pour la bonne adresse.
+
+Pour une mise à jour, il suffit de renvoyer les fichiers modifiés (le plus souvent `js/config.js` seul).
+Si l'ancienne version s'affiche encore, recharge la page en vidant le cache du navigateur.
+
+---
+
+## 5. Ce que le club doit confirmer ou compléter
+
+Le site a été préparé à partir d'informations publiques. **Avant de le diffuser, vérifie ces points dans
+`js/config.js`** (ils y sont signalés par « À CONFIRMER PAR LE CLUB » ou « NON CONNU ») :
+
+| Point | État actuel dans le site |
+|---|---|
+| Adresse e-mail de contact (`contact.email`) | `muchandball972@gmail.com`, relevée dans des sources publiques : **à confirmer**. Si elle n'est pas bonne, les messages du formulaire n'arrivent pas au club. |
+| Équipes de la saison en cours (`teamsSeen`) | Seniors féminines, seniors masculins, moins de 15 ans, moins de 13 ans, vues dans des listes publiques : **à confirmer** |
+| Horaires d'entraînement (`trainings`) | **Non connus**, donc absents : la page invite à les demander |
+| Tarifs (`fees`) | **Non connus**, donc absents |
+| Téléphone (`contact.phone`) | **Non connu**, donc absent |
+| Couleurs du club (`kits`) | **Non connues** : le jeu et la page utilisent un bleu roi et un jaune soleil choisis par défaut |
+| Logo du club | **Non connu** : le site utilise un simple monogramme « MUC », qui n'est pas le logo officiel |
+| Noms de personnes (dirigeants, entraîneurs) | **Non connus** : le site n'en cite aucun |
+| Lien vers une carte (`place.mapUrl`), compte Instagram (`contact.instagram`) | Vides : à remplir si le club le souhaite |
+| Groupes réellement ouverts (BabyHand, école de hand, loisir...) | La page présente ce qui existe au handball en France et renvoie vers le club. Si un groupe n'existe pas au club, la page reste exacte, mais tu peux retirer sa case dans `index.html`. |
+| Séance d'essai | La page dit qu'elle est possible « en accord avec le club ». À retirer de `index.html` si le club n'en propose pas. |
+
+Les informations générales sur la licence (certificat médical pour un adulte, questionnaire de santé pour
+un mineur, aide Pass'Sport) correspondent aux règles en vigueur au moment de la création du site. La page
+ne donne volontairement ni montant ni date, car ils changent chaque saison : relis ce passage à chaque
+rentrée.
+
+---
+
+## 6. Crédits et licences
+
+- Jeu et site originaux, réalisés pour le club. Les joueuses et joueurs du jeu sont imaginaires, tout comme
+  l'équipe « Visiteurs ».
+- Corps des joueurs : dérivés des modèles du projet MakeHuman, placés dans le domaine public (CC0).
+  Détails dans `assets/athletes/LICENSE-MakeHuman-CC0.md`.
+- Mouvements : base de capture de mouvement du Graphics Lab de l'université Carnegie Mellon (mocap.cs.cmu.edu,
+  créée avec un financement NSF EIA-0196217). Détails dans `assets/motion/CREDITS-CMU.md`.
+- Moteur 3D : three.js, licence MIT (`vendor/three/LICENSE`).
+- Polices : Barlow et Barlow Condensed, SIL Open Font License (`assets/fonts/OFL-Barlow.txt`).
+
+Ces mentions figurent aussi en bas de la page, dans « Crédits ». Merci de les y laisser.
+
+---
+
+## 7. Pour une personne qui développe
+
+Aucune étape de construction : des modules JavaScript natifs, des adresses relatives partout, aucune
+dépendance à installer. Fichiers de la page :
+
+- `index.html` : contenu et structure. L'illustration du haut de page est un SVG écrit dans le fichier,
+  entre les repères `HERO-SCENE:START` et `HERO-SCENE:END`.
+- `css/site.css` : styles de la page (ceux du jeu sont dans `css/game.css`).
+- `js/config.js` : l'objet `CLUB`, lu par la page et transmis au jeu.
+- `js/site.js` : applique la configuration (`data-club`, `data-club-if`, `data-club-unless`), ouvre le jeu
+  (`import('./game/main.js')` au clic seulement, puis `launchGame(conteneur, { club, onExit, onJoin })`),
+  gère le choix du groupe par âge et prépare le message du formulaire.
+
+La documentation technique du jeu est dans `docs/dev/`.

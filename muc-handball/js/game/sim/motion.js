@@ -3,7 +3,7 @@
 
 import { STANCE, ARM, EVT, PHASE, COURT, goalDistance, pointAtGoalDistance } from './contracts.js';
 import { advanceGait, footStrikes } from './body.js';
-import { GRAVITY, emit, setStance, angleDiff } from './state.js';
+import { GRAVITY, DT, PLAN, emit, setStance, angleDiff, hyp } from './state.js';
 import { MOVE } from './tuning.js';
 
 const HOLD_RADIUS = COURT.areaRadius + 0.12;
@@ -21,7 +21,7 @@ export function resetSteer(p) {
 export function moveTo(p, x, z, speed, stopRadius = 0.1) {
   const dx = x - p.x;
   const dz = z - p.z;
-  const d = Math.hypot(dx, dz);
+  const d = hyp(dx, dz);
   if (d <= stopRadius) { p.tvx = 0; p.tvz = 0; return d; }
   const v = Math.min(speed, Math.sqrt(13 * d) + 0.2);
   p.tvx = (dx / d) * v;
@@ -29,6 +29,7 @@ export function moveTo(p, x, z, speed, stopRadius = 0.1) {
   return d;
 }
 
+/** Asks the player to turn towards the point (x, z); the turn rate is bounded in movePlayer. */
 export function facePoint(p, x, z) {
   const dx = x - p.x;
   const dz = z - p.z;
@@ -37,6 +38,7 @@ export function facePoint(p, x, z) {
   p.faceSet = true;
 }
 
+/** Asks the player to turn to the heading `a` (radians, atan2(z, x)). */
 export function faceAngle(p, a) {
   p.tface = a;
   p.faceSet = true;
@@ -44,10 +46,19 @@ export function faceAngle(p, a) {
 
 function land(M, p) {
   emit(M, EVT.LAND, { by: p.id });
-  if (p.stance === STANCE.JUMP) setStance(p, p.isGK ? STANCE.GK_READY : STANCE.FREE);
+  p.sinceLand = 0;
+  p.areaR = 0;
+  if (p.stance === STANCE.JUMP) {
+    if (M.phase === PHASE.GOAL && !p.isGK && M.scoredBy === p.team) setStance(p, STANCE.CELEBRATE, 1.6);
+    else setStance(p, p.isGK ? STANCE.GK_READY : p.arm === ARM.BLOCK || p.engage || (M.phase === PHASE.PLAY && !p.hasBall && M.possession === 1 - p.team) ? STANCE.DEFEND : STANCE.FREE);
+  }
   if (!p.isGK && (goalDistance(p.x, p.z, 1) <= COURT.areaRadius || goalDistance(p.x, p.z, -1) <= COURT.areaRadius)) {
     p.inArea = true;
     if (p.hasBall) p.landedWithBall = true;
+  } else if (!p.isGK && !p.hasBall && Math.abs(p.x) > 12) {
+    // Landing just short of the line with momentum: the next step falls inside (legal after a shot).
+    const side = p.x > 0 ? 1 : -1;
+    if (goalDistance(p.x, p.z, side) < COURT.areaRadius + 0.7 && side * p.vx > 1.2) p.inArea = true;
   }
   p.vx *= 0.8;
   p.vz *= 0.8;
@@ -78,7 +89,7 @@ export function movePlayer(M, p, dt) {
     if (p.y <= 0) { p.y = 0; p.vy = 0; land(M, p); }
     return;
   }
-  const sp0 = Math.hypot(p.vx, p.vz);
+  const sp0 = hyp(p.vx, p.vz);
   if (p.stance === STANCE.DIVE || p.stance === STANCE.DOWN) {
     const dec = (p.stance === STANCE.DOWN ? 9 : 2.5) * dt;
     const f = sp0 > dec ? (sp0 - dec) / sp0 : 0;
@@ -91,7 +102,41 @@ export function movePlayer(M, p, dt) {
   let tvx = p.tvx;
   let tvz = p.tvz;
   if (p.planted) { tvx = 0; tvz = 0; }
-  let ts = Math.hypot(tvx, tvz);
+  if (p.inArea && p.sinceLand > 0.3 && Math.abs(p.x) > 11) {
+    // Nobody stays in the goal area: walk straight out.
+    const side = p.x > 0 ? 1 : -1;
+    const gx = side * COURT.halfLength - p.x;
+    const gz = (p.z > COURT.goalHalfWidth ? COURT.goalHalfWidth : p.z < -COURT.goalHalfWidth ? -COURT.goalHalfWidth : p.z) - p.z;
+    const gl = hyp(gx, gz) || 1;
+    const vin = (tvx * gx + tvz * gz) / gl;
+    if (vin > -2.6) { tvx -= ((vin + 2.6) * gx) / gl; tvz -= ((vin + 2.6) * gz) / gl; }
+  }
+  // Nobody runs into the goal-area line or a wall at full speed: brake in time, like a person.
+  if (!p.isGK && !p.inArea && Math.abs(p.x) > 11 && !(p.plan === PLAN.SHOT && p.shotJump && p.arm === ARM.WINDUP && sp0 > 2.4)) {
+    const side = p.x > 0 ? 1 : -1;
+    const gx = side * COURT.halfLength - p.x;
+    const gz = (p.z > COURT.goalHalfWidth ? COURT.goalHalfWidth : p.z < -COURT.goalHalfWidth ? -COURT.goalHalfWidth : p.z) - p.z;
+    const gl = hyp(gx, gz);
+    const room = gl - HOLD_RADIUS;
+    if (gl > 1e-3 && room < 2.5) {
+      const nx = gx / gl;
+      const nz = gz / gl;
+      const vin = tvx * nx + tvz * nz;
+      const lim = Math.sqrt(2 * 7 * Math.max(0, room));
+      if (vin > lim) { tvx -= (vin - lim) * nx; tvz -= (vin - lim) * nz; }
+    }
+  }
+  const edgeZ = (p.hasBall ? 9.7 : 10.7) - Math.abs(p.z);
+  if (edgeZ < 2 && tvz * p.z > 0) {
+    const lim = Math.sqrt(2 * 7 * Math.max(0, edgeZ));
+    if (Math.abs(tvz) > lim) tvz = Math.sign(tvz) * lim;
+  }
+  const edgeX = (p.isGK ? 19.9 : p.hasBall ? 19.7 : 19.9) - Math.abs(p.x);
+  if (edgeX < 2 && tvx * p.x > 0 && !(p.isGK && Math.abs(p.z) < 1.3)) {
+    const lim = Math.sqrt(2 * 7 * Math.max(0, edgeX));
+    if (Math.abs(tvx) > lim) tvx = Math.sign(tvx) * lim;
+  }
+  let ts = hyp(tvx, tvz);
   if (!p.faceSet && ts > 1.0) { p.tface = Math.atan2(tvz, tvx); p.faceSet = true; }
   if (p.faceSet) turn(p, dt, sp0);
   let cap = p.top * (p.hasBall ? MOVE.ballFactor : 1);
@@ -109,7 +154,7 @@ export function movePlayer(M, p, dt) {
   }
   const dvx = tvx - p.vx;
   const dvz = tvz - p.vz;
-  const dv = Math.hypot(dvx, dvz);
+  const dv = hyp(dvx, dvz);
   const acc = (p.planted ? MOVE.plantBrake : ts < sp0 ? MOVE.brake : MOVE.accel) * dt;
   if (dv <= acc) { p.vx = tvx; p.vz = tvz; } else { p.vx += (dvx / dv) * acc; p.vz += (dvz / dv) * acc; }
   p.x += p.vx * dt;
@@ -122,7 +167,7 @@ function holdOutside(p, side) {
   pointAtGoalDistance(p.x, p.z, side, HOLD_RADIUS, _pt);
   let nx = _pt.x - p.x;
   let nz = _pt.z - p.z;
-  const nl = Math.hypot(nx, nz);
+  const nl = hyp(nx, nz);
   p.x = _pt.x;
   p.z = _pt.z;
   if (nl > 1e-6) {
@@ -149,13 +194,24 @@ export function constrain(M, p) {
   }
   const limZ = p.hasBall ? 9.7 : 10.7;
   const limX = p.hasBall ? 19.7 : Math.abs(p.z) < 7.7 ? 19.9 : 20.4;
-  if (p.z > limZ) { p.z = limZ; if (p.vz > 0) p.vz = 0; } else if (p.z < -limZ) { p.z = -limZ; if (p.vz < 0) p.vz = 0; }
-  if (p.x > limX) { p.x = limX; if (p.vx > 0) p.vx = 0; } else if (p.x < -limX) { p.x = -limX; if (p.vx < 0) p.vx = 0; }
+  // A carrier who got the ball beyond his limit is not teleported back: he just cannot go further.
+  if (p.z > limZ) { if (p.hasBall && p.z < limZ + 1.1) { if (p.vz > 0) { p.z -= p.vz * DT; p.vz = 0; } } else { p.z = limZ; if (p.vz > 0) p.vz = 0; } } else if (p.z < -limZ) {
+    if (p.hasBall && p.z > -limZ - 1.1) { if (p.vz < 0) { p.z -= p.vz * DT; p.vz = 0; } } else { p.z = -limZ; if (p.vz < 0) p.vz = 0; }
+  }
+  if (p.x > limX) { if (p.hasBall && p.x < limX + 0.3) { if (p.vx > 0) { p.x -= p.vx * DT; p.vx = 0; } } else { p.x = limX; if (p.vx > 0) p.vx = 0; } } else if (p.x < -limX) {
+    if (p.hasBall && p.x > -limX - 0.3) { if (p.vx < 0) { p.x -= p.vx * DT; p.vx = 0; } } else { p.x = -limX; if (p.vx < 0) p.vx = 0; }
+  }
   if (p.y > 0) return;
   if (Math.abs(p.x) < 13.5) { p.inArea = false; return; }
   const side = p.x > 0 ? 1 : -1;
   if (p.inArea) {
-    if (goalDistance(p.x, p.z, side) > COURT.areaRadius + 0.05) p.inArea = false;
+    // Landed in the area after a jump: the momentum may carry on for a moment, then only outwards.
+    const gd = goalDistance(p.x, p.z, side);
+    if (gd > COURT.areaRadius + 0.05) { p.inArea = false; return; }
+    p.sinceLand += DT;
+    if (p.sinceLand > 0.45) {
+      if (gd < p.areaR) { pointAtGoalDistance(p.x, p.z, side, p.areaR, _pt); p.x = _pt.x; p.z = _pt.z; } else p.areaR = gd;
+    }
     return;
   }
   holdOutside(p, side);
@@ -192,7 +248,7 @@ export function separate(M) {
       if (air) continue;
       const rel = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
       if (rel < 0) {
-        const k = rel * 0.35;
+        const k = rel * 0.12;
         a.vx += nx * k * fa; a.vz += nz * k * fa;
         b.vx -= nx * k * fb; b.vz -= nz * k * fb;
       }
@@ -203,7 +259,7 @@ export function separate(M) {
 /** Advances the gait clock and counts the steps taken with the ball in hand. */
 export function advanceSteps(M, p, dt) {
   if (p.y > 0 || p.stance === STANCE.DIVE || p.stance === STANCE.DOWN) return;
-  const sp = Math.hypot(p.vx, p.vz);
+  const sp = hyp(p.vx, p.vz);
   const prev = p.gaitPhase;
   let next = advanceGait(prev, sp, p.scale, dt);
   const n = footStrikes(prev, next);

@@ -2,7 +2,7 @@
 // receiving a pass, chasing a free ball.
 
 import { ARM, BALL_STATE, TIMING, COURT, goalDistance, inGoalArea } from './contracts.js';
-import { KIND, setArm, setAim, clamp } from './state.js';
+import { KIND, setArm, setAim, clamp, hyp } from './state.js';
 import { ballAhead } from './ballphys.js';
 import { moveTo, facePoint } from './motion.js';
 
@@ -38,6 +38,7 @@ export function arcPoint(a, r, side, out) {
 
 /** Distance from point (px, pz) to the segment a-b, and the parameter of the closest point (in _seg.t). */
 export const _seg = { t: 0 };
+/** Distance from (px, pz) to the segment a-b; the position along it (0..1) is left in _seg.t. */
 export function segDist(px, pz, ax, az, bx, bz) {
   const dx = bx - ax;
   const dz = bz - az;
@@ -45,7 +46,7 @@ export function segDist(px, pz, ax, az, bx, bz) {
   let t = l2 > 1e-9 ? ((px - ax) * dx + (pz - az) * dz) / l2 : 0;
   t = t < 0 ? 0 : t > 1 ? 1 : t;
   _seg.t = t;
-  return Math.hypot(px - ax - dx * t, pz - az - dz * t);
+  return hyp(px - ax - dx * t, pz - az - dz * t);
 }
 
 /**
@@ -53,7 +54,7 @@ export function segDist(px, pz, ax, az, bx, bz) {
  * that opponent can cover while the ball travels. Negative means somebody is on the lane.
  */
 export function laneClearance(M, team, x0, z0, x1, z1, speed) {
-  const len = Math.hypot(x1 - x0, z1 - z0);
+  const len = hyp(x1 - x0, z1 - z0);
   let best = 9;
   for (let i = 0; i < 14; i++) {
     const o = M.players[i];
@@ -73,7 +74,7 @@ export function pressure(M, p) {
   for (let i = 0; i < 14; i++) {
     const o = M.players[i];
     if (o.team === p.team || !o.onCourt || o.isGK) continue;
-    const d = Math.hypot(o.x - p.x, o.z - p.z);
+    const d = hyp(o.x - p.x, o.z - p.z);
     if (d < best) best = d;
   }
   return best;
@@ -90,12 +91,12 @@ export function shotQuality(M, team, x, z) {
   const gx = side * COURT.halfLength - x;
   const z1 = COURT.goalHalfWidth - z;
   const z2 = -COURT.goalHalfWidth - z;
-  const c = (gx * gx + z1 * z2) / (Math.hypot(gx, z1) * Math.hypot(gx, z2) || 1);
+  const c = (gx * gx + z1 * z2) / (hyp(gx, z1) * hyp(gx, z2) || 1);
   const width = Math.acos(c < -1 ? -1 : c > 1 ? 1 : c);
   const angleF = clamp(width / 0.3, 0, 1);
   const distF = d < 6.8 ? 0.95 : d < 9.5 ? 0.95 - (d - 6.8) * 0.17 : Math.max(0, 0.49 - (d - 9.5) * 0.13);
   let cover = 0;
-  const len = Math.hypot(gx, z);
+  const len = hyp(gx, z);
   const ux = gx / (len || 1);
   const uz = -z / (len || 1);
   for (let i = 0; i < 14; i++) {
@@ -134,20 +135,23 @@ export function receive(M, p) {
   const b = M.ball;
   let ux = b.x - b.tx;
   let uz = b.z - b.tz;
-  const n = Math.hypot(ux, uz) || 1;
+  const n = hyp(ux, uz) || 1;
   ux /= n; uz /= n;
   moveTo(p, b.tx - ux * 0.3, b.tz - uz * 0.3, p.top, 0.06);
   if (b.eta < 0.45) facePoint(p, b.x, b.z);
-  if (b.eta <= TIMING.catchLead + 0.04) raiseCatch(M, p);
+  // Arms go up a catch-lead before the ball arrives (measured on the ball itself, not on the plan).
+  const hs = hyp(b.vx, b.vz);
+  const gap = hyp(b.x - p.x, b.z - p.z) - 0.35;
+  if (b.eta <= TIMING.catchLead + 0.04 || (hs > 1 && gap / hs <= TIMING.catchLead + 0.05)) raiseCatch(M, p);
 }
 
 /** Runs to a free ball and picks it up. */
 export function chase(M, p) {
   const b = M.ball;
-  const d0 = Math.hypot(b.x - p.x, b.z - p.z);
+  const d0 = hyp(b.x - p.x, b.z - p.z);
   let t = clamp(d0 / (p.top * 0.85), 0, 1.3);
   ballAhead(b, t, _a);
-  t = clamp(Math.hypot(_a.x - p.x, _a.z - p.z) / (p.top * 0.85), 0, 1.3);
+  t = clamp(hyp(_a.x - p.x, _a.z - p.z) / (p.top * 0.85), 0, 1.3);
   ballAhead(b, t, _a);
   if (b.rest || b.rolling) { _a.x = b.x + b.vx * t * 0.7; _a.z = b.z + b.vz * t * 0.7; }
   _a.x = clamp(_a.x, -20.3, 20.3);
@@ -160,8 +164,8 @@ export function chase(M, p) {
 /** Time a player needs to reach the ball (rough). */
 export function timeToBall(M, p) {
   const b = M.ball;
-  const t = clamp(Math.hypot(b.x - p.x, b.z - p.z) / p.top, 0, 1.5);
-  return Math.hypot(b.x + b.vx * t * 0.6 - p.x, b.z + b.vz * t * 0.6 - p.z) / p.top;
+  const t = clamp(hyp(b.x - p.x, b.z - p.z) / p.top, 0, 1.5);
+  return hyp(b.x + b.vx * t * 0.6 - p.x, b.z + b.vz * t * 0.6 - p.z) / p.top;
 }
 
 /** True when a free ball belongs to the goalkeeper of that goal (it lies in the goal area). */
@@ -204,8 +208,8 @@ export function bestPass(M, p, need, forward) {
   for (let i = p.team * 7 + 1; i < p.team * 7 + 7; i++) {
     const q = M.players[i];
     if (i === p.id || !q.onCourt || q.inArea) continue;
-    const d = Math.hypot(q.x - p.x, q.z - p.z);
-    if (d < 2.2 || d > 24) continue;
+    const d = hyp(q.x - p.x, q.z - p.z);
+    if (d < 2.2 || d > (need < -5 ? 45 : 24)) continue;
     const speed = d > 9.5 ? 15 : 12;
     const clr = laneClearance(M, p.team, p.x, p.z, q.x + q.vx * 0.25, q.z + q.vz * 0.25, speed);
     if (clr < need) continue;

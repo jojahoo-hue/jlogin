@@ -38,10 +38,13 @@ BUDGET = {
     'brows': [192, 96, 0, 0],
     'lashes': [368, 0, 0, 0],
 }
+# Morph precision per part family: (smallest displacement kept, quantisation step), metres.
+PRECISION = {'skin': (1.0e-4, 2.5e-4), 'eyes': (1.0e-4, 2.0e-4), 'kit': (2.0e-4, 4.0e-4), 'hair': (2.5e-4, 5.0e-4),
+             'brows': (1.0e-4, 2.5e-4), 'lashes': (1.0e-4, 2.5e-4)}
 # Which level each quality tier uses for body.setDetail(0 | 1 | 2).
 TIERS = {'ultra': [0, 1, 3], 'high': [0, 1, 3], 'medium': [0, 2, 3], 'low': [2, 3, 3]}
 SKIN_SIZE = {'ultra': 2048, 'high': 2048, 'medium': 1024, 'low': 1024}
-BROWS = ['eyebrow001', 'eyebrow003', 'eyebrow009']
+BROWS = ['eyebrow001', 'eyebrow004', 'eyebrow009']
 LASHES = 'eyelashes01'
 SHOES = 'shoes02'
 
@@ -67,6 +70,57 @@ def strip_part(src, rig, folder, name, part_name, slot):
     return part
 
 
+def eye_up_dirs(eyes, pos):
+    """For each eyeball of the eye texture: the texture-space direction of "up and towards the
+    player's left" (where the key light usually is), found from the mesh around the pupil."""
+    u0, v0, u1, v1 = parts.EYE_RECT
+    uv = (eyes.uv - [u0, v0]) / [u1 - u0, v1 - v0]
+    dirs = [None, None]
+    for sign in (1, -1):
+        side = np.where(pos[:, 0] * sign > 0)[0]
+        pupil = side[np.argmax(pos[side, 2])]
+        near = side[np.linalg.norm(pos[side] - pos[pupil], axis=1) < 0.009]
+        near = near[np.linalg.norm(uv[near] - uv[pupil], axis=1) < 0.2]
+        a = pos[near][:, :2] - pos[pupil, :2]
+        b = uv[near] - uv[pupil]
+        jac, *_ = np.linalg.lstsq(a, b, rcond=None)  # (2, 2): d(uv) = d(xy) @ jac
+        d = np.array([0.5, 0.86]) @ jac
+        d /= np.linalg.norm(d)
+        px = np.array([uv[pupil, 0] * 1024, (1 - uv[pupil, 1]) * 1024])
+        which = int(np.argmin([np.linalg.norm(px - np.array(c)) for c in textures.IRIS_CENTRES]))
+        dirs[which] = (float(d[0]), float(d[1]))
+    return dirs
+
+
+def scalp_mask(src, cat, skin, eyes, rig, ref):
+    """Scalp weight of the skin vertices, read from the dark skin texture (it has the hairline
+    painted). Sets skin.mask (used to place the hair) and returns the weights per base vertex; the
+    runtime uses the texture-space version of it (textures.scalp_field)."""
+    names = rigmod.BONE_NAMES
+    tone = 'female' if cat == 'F' else 'male'
+    png = os.path.join(src.dist, 'skins', 'textures', f'young_darkskinned_{tone}_diffuse.png')
+    sp = skin.evaluate(ref)
+    eye_y = eyes.evaluate(ref)[:, 1].mean()
+    head_w = skin.bone_w[:, names.index('head')]
+    head_z = rig.bone_points(ref)[names.index('head'), 0, 2]
+    cand = (head_w > 0.5) & ((sp[:, 1] > eye_y + 0.30) | (sp[:, 2] < head_z - 0.35))
+    lin = textures.sample_texture(png, skin.uv)
+    lum = lin @ np.array([0.2126, 0.7152, 0.0722])
+    skin_lum = float(np.median(lum[(head_w > 0.5) & ~cand]))
+    ratio = lum / skin_lum
+    skin.scalp_source = (png, cand, skin_lum)  # for the texture-space mask (textures.scalp_field)
+    skin.mask = np.where(cand, np.clip((0.62 - ratio) / 0.30, 0, 1), 0.0)
+    # The painted hairline sits high: bring it about a centimetre down the forehead and the temples.
+    core = sp[skin.mask > 0.8]
+    front = (head_w > 0.5) & (sp[:, 1] > eye_y + 0.50) & (skin.mask < 1)
+    _, dist = meshops.knn(sp[front], core, k=1)
+    skin.mask[front] = np.maximum(skin.mask[front], np.clip((0.17 - dist[:, 0]) / 0.09, 0, 1))
+    skin.mask = np.clip(skin.mask * 1.5, 0, 1)
+    out = np.zeros(mh.N_BASE)
+    np.maximum.at(out, skin.src, skin.mask)
+    return out
+
+
 def build_category(src, cat, log):
     model = shapes.category_model(src, cat)
     ref = model['ref']
@@ -90,11 +144,12 @@ def build_category(src, cat, log):
     for outfit in ('field', 'gk'):
         kits[outfit] = garments.Kit(src, rig, reg, cat, outfit, shoe)
         plist.append(kits[outfit].build_part())
-    hair_map = hairstyles.build(src, rig, reg, cat, plist)
+    scalp = scalp_mask(src, cat, skin, plist[1], rig, ref)
+    hair_map, hair_src = hairstyles.build(src, rig, reg, cat, plist, scalp)
     for i, name in enumerate(BROWS):
         plist.append(strip_part(src, rig, 'eyebrows', name, f'brows_{i}', f'brow{i}'))
     plist.append(strip_part(src, rig, 'eyelashes', LASHES, 'lashes', 'lashes'))
-    return {'model': model, 'rig': rig, 'reg': reg, 'parts': plist, 'hair': hair_map}
+    return {'model': model, 'rig': rig, 'reg': reg, 'parts': plist, 'hair': hair_map, 'hair_src': hair_src, 'guides': kits['field'].guides}
 
 
 def bake_category(src, cat, out_dir, log, with_textures=True):
@@ -106,6 +161,14 @@ def bake_category(src, cat, out_dir, log, with_textures=True):
     ref_pos = {p.name: p.evaluate(ref) * mh.DM for p in plist}
     joints_ref = rig.bone_points(ref) * mh.DM
     log(f'[{cat}] parts built in {time.time() - t0:.1f}s: ' + ', '.join(f'{p.name} {len(p.tris)}' for p in plist))
+
+    skin = plist[0]
+    names = rigmod.BONE_NAMES
+    tone = 'female' if cat == 'F' else 'male'
+    tex_dir = os.path.join(src.dist, 'skins', 'textures')
+    variants = [('dark', f'young_darkskinned_{tone}_diffuse.png'), ('light', f'young_lightskinned_{tone}_diffuse.png')]
+    eyes_ref = ref_pos['eyes']
+    log(f'[{cat}] scalp vertices: {(skin.mask > 0.5).sum()} of {skin.nv}')
 
     # Levels of detail.
     lods = {}
@@ -133,9 +196,13 @@ def bake_category(src, cat, out_dir, log, with_textures=True):
             joint_deltas[ai] = jd
         for p in plist:
             dp = p.evaluate(b) * mh.DM - ref_pos[p.name]
-            if np.abs(dp).max() > 4e-5:
+            if np.abs(dp).max() > 1.0e-4:
                 deltas[p.name][ai] = dp.astype(np.float32)
-    log(f'[{cat}] {len(axes)} axes evaluated at {time.time() - t0:.1f}s')
+    tall_axis = [c['pos'] for c in model['controls'] if c['name'] == 'tall'][0]
+    tb = ref + axes[tall_axis][1]
+    tall_gain = float(((plist[0].evaluate(tb)[:, 1].max() - [p for p in plist if p.name == 'kit_field'][0].evaluate(tb)[:, 1].min()) * mh.DM)
+                      - (ref_pos['skin'][:, 1].max() - ref_pos['kit_field'][:, 1].min()))
+    log(f'[{cat}] {len(axes)} axes evaluated at {time.time() - t0:.1f}s; height gain of the tall axis {tall_gain:.3f} m')
 
     # Rig file.
     c = cat.lower()
@@ -167,7 +234,7 @@ def bake_category(src, cat, out_dir, log, with_textures=True):
                 'nv': int(len(used)),
                 'tris': int(len(tri)),
                 'groups': [int(x) for x in np.bincount(groups, minlength=int(groups.max()) + 1)],
-                'pos': bw.add(q.reshape(-1), np.uint16), 'posMin': lo, 'posScale': scale,
+                'pos': bw.add(q.reshape(-1), np.uint16), 'posMin': [float(f'{x:.9g}') for x in lo], 'posScale': [float(f'{x:.9g}') for x in scale],
                 'uv': bw.add(np.clip(np.floor(p.uv[used] * 65535 + 0.5), 0, 65535).reshape(-1), np.uint16),
                 'si': bw.add(si.reshape(-1), np.uint8),
                 'sw': bw.add(sw.reshape(-1), np.uint8),
@@ -180,10 +247,12 @@ def bake_category(src, cat, out_dir, log, with_textures=True):
             if p.zone is not None:
                 pe['zone'] = bw.add(p.zone[used], np.uint8)
             for ai, dp in deltas[p.name].items():
-                enc = pack.encode_delta(bw, dp[used])
+                enc = pack.encode_delta(bw, dp[used], *PRECISION.get(family(p.name), PRECISION['skin']))
                 if enc is not None:
-                    enc['axis'] = ai
-                    pe['morphs'].append(enc)
+                    # Compact rows: dense [axis, bits, scale, offset], sparse [axis, bits, scale, index offset, count, value offset].
+                    row = [ai, enc['bits'], float(f"{enc['scale']:.7g}")]
+                    row += [enc['dense'][0]] if 'dense' in enc else [enc['idx'][0], enc['idx'][1], enc['val'][0]]
+                    pe['morphs'].append(row)
             entry['parts'][p.name] = pe
             total += len(tri)
         entry['bytes'] = bw.write(os.path.join(out_dir, entry['file']))
@@ -196,21 +265,27 @@ def bake_category(src, cat, out_dir, log, with_textures=True):
         'rig': rig_entry,
         'levels': levels,
         'hair': built['hair'],
+        'hairSrc': built['hair_src'],
+        'kitGuides': built['guides'],
         'brows': [f'brows_{i}' for i in range(len(BROWS))],
         'refHeight': float(ref_pos['skin'][:, 1].max() - ref_pos['kit_field'][:, 1].min()),
+        'tallGain': tall_gain,
     }
     if with_textures:
-        skin = plist[0]
-        names = rigmod.BONE_NAMES
         wsum = skin.bone_w[:, [names.index(n) for n in ('head', 'upperarm_l', 'upperarm_r', 'lowerarm_l', 'lowerarm_r', 'thigh_l', 'thigh_r', 'calf_l', 'calf_r')]].sum(axis=1)
-        tone = 'female' if cat == 'F' else 'male'
-        png = os.path.join(src.dist, 'skins', 'textures', f'young_darkskinned_{tone}_diffuse.png')
-        src.used_files.append((f'skins/textures/young_darkskinned_{tone}_diffuse.png', 'dist'))
-        eye = os.path.join(src.repo, 'eyes', 'materials', 'brown_eye.png')
+        eye_png = os.path.join(src.repo, 'eyes', 'materials', 'brown_eye.png')
         src.used_files.append(('eyes/materials/brown_eye.png', 'repo'))
-        files, mean = textures.bake_skin(png, eye, skin.uv, skin.tris, wsum > 0.6, os.path.join(out_dir, f'skin-{c}'))
-        cat_entry['skin'] = {'files': files, 'mean': mean}
-        log(f'[{cat}] skin textures written, mean linear colour {np.round(mean, 4).tolist()}')
+        eye_img = textures.prepare_eye(eye_png, eye_up_dirs([p for p in plist if p.name == 'eyes'][0], eyes_ref))
+        dark_png, cand, skin_lum = skin.scalp_source
+        field = textures.scalp_field(dark_png, skin.uv, skin.tris, ref_pos['skin'] / mh.DM, cand, skin_lum)
+        cat_entry['scalpMask'] = textures.write_scalp_mask(field, os.path.join(out_dir, f'scalp-{c}.png'))
+        cat_entry['skin'] = []
+        for vname, fname in variants:
+            src.used_files.append((f'skins/textures/{fname}', 'dist'))
+            files, mean = textures.bake_skin(os.path.join(tex_dir, fname), eye_img, skin.uv, skin.tris, wsum > 0.6, field,
+                                             os.path.join(out_dir, f'skin-{c}-{vname}'))
+            cat_entry['skin'].append({'name': vname, 'files': files, 'mean': mean})
+            log(f'[{cat}] skin {vname}: mean {np.round(mean, 4).tolist()}')
     return cat_entry
 
 
@@ -246,15 +321,19 @@ def main():
                 'pieces': list(garments.PIECES)},
     })
     manifest.setdefault('categories', {})
+    hair_used = {}
     for cat in ([args.only] if args.only else ['F', 'M']):
-        manifest['categories'][cat] = bake_category(src, cat, args.out, log, with_textures=not args.no_textures)
+        entry = bake_category(src, cat, args.out, log, with_textures=not args.no_textures)
+        hair_used.update(entry.pop('hairSrc'))
+        manifest['categories'][cat] = entry
     if not args.no_textures:
         strip = {f'brow{i}': os.path.join(src.dist, 'eyebrows', n, n + '.png') for i, n in enumerate(BROWS)}
         strip['lashes'] = os.path.join(src.dist, 'eyelashes', LASHES, LASHES + '.png')
         for n in BROWS:
             src.used_files.append((f'eyebrows/{n}/{n}.png', 'dist'))
         src.used_files.append((f'eyelashes/{LASHES}/{LASHES}.png', 'dist'))
-        textures.bake_hair_atlas(src.dist, hairstyles.ATLAS_HAIR, strip, os.path.join(args.out, 'hair.webp'))
+        textures.bake_hair_atlas(src.dist, hairstyles.ATLAS_HAIR, strip, os.path.join(args.out, 'hair.webp'), used=hair_used,
+                                 proc_strips=hairstyles.PROC_STRIPS)
         for n in hairstyles.ATLAS_HAIR:
             src.used_files.append((f'hair/{n}/*_diffuse.png', 'dist'))
         manifest['hair'] = {'file': 'hair.webp', 'size': list(textures.HAIR_ATLAS), 'meanLinear': 0.2}

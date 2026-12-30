@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Corps des joueurs (outil de développement)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #8b8e92; overflow: hidden; font: 12px/1.3 system-ui, sans-serif; color: #111; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #info { position: absolute; left: 8px; top: 6px; background: rgba(255, 255, 255, 0.78); padding: 3px 7px; border-radius: 3px; max-width: 96%; }
+</style>
+<script type="importmap">{"imports":{"three":"../vendor/three/three.module.js","three/addons/":"../vendor/three/addons/"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info"></div>
+<script type="module">
+// Studio viewer of the athlete bodies.
+//   ?cat=F|M&id=0..13&detail=0|1|2&view=front|side|back|three|face|hands|feet&pose=rest|a|throw|lunge
+//   ?lineup=1                       the 14 players of a roster, both kits
+// Extras: &quality=low|medium|high|ultra  &seed=N (roster seed)  &yaw=deg &pitch=deg &zoom=k  &ui=0
+// window.__ready is true once the picture is drawn; window.__stats holds triangles and draw calls.
+import { runStudio } from '../js/game/render/athlete/body/studio.js';
+
+runStudio({ canvas: document.getElementById('c'), info: document.getElementById('info'), params: new URLSearchParams(location.search) })
+  .catch((e) => { document.getElementById('info').textContent = `Erreur : ${e.message}`; throw e; });
+</script>
+</body>
+</html>

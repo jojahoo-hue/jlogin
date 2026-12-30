@@ -11,7 +11,9 @@ from rig import BONE_NAMES
 # Hem positions (limb coordinates) and other garment landmarks.
 SLEEVE_SHORT = 0.60
 SLEEVE_LONG = 1.92
-SHORTS_HEM = 0.60
+SHORTS_HEM_F = 0.58
+SHORTS_HEM_M = 0.70
+SHORTS_HEM = SHORTS_HEM_F  # the shortest one: skin is kept from a little above it
 TROUSERS_HEM = 1.93
 SOCK_TOP = 1.50
 SOCK_BOTTOM = 2.02
@@ -68,7 +70,7 @@ class Regions:
         self.knee_y = (bp[_bi('calf_l'), 0, 1] + bp[_bi('calf_r'), 0, 1]) / 2
         # Garment landmarks (dm).
         leg = self.hip_y - self.knee_y
-        self.jersey_hem_y = self.hip_y - 0.16 * leg
+        self.jersey_hem_y = self.hip_y - 0.07 * leg
         self.waist_y = self.hip_y + 0.36 * leg  # top of the shorts (hidden under the jersey)
         # Neckline: a plane through the neck base, lower at the front.
         self.neck_point = self.neck + np.array([0.0, 0.02, 0.0])

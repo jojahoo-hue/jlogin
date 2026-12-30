@@ -36,24 +36,28 @@ CLIPS = [
     # --- standing ------------------------------------------------------------------------------------------
     dict(name='ready', src='77_03', type='loop', frames=(388, 912), mode='body', fps=30, desc='ready stance',
          note='athletic ready stance with its weight shifts'),
-    dict(name='guard', src='102_24', type='oneshot', frames=(214, 216), heading_frames=(1, 24), mode='body', pose=True,
+    dict(name='guard', src='102_24', type='oneshot', frames=(214, 216), heading_frames=(205, 216), mode='body', pose=True,
          desc='DefensiveRightStopToStop', note='low defensive stance, arms spread (single pose)'),
     # --- throws, passes, catches -----------------------------------------------------------------------------
     dict(name='throwStep', src='124_01', type='oneshot', frames=(385, 500), yaw=0.0,
-         events=dict(cock=425, plant=430, release=443), desc='Baseball Pitch',
+         events=dict(cock=425, plant=430, release=445), desc='Baseball Pitch',
          note='hard overarm throw with a stride onto the left foot (from the stride of a baseball pitch); +Z is the throw direction'),
-    dict(name='throwStand', src='141_11', type='oneshot', frames=(497, 575), yaw=-91.2,
+    dict(name='throwStand', src='141_11', type='oneshot', frames=(497, 575), yaw=-91.2, flat='L', toe='R',
          events=dict(cock=519, release=531), desc='Throw and Catch',
          note='light overarm throw, both feet on the floor, left foot forward; +Z is the throw direction'),
     dict(name='passUnder', src='124_12', type='oneshot', frames=(575, 715), yaw=10.0,
          events=dict(release=645), desc='Underhand Toss', note='underhand toss; +Z is the throw direction'),
-    dict(name='catchChest', src='141_11', type='oneshot', frames=(440, 497), yaw=-91.2,
+    dict(name='catchChest', src='141_11', type='oneshot', frames=(440, 497), yaw=-91.2, flat='L', toe='R',
          events=dict(contact=470), desc='Throw and Catch',
          note='two-handed catch in front of the face (hands at about 1.45 m), then the ball is brought down to the chest'),
+    dict(name='catchHigh', src='34_02', type='oneshot', frames=(796, 850), heading_frames=(800, 830), mode='body',
+         events=dict(contact=816), desc='football - throw, catch, jump around',
+         note='two-handed catch above the head with a small hop, leaning back, then the ball is pulled down to the chest'),
     # --- jumps -----------------------------------------------------------------------------------------------
-    dict(name='jumpShot', src='127_25', type='oneshot', frames=(15, 190), heading_frames=(15, 63), mode='fwd',
+    dict(name='jumpOneFoot', src='127_25', type='oneshot', frames=(15, 190), heading_frames=(15, 63), mode='fwd',
          events=dict(takeoff=63, apex=95, land=134), desc='Run Jump Over',
-         note='running jump taking off from the LEFT foot, landing on the right and running on; arms are running arms'),
+         note='running jump taking off from the LEFT foot, landing on the right and running on; knees tucked (the subject '
+              'clears an obstacle), running arms: lower body of a jump shot, the throwing arm has to come from a throw'),
     dict(name='jumpReach', src='124_06', type='oneshot', frames=(255, 500), heading_frames=(255, 366), mode='fwd',
          events=dict(takeoff=366, apex=411, land=456), desc='Basketball Lay Up',
          note='two steps, jump off both feet, right arm stretched up at the apex (basketball lay-up)'),
@@ -64,19 +68,24 @@ CLIPS = [
          events=dict(takeoff=160, apex=195, land=232), desc='high jump',
          note='standing vertical jump off both feet with arm swing, and landing'),
     # --- defence, goalkeeper ---------------------------------------------------------------------------------
-    dict(name='slideRight', src='102_24', type='oneshot', frames=(20, 216), heading_frames=(1, 24), mode='body',
-         desc='DefensiveRightStopToStop', note='from standing: drop into a low stance, slide to the right (-X), stop low'),
-    dict(name='slideLeft', src='102_25', type='oneshot', frames=(40, 250), heading_frames=(1, 40), mode='body',
-         desc='DefensiveLeftStopToStop', note='from standing: drop into a low stance, slide to the left (+X), stop low'),
+    dict(name='slideLeft', src='102_24', type='oneshot', frames=(20, 216), heading_frames=(60, 200), mode='body',
+         desc='DefensiveRightStopToStop',
+         note='from standing: drop into a low stance and slide diagonally, about 40 degrees forward-left (+X, +Z), stop low'),
+    dict(name='slideRight', src='102_25', type='oneshot', frames=(40, 250), heading_frames=(73, 240), mode='body',
+         desc='DefensiveLeftStopToStop',
+         note='from standing: drop into a low stance and slide diagonally, about 40 degrees forward-right (-X, +Z), stop low'),
+    dict(name='squatLow', src='13_29', type='oneshot', frames=(3820, 4130), heading_frames=(3820, 3850), mode='body', fps=30,
+         events=dict(bottom=3980), desc='jumping jacks, side twists, bend over, squats',
+         note='deep squat down and up again, hands in front (low save posture of a goalkeeper)'),
     # --- floor, reactions --------------------------------------------------------------------------------------
-    dict(name='getUpSide', src='140_03', type='oneshot', frames=(300, 760), heading_frames=(720, 760), mode='body', fps=30,
+    dict(name='getUpSide', src='140_03', type='oneshot', frames=(220, 760), heading_frames=(720, 760), mode='body', fps=30,
          events=dict(up=700), desc='Get Up Laying on Side', note='getting up from lying on the side'),
-    dict(name='getUpFront', src='140_01', type='oneshot', frames=(300, 620), heading_frames=(580, 620), mode='body', fps=30,
+    dict(name='getUpFront', src='140_01', type='oneshot', frames=(250, 620), heading_frames=(580, 620), mode='body', fps=30,
          events=dict(up=560), desc='Get Up Face Down', note='getting up from lying face down'),
-    dict(name='celebrate', src='79_69', type='oneshot', frames=(130, 520), heading_frames=(130, 160), mode='body', fps=30,
-         desc='very happy', note='fist pumps and raised arms'),
+    dict(name='celebrate', src='142_09', type='oneshot', frames=(1480, 1700), heading_frames=(1480, 1700), mode='fwd', fps=30,
+         desc='Joy', note='joyful skipping run with both arms raised above the head (travels about 3 m forward)'),
     dict(name='dejected', src='79_71', type='oneshot', frames=(100, 520), heading_frames=(100, 130), mode='body', fps=30,
-         desc='sad', note='head down, hands to the face'),
+         desc='sad', note='head down, hand to the face'),
 ]
 
 
@@ -123,7 +132,8 @@ def build(s, t):
         else:
             yaw = np.radians(yaw)
         yaw += np.radians(s.get('yaw_add', 0))
-        clip = P.make_oneshot(t, f0, f1, yaw, fps=s.get('fps', 60), origin_frame=s.get('origin'))
+        clip = P.make_oneshot(t, f0, f1, yaw, fps=s.get('fps', 60), origin_frame=s.get('origin'), flat=s.get('flat', ''),
+                              toe=s.get('toe', ''))
         clip['src_frames'] = [f0, f1]
         clip['events'] = {k: (v - f0) / t.fps for k, v in s.get('events', {}).items()}
         if s.get('pose'):

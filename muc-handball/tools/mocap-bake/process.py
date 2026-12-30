@@ -118,6 +118,28 @@ def _ramp_fill(vals, mask, ramp, loop):
     return out
 
 
+def _pelvis_drop(q, hips, target, contacts, loop, reach=0.997, spread=4):
+    """How far the pelvis must come down, per frame, for the planted feet to be within reach of straight legs
+    (the pelvis drops rather than leaving a foot in the air). Spread over the neighbouring frames."""
+    N = q.shape[0]
+    Mh = quat_to_mat(q[:, 0])
+    need = np.zeros(N)
+    for s, side in enumerate('LR'):
+        hip = hips + Mh @ C.OFFSET[C.IDX['thigh' + side]]
+        d = target[:, s] - hip
+        hor = np.hypot(d[:, 0], d[:, 2])
+        lmax = reach * C.LEG
+        n = -d[:, 1] - np.sqrt(np.maximum(lmax ** 2 - np.minimum(hor, lmax) ** 2, 0.0))
+        need = np.maximum(need, np.where(contacts[:, s], np.maximum(n, 0.0), 0.0))
+    if need.max() <= 0:
+        return need
+    pad = np.pad(need, spread * 3, mode='wrap' if loop else 'edge')
+    wide = np.max(np.stack([np.roll(pad, k) for k in range(-spread, spread + 1)]), axis=0)
+    kern = np.exp(-0.5 * (np.arange(-spread * 2, spread * 2 + 1) / (spread * 0.6)) ** 2)
+    out = np.convolve(wide, kern / kern.sum(), mode='same')[spread * 3:spread * 3 + N]
+    return np.maximum(out, need)
+
+
 def solve_feet(ch, contacts, dt, velocity=(0.0, 0.0), loop=False, ramp=4, pin=True):
     """ch: dict from to_character (modified in place: q). contacts: (N, 2) bool. velocity: travel removed from
     an in-place cycle (x, z in m/s): the feet are pinned in the travelling frame.
@@ -128,7 +150,11 @@ def solve_feet(ch, contacts, dt, velocity=(0.0, 0.0), loop=False, ramp=4, pin=Tr
     drift = np.stack([velocity[0] * tt, np.zeros(N), velocity[1] * tt], axis=1)
     target = ch['ankle'].copy()
     balls = np.zeros((N, 2, 3))
+    ch['drop'] = 0.0
     for it in range(3 if pin else 1):
+        drop = _pelvis_drop(q, hips, target, contacts, loop)
+        hips[:, 1] -= drop
+        ch['drop'] += float(drop.max())
         for s, side in enumerate('LR'):
             ank = C.solve_leg(q, hips, side, target[:, s], ch['knee'][:, s])
             balls[:, s] = C.level_foot(q, ank, side)
@@ -220,7 +246,7 @@ def make_cycle(t, f0, fr, f1, mode, fps=60, pin=True, lead='L'):
     return {
         'kind': 'cycle', 'q': out['q'], 'hips': out['hips'], 'fps': N / T, 'duration': T,
         'velocity': [float(vel[0]), float(vel[2])], 'speed': float(np.hypot(vel[0], vel[2])),
-        'stride': float(np.hypot(vel[0], vel[2]) * T), 'contacts': cm, 'balls': balls, 'scale': ch['k'],
+        'stride': float(np.hypot(vel[0], vel[2]) * T), 'contacts': cm, 'balls': balls, 'scale': ch['k'], 'drop': out['drop'],
     }
 
 
@@ -238,11 +264,14 @@ def make_loop(t, f0, f1, mode='body', fps=30, yaw_add=0.0, pin=True):
     cm = np.stack([sample_mask(contact_mask(t, s), frames[:N]) for s in range(2)], axis=1)
     balls = solve_feet(out, cm, T / N, loop=True, pin=pin)
     return {'kind': 'cycle', 'q': out['q'], 'hips': out['hips'], 'fps': N / T, 'duration': T, 'velocity': [0.0, 0.0],
-            'speed': 0.0, 'stride': 0.0, 'contacts': cm, 'balls': balls, 'scale': ch['k']}
+            'speed': 0.0, 'stride': 0.0, 'contacts': cm, 'balls': balls, 'scale': ch['k'], 'drop': out['drop']}
 
 
-def make_oneshot(t, f0, f1, yaw, fps=60, origin_frame=None, pin=True):
-    """One-shot action between two source frames. yaw: radians (heading of the character's +Z in the capture)."""
+def make_oneshot(t, f0, f1, yaw, fps=60, origin_frame=None, pin=True, flat='', toe=''):
+    """One-shot action between two source frames. yaw: radians (heading of the character's +Z in the capture).
+    flat: sides ('L', 'R' or 'LR') whose foot is known to stay planted for the whole clip; it is then forced flat
+    on the floor. toe: sides whose foot stays planted on the ball of the foot, heel raised as the captured ankle
+    height says. Both are for captures whose foot rotations are badly calibrated."""
     T = (f1 - f0) / t.fps
     N = int(round(T * fps)) + 1
     frames = f0 + (f1 - f0) * np.arange(N) / (N - 1)
@@ -250,9 +279,29 @@ def make_oneshot(t, f0, f1, yaw, fps=60, origin_frame=None, pin=True):
     ch = to_character(t, frames, yaw, (t.root[of, 0], t.root[of, 2]))
     ch['q'] = quat_continuous(ch['q'])
     cm = np.stack([sample_mask(contact_mask(t, s), frames) for s in range(2)], axis=1)
+    foot_len = float(np.linalg.norm(C.FOOT_VEC))
+    rest = np.arcsin((C.ANKLE_H - C.BALL_H) / foot_len)
+    for s, side in enumerate('LR'):
+        if side not in flat and side not in toe:
+            continue
+        j = C.IDX['foot' + side]
+        sole = quat_to_mat(ch['q'][:, j]) @ np.array([0.0, 0.0, 1.0])
+        a = float(np.arctan2(sole[:, 0].mean(), sole[:, 2].mean()))  # heading of the planted foot
+        qyaw = np.array([0.0, np.sin(a / 2), 0.0, np.cos(a / 2)])
+        if side in flat:
+            ch['q'][:, j] = qyaw
+            ch['ankle'][:, s, 1] = C.ANKLE_H
+        else:
+            # Ball of the foot on the floor, heel raised as much as the captured ankle height says.
+            h = np.maximum(ch['ankle'][:, s, 1], C.ANKLE_H)
+            ch['ankle'][:, s, 1] = h
+            th = np.arcsin(np.clip((h - C.BALL_H) / foot_len, -1, 1)) - rest
+            qp = np.stack([np.sin(th / 2), np.zeros(N), np.zeros(N), np.cos(th / 2)], axis=1)
+            ch['q'][:, j] = quat_mul(qyaw, qp)
+        cm[:, s] = True
     balls = solve_feet(ch, cm, T / (N - 1), loop=False, pin=pin)
-    return {'kind': 'oneshot', 'q': ch['q'], 'hips': ch['hips'], 'fps': float(fps), 'duration': T, 'velocity': [0.0, 0.0],
-            'speed': 0.0, 'stride': 0.0, 'contacts': cm, 'balls': balls, 'scale': ch['k'], 'f0': f0}
+    return {'kind': 'oneshot', 'q': ch['q'], 'hips': ch['hips'], 'fps': (N - 1) / T, 'duration': T, 'velocity': [0.0, 0.0],
+            'speed': 0.0, 'stride': 0.0, 'contacts': cm, 'balls': balls, 'scale': ch['k'], 'f0': f0, 'drop': ch['drop']}
 
 
 def sample_mask(m, frames):

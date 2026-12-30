@@ -9,6 +9,7 @@ import numpy as np
 import mh
 import meshops
 import regions as rg
+from rig import BONE_NAMES
 
 
 class Part:
@@ -39,7 +40,7 @@ def skin_visibility(reg):
     n = mh.N_BASE
     vis = np.full(n, 2, dtype=np.int64)
     w = r.weights
-    names = __import__('rig').BONE_NAMES
+    names = BONE_NAMES
     head_w = w[:, names.index('head')] + w[:, names.index('neck_01')]
     base = reg.base
     # Head and neck: above the neckline (with a margin below it).
@@ -84,7 +85,7 @@ def build_skin(src, rig, reg):
     part.bone_w = rig.weights[vsrc]
     part.src = vsrc
     part.evaluate = lambda b: b[vsrc]
-    names = __import__('rig').BONE_NAMES
+    names = BONE_NAMES
     head_w = rig.weights[vsrc, names.index('head')]
     part.importance = 1.0 + 2.5 * head_w
     return part

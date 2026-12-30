@@ -2,7 +2,7 @@
 // controlled, and applies the assists of the easy levels.
 
 import { ARM, STANCE, BALL_STATE, PHASE, EVT, COURT, goalDistance } from './contracts.js';
-import { KIND, PLAN, emit, setArm, setStance, setAim, clamp } from './state.js';
+import { KIND, PLAN, emit, setArm, setStance, setAim, clamp, hyp } from './state.js';
 import { RULES, JUMP, MOVE } from './tuning.js';
 import { moveTo, facePoint } from './motion.js';
 import { orderPass, orderShot, setShotAim, takeOff } from './actions.js';
@@ -14,7 +14,7 @@ export function readInput(M, input) {
   const u = M.user;
   let mx = input && Number.isFinite(input.moveX) ? input.moveX : 0;
   let mz = input && Number.isFinite(input.moveZ) ? input.moveZ : 0;
-  const len = Math.hypot(mx, mz);
+  const len = hyp(mx, mz);
   if (len > 1) { mx /= len; mz /= len; }
   if (len < 0.12) { mx = 0; mz = 0; }
   u.moveX = mx;
@@ -57,7 +57,7 @@ function closestTo(M, team, x, z, except) {
   for (let i = team * 7 + 1; i < team * 7 + 7; i++) {
     const p = M.players[i];
     if (!p.onCourt || i === except) continue;
-    const d = Math.hypot(p.x - x, p.z - z);
+    const d = hyp(p.x - x, p.z - z);
     if (d < bd) { bd = d; best = i; }
   }
   return best;
@@ -100,7 +100,7 @@ export function updateControl(M, dt) {
       // Automatic switch with hysteresis.
       const cur = M.players[want];
       const cand = M.players[near];
-      const gain = Math.hypot(cur.x - fx, cur.z - fz) - Math.hypot(cand.x - fx, cand.z - fz);
+      const gain = hyp(cur.x - fx, cur.z - fz) - hyp(cand.x - fx, cand.z - fz);
       if (gain > 2.5 && u.switchT > 0.9) {
         if (u.cand !== near) { u.cand = near; u.candT = 0; }
         u.candT += dt;
@@ -123,9 +123,9 @@ function stickTarget(M, p) {
     if (i === p.id || !q.onCourt) continue;
     const dx = q.x - p.x;
     const dz = q.z - p.z;
-    const d = Math.hypot(dx, dz);
+    const d = hyp(dx, dz);
     if (d < 1.5) continue;
-    const c = (dx * u.moveX + dz * u.moveZ) / (d * Math.hypot(u.moveX, u.moveZ));
+    const c = (dx * u.moveX + dz * u.moveZ) / (d * hyp(u.moveX, u.moveZ));
     const s = c - d * 0.012;
     if (s > bs) { bs = s; best = i; }
   }
@@ -152,7 +152,8 @@ function assistAim(M, p) {
   return h;
 }
 
-function userAim(M, p) {
+/** Reads the aim of the user (explicit aim or stick) into the shot target of p, with the aim assist. */
+export function userAim(M, p) {
   const u = M.user;
   const side = M.dir[p.team];
   let h;
@@ -168,8 +169,8 @@ function userAim(M, p) {
   const k = M.userSkill.aimAssist;
   if (k > 0 && Math.abs(h) < 0.3) {
     const best = assistAim(M, p);
-    h = best * (k >= 1 ? 0.88 : 0.55);
-    if (Math.abs(v) < 0.3) v = k >= 1 ? -0.85 : -0.4;
+    h = best * (k >= 1 ? 0.7 : 0.55);
+    if (Math.abs(v) < 0.3) v = k >= 1 ? -0.55 : -0.4;
   }
   setShotAim(M, p, h, v);
   u.aimX = p.tgtX; u.aimY = p.tgtY; u.aimZ = p.tgtZ;
@@ -202,7 +203,7 @@ function withBall(M, p, dt) {
   }
   if (canAct && u.pressB) {
     if (orderShot(M, p, !restart)) {
-      const sp = Math.hypot(p.vx, p.vz);
+      const sp = hyp(p.vx, p.vz);
       // Lock the run-up: straight on, at the current pace.
       u.runX = sp > 1.5 ? (p.vx / sp) * p.top : 0;
       u.runZ = sp > 1.5 ? (p.vz / sp) * p.top : 0;
@@ -258,12 +259,12 @@ function inDefence(M, p, dt) {
   if (u.b) {
     u.containing = true;
     p.engage = true;
-    if (p.stance !== STANCE.DEFEND) { setStance(p, STANCE.DEFEND); p.stanceLock = 0.3; }
+    if (p.stance !== STANCE.DEFEND && p.stanceLock <= 0) { setStance(p, STANCE.DEFEND); p.stanceLock = 0.3; }
     facePoint(p, tx, tz);
     if (u.moveX !== 0 || u.moveZ !== 0) { p.tvx = u.moveX * MOVE.defendTop; p.tvz = u.moveZ * MOVE.defendTop; } else if (carrier && M.userSkill.aimAssist > 0) {
       // Assist: with the stick at rest, close down the carrier on the line to the goal.
       const gx = own * COURT.halfLength;
-      const gl = Math.hypot(carrier.x - gx, carrier.z) || 1;
+      const gl = hyp(carrier.x - gx, carrier.z) || 1;
       moveTo(p, carrier.x - ((carrier.x - gx) / gl) * 0.9, carrier.z - (carrier.z / gl) * 0.9, MOVE.defendTop, 0.1);
     }
     return;
@@ -271,15 +272,15 @@ function inDefence(M, p, dt) {
   u.containing = false;
   p.engage = false;
   if (idle) { defend(M, p, dt); return; }
-  if (p.stance === STANCE.DEFEND && p.stanceLock <= 0 && goalDistance(p.x, p.z, own) > 11) setStance(p, STANCE.FREE);
+  if (p.stance === STANCE.DEFEND && p.stanceLock <= 0 && p.stanceT > 0.45 && goalDistance(p.x, p.z, own) > 11) { setStance(p, STANCE.FREE); p.stanceLock = 0.3; }
   else if (p.stance === STANCE.FREE && p.stanceLock <= 0 && goalDistance(p.x, p.z, own) < 10 && goalDistance(tx, tz, own) < 14) { setStance(p, STANCE.DEFEND); p.stanceLock = 0.6; }
   p.tvx = u.moveX * p.top;
   p.tvz = u.moveZ * p.top;
-  if (Math.hypot(p.tvx, p.tvz) < 2.5 || p.stance === STANCE.DEFEND) facePoint(p, tx, tz);
+  if (hyp(p.tvx, p.tvz) < 2.5 || p.stance === STANCE.DEFEND) facePoint(p, tx, tz);
   // Interception assist: a pass flying within reach is caught.
   if (b.state === BALL_STATE.FLIGHT && b.kind === KIND.PASS) {
     const d = segDist(p.x, p.z, b.x, b.z, b.tx, b.tz);
-    if (d < 0.9 && _seg.t > 0 && _seg.t < 1 && Math.hypot(b.x - p.x, b.z - p.z) < 3.2) raiseCatch(M, p);
+    if (d < 0.9 && _seg.t > 0 && _seg.t < 1 && hyp(b.x - p.x, b.z - p.z) < 3.2) raiseCatch(M, p);
   }
 }
 
@@ -289,13 +290,14 @@ export function userControl(M, p, dt) {
   const b = M.ball;
   u.aimOn = false;
   if (M.phase === PHASE.INTRO || M.phase === PHASE.GOAL || M.phase === PHASE.HALF_TIME || M.phase === PHASE.FULL_TIME) return false;
+  if (p.hasBall && M.phase === PHASE.RESTART && u.idleT > 1.5 && M.difficulty !== 'hard' && p.plan === PLAN.NONE) return false; // idle: the assist plays the throw
   if (p.hasBall) { withBall(M, p, dt); return true; }
   if (M.phase === PHASE.RESTART && M.restart.takerId === p.id) return false; // the AI fetches the ball
-  if (p.stance === STANCE.DEFEND && u.context !== 'defence' && p.stanceLock <= 0) setStance(p, STANCE.FREE);
+  if (p.stance === STANCE.DEFEND && u.context !== 'defence' && p.stanceLock <= 0 && p.stanceT > 0.3) setStance(p, STANCE.FREE);
   if (b.state === BALL_STATE.FLIGHT && b.kind === KIND.PASS && b.to === p.id) { receive(M, p); return true; }
   const free = b.state === BALL_STATE.LOOSE || (b.state === BALL_STATE.FLIGHT && b.kind === KIND.NONE);
   if (free && M.phase === PHASE.PLAY) {
-    const d = Math.hypot(b.x - p.x, b.z - p.z);
+    const d = hyp(b.x - p.x, b.z - p.z);
     if (u.moveX === 0 && u.moveZ === 0) { if (M.brains[p.team].chaser === p.id || d < 4) chase(M, p); } else {
       p.tvx = u.moveX * p.top;
       p.tvz = u.moveZ * p.top;

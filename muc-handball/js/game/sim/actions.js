@@ -4,7 +4,7 @@
 
 import { ARM, STANCE, THROW, TIMING, EVT, PHASE, BALL_STATE, COURT, goalDistance } from './contracts.js';
 import { canGather, GATHER_RATE, advanceHeldBall, isReleaseTick } from './body.js';
-import { PLAN, emit, setArm, setStance, setAim, clamp } from './state.js';
+import { PLAN, emit, setArm, setStance, setAim, clamp, hyp } from './state.js';
 import { JUMP } from './tuning.js';
 import { releaseBall } from './handling.js';
 
@@ -49,7 +49,7 @@ export function setShotAim(M, p, h, v) {
 
 /** Starts bouncing the ball. Returns false when it would be a double dribble. */
 export function startDribble(M, p) {
-  if (!p.hasBall || p.arm !== ARM.CARRY) return false;
+  if (!p.hasBall || p.arm !== ARM.CARRY || p.armT < 0.14) return false;
   if (p.gathered) return false;
   setArm(p, ARM.DRIBBLE);
   p.dribblePhase = 0;
@@ -59,6 +59,7 @@ export function startDribble(M, p) {
   return true;
 }
 
+/** Leaves the floor with vertical speed `vy`; `dur` is the expected air time (stanceDur). */
 export function takeOff(M, p, vy, dur) {
   setStance(p, STANCE.JUMP, dur);
   p.vy = vy;
@@ -68,7 +69,7 @@ export function takeOff(M, p, vy, dur) {
 function beginPass(M, p) {
   const q = M.players[p.planTarget];
   if (!q || !q.onCourt) { p.plan = PLAN.NONE; return; }
-  const d = Math.hypot(q.x - p.x, q.z - p.z);
+  const d = hyp(q.x - p.x, q.z - p.z);
   setAim(p, q.x, q.y + 1.3 * q.scale, q.z);
   if (p.isGK || d > 9.5) setArm(p, ARM.WINDUP, 0, THROW.OVER);
   else setArm(p, ARM.THROW, TIMING.throw.push.dur, THROW.PUSH);
@@ -107,7 +108,7 @@ export function updateAction(M, p, dt) {
   if (p.arm !== ARM.DRIBBLE) p.holdT += dt;
   if (p.plan === PLAN.SHOT) p.chargeT += dt;
   if (p.arm === ARM.CARRY) {
-    if (p.armT >= 0.09) {
+    if (p.armT >= 0.13) {
       if (p.plan === PLAN.PASS) beginPass(M, p);
       else if (p.plan === PLAN.SHOT) {
         setArm(p, ARM.WINDUP, 0, p.shotV < -0.45 && grounded && !p.shotJump ? THROW.SIDE : THROW.OVER);
@@ -123,7 +124,7 @@ export function updateAction(M, p, dt) {
       }
     } else if (p.plan === PLAN.SHOT) {
       setAim(p, p.tgtX, p.tgtY, p.tgtZ);
-      const sp = Math.hypot(p.vx, p.vz);
+      const sp = hyp(p.vx, p.vz);
       if (!grounded) {
         if (p.armT >= TIMING.windup && ((p.release && p.stanceT >= JUMP.throwAt - 0.03) || p.stanceT >= JUMP.autoAt)) {
           if (!p.release) p.shotQuality *= 2.2; // forced out late: worse aim
@@ -144,7 +145,7 @@ export function updateAction(M, p, dt) {
   }
   // Three steps: dribble on if allowed, otherwise plant (or let the referee whistle).
   if (live && grounded && p.steps >= 3 && !p.planted && (p.arm === ARM.CARRY || p.arm === ARM.WINDUP)) {
-    const moving = Math.hypot(p.tvx, p.tvz) > 0.8;
+    const moving = hyp(p.tvx, p.tvz) > 0.8;
     if (p.arm === ARM.CARRY && p.plan === PLAN.NONE && !p.gathered && moving) startDribble(M, p);
     else if (!(p.controlled && !M.userSkill.plant)) p.planted = true;
   }
@@ -155,7 +156,7 @@ export function updateHeldBall(M, dt) {
   const b = M.ball;
   const p = M.players[b.holder];
   if (p.arm === ARM.DRIBBLE) {
-    const sp = Math.hypot(p.vx, p.vz);
+    const sp = hyp(p.vx, p.vz);
     const want = clamp(0.56 - 0.022 * sp, 0.42, 0.56);
     p.dribblePeriod += clamp(want - p.dribblePeriod, -0.3 * dt, 0.3 * dt);
     const prev = p.dribblePhase;

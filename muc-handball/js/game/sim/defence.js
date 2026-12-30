@@ -1,8 +1,8 @@
 // Defence AI: a 6-0 block along the goal-area line that slides with the ball, the nearest
 // defender stepping out on the ball carrier, blocks in the shot lane, interceptions.
 
-import { ARM, STANCE, BALL_STATE, COURT, goalDistance } from './contracts.js';
-import { KIND, PLAN, setArm, setStance, setAim, clamp } from './state.js';
+import { ARM, STANCE, BALL_STATE, PHASE, COURT, goalDistance } from './contracts.js';
+import { KIND, PLAN, setArm, setStance, setAim, clamp, hyp } from './state.js';
 import { moveTo, facePoint } from './motion.js';
 import { takeOff } from './actions.js';
 import { arcOf, arcPoint, segDist, _seg, raiseCatch } from './team.js';
@@ -22,14 +22,15 @@ export function updateDefenceBrain(M, team, dt) {
   let fid = b.holder;
   if (b.state === BALL_STATE.FLIGHT && b.kind === KIND.PASS && b.to >= 0) {
     // Anticipate the receiver while the ball travels.
-    fx = b.x + (b.tx - b.x) * 0.6;
-    fz = b.z + (b.tz - b.z) * 0.6;
+    fx = b.x + (b.tx - b.x) * sk.antic;
+    fz = b.z + (b.tz - b.z) * sk.antic;
     fid = b.to;
   }
   const k = Math.min(1, dt / sk.defLag);
   B.focusX += (fx - B.focusX) * k;
   B.focusZ += (fz - B.focusZ) * k;
   B.focusId = fid;
+  B.lostT += dt;
   // Who steps out: the defender whose slot is the closest to the ball on the arc.
   const arc = clamp(arcOf(B.focusX, B.focusZ, own), -9, 9);
   B.focusArc = arc;
@@ -44,9 +45,6 @@ export function updateDefenceBrain(M, team, dt) {
     if (d < bestD) { bestD = d; best = i; }
   }
   B.outId = best;
-  if (b.state === BALL_STATE.FLIGHT && b.kind === KIND.PASS) {
-    if (B.passTick !== b.from * 100000 + Math.round(b.airT * 0)) { /* serial handled below */ }
-  }
 }
 
 function tryBlock(M, p, sk) {
@@ -58,7 +56,7 @@ function tryBlock(M, p, sk) {
   }
   if (!shooter) { p.blockT = -1; return false; }
   const own = -M.dir[p.team];
-  const d = Math.hypot(shooter.x - p.x, shooter.z - p.z);
+  const d = hyp(shooter.x - p.x, shooter.z - p.z);
   if (d > 4.2) { p.blockT = -1; return false; }
   const lat = segDist(p.x, p.z, shooter.x, shooter.z, own * COURT.halfLength, shooter.tgtZ);
   if (lat > 1.1 || _seg.t <= 0) { p.blockT = -1; return false; }
@@ -102,8 +100,8 @@ function tryIntercept(M, p, sk) {
   const d = segDist(p.x, p.z, b.x, b.z, b.tx, b.tz);
   const t = _seg.t;
   if (t <= 0.02 || t >= 0.98) return false;
-  const len = Math.hypot(b.tx - b.x, b.tz - b.z);
-  const hs = Math.hypot(b.vx, b.vz) || 1;
+  const len = hyp(b.tx - b.x, b.tz - b.z);
+  const hs = hyp(b.vx, b.vz) || 1;
   const tb = (t * len) / hs;
   const react = sk.defLag * 0.6;
   if (b.airT < react) return false;
@@ -125,12 +123,23 @@ export function defend(M, p, dt) {
   const dist = B.focusDist;
   if (p.y > 0) return; // in the air (block jump)
   if (tryBlock(M, p, sk)) { p.engage = false; return; }
+  // Counter-attack start: when the shot leaves, the wing away from it sprints up the court.
+  if (M.shot.active && M.shot.team !== team && (p.slot === 0 || p.slot === 5) && M.phase === PHASE.PLAY) {
+    const shooter = M.players[M.shot.shooter];
+    if (shooter.z * p.z < 4) {
+      const side = M.dir[team];
+      moveTo(p, side * 8, Math.sign(p.z || 1) * 6, p.top, 0.5);
+      p.engage = false;
+      if (p.stance === STANCE.DEFEND) setStance(p, STANCE.FREE);
+      return;
+    }
+  }
   if (tryIntercept(M, p, sk)) { p.engage = false; return; }
   let a = SLOT_ARC[p.slot] * M.dir[team] * 0.86 + 0.36 * B.focusArc;
   let r = 6.55;
   const out = p.id === B.outId && dist < 12.5;
   if (out) {
-    r = clamp(dist - 1.3, 6.55, 6.55 + 2.9 * sk.stepOut);
+    r = clamp(dist - (1.5 - 0.7 * sk.stepOut), 6.55, 6.55 + 2.9 * sk.stepOut);
     a = B.focusArc;
   } else if (B.outId >= 0) {
     // Neighbours squeeze towards the ball to close the gap left behind.
@@ -138,9 +147,11 @@ export function defend(M, p, dt) {
     if (Math.abs(o.slot - p.slot) === 1 && dist < 12.5) { a += clamp(B.focusArc - a, -0.7, 0.7); r = 6.75; }
   }
   arcPoint(a, r, own, _pt);
-  const d = Math.hypot(_pt.x - p.x, _pt.z - p.z);
+  const d = hyp(_pt.x - p.x, _pt.z - p.z);
   const far = d > 3.2;
-  moveTo(p, _pt.x, _pt.z, far ? p.top : out ? p.top * 0.8 : p.top * 0.7, 0.12);
+  // Just after losing the ball a team needs a moment to switch to defence.
+  const late = B.lostT < sk.defLag * 1.5 + 0.5;
+  moveTo(p, _pt.x, _pt.z, late ? 2.2 : far ? p.top * 0.92 : out ? p.top * 0.8 : p.top * 0.7, 0.12);
   if (!far) facePoint(p, B.focusX, B.focusZ);
   p.engage = out;
   const want = !far && dist < 15 ? STANCE.DEFEND : STANCE.FREE;

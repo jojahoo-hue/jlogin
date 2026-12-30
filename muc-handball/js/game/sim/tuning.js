@@ -4,64 +4,67 @@
 /** Skill profile of an AI team. */
 export const SKILL = Object.freeze({
   easy: Object.freeze({
-    defLag: 0.42, // seconds of lag of the defensive block behind the ball
+    defLag: 0.5, // seconds of lag of the defensive block behind the ball
+    antic: 0, // how much the block anticipates the receiver of a pass in flight (0..1)
     stepOut: 0.55, // how far the nearest defender steps out (0..1)
     blockProb: 0.2, // probability that a defender in the lane jumps to block
     blockDelay: 0.26,
     stealProb: 0.1,
     iceptProb: 0.12,
     foulRate: 0.5,
-    gkDelay: 0.27, // reaction time after the release
-    gkRead: 0.08, // probability of reading the shooter before the release
+    gkDelay: 0.33, // reaction time after the release
+    gkRead: 0.12, // probability of reading the shooter before the release
     gkNoise: 0.26, // metres of error on the predicted impact point
     gkDive: 3.6, // lateral speed of a dive, m/s
     passErr: 0.03, // radians
-    shotErr: 0.05, // radians
+    shotErr: 0.04, // radians
     laneNeed: 0.35, // clearance (m) an AI passer wants around the pass lane
-    shootThr: 0.5, // shot quality wanted at the start of an attack
-    think: 0.5, // seconds a carrier looks before deciding
+    shootThr: 0.7, // shot quality wanted at the start of an attack
+    think: 0.6, // seconds a carrier looks before deciding
   }),
   normal: Object.freeze({
-    defLag: 0.26,
+    defLag: 0.32,
+    antic: 0.25,
     stepOut: 0.8,
-    blockProb: 0.45,
+    blockProb: 0.3,
     blockDelay: 0.18,
     stealProb: 0.18,
     iceptProb: 0.3,
     foulRate: 0.7,
-    gkDelay: 0.2,
+    gkDelay: 0.29,
     gkRead: 0.25,
     gkNoise: 0.14,
     gkDive: 4.2,
     passErr: 0.018,
-    shotErr: 0.034,
+    shotErr: 0.027,
     laneNeed: 0.6,
-    shootThr: 0.52,
-    think: 0.36,
+    shootThr: 0.74,
+    think: 0.5,
   }),
   hard: Object.freeze({
-    defLag: 0.17,
+    defLag: 0.2,
+    antic: 0.55,
     stepOut: 1.0,
-    blockProb: 0.65,
+    blockProb: 0.5,
     blockDelay: 0.13,
     stealProb: 0.26,
     iceptProb: 0.5,
     foulRate: 0.8,
-    gkDelay: 0.17,
-    gkRead: 0.4,
-    gkNoise: 0.09,
+    gkDelay: 0.29,
+    gkRead: 0.3,
+    gkNoise: 0.12,
     gkDive: 4.6,
     passErr: 0.012,
-    shotErr: 0.024,
+    shotErr: 0.021,
     laneNeed: 0.8,
-    shootThr: 0.54,
-    think: 0.28,
+    shootThr: 0.76,
+    think: 0.42,
   }),
 });
 
 /** What the human player gets, by difficulty. */
 export const USER = Object.freeze({
-  easy: Object.freeze({ shotErr: 0.01, aimAssist: 1, autoPass: true, plant: true, stealBonus: 0.3, blockBonus: 0.35, passErr: 0.006 }),
+  easy: Object.freeze({ shotErr: 0.02, aimAssist: 1, autoPass: true, plant: true, stealBonus: 0.3, blockBonus: 0.35, passErr: 0.006 }),
   normal: Object.freeze({ shotErr: 0.018, aimAssist: 0.5, autoPass: false, plant: true, stealBonus: 0.15, blockBonus: 0.15, passErr: 0.01 }),
   hard: Object.freeze({ shotErr: 0.026, aimAssist: 0, autoPass: false, plant: false, stealBonus: 0.05, blockBonus: 0, passErr: 0.014 }),
 });
@@ -112,9 +115,9 @@ export const JUMP = Object.freeze({
 
 export const RULES = Object.freeze({
   holdLimit: 3.0,
-  autoPassAt: 2.55,
+  autoPassAt: 2.4,
   restartLimit: 3.0,
-  goalPause: 2.6,
+  goalPause: 2.2,
   halfPause: 3.5,
   passiveWarn: 17, // seconds of possession without a shot before the forewarning
   passivePasses: 4,

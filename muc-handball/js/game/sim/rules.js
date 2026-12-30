@@ -4,9 +4,9 @@
 import {
   ARM, STANCE, BALL_STATE, PHASE, RESTART, EVT, COURT, goalDistance, inGoalArea, inFreeThrowZone, pointAtGoalDistance,
 } from './contracts.js';
-import { KIND, PLAN, GOAL, emit, setArm, setStance, clamp } from './state.js';
+import { KIND, PLAN, GOAL, emit, setArm, setStance, clamp, hyp } from './state.js';
 import { RULES } from './tuning.js';
-import { setPossession, dropBall, tossBall, forceGive } from './handling.js';
+import { setPossession, dropBall, tossBall, tossSpeed, forceGive, resolveShot } from './handling.js';
 
 const _pt = { x: 0, z: 0 };
 
@@ -22,7 +22,7 @@ function nearestCourtPlayer(M, team, x, z) {
   for (let i = team * 7 + 1; i < team * 7 + 7; i++) {
     const p = M.players[i];
     if (!p.onCourt) continue;
-    const d = Math.hypot(p.x - x, p.z - z) + (p.y > 0 ? 2 : 0);
+    const d = hyp(p.x + p.vx * 0.6 - x, p.z + p.vz * 0.6 - z) + (p.y > 0 ? 2 : 0);
     if (d < bd) { bd = d; best = i; }
   }
   return best;
@@ -53,8 +53,9 @@ export function startRestart(M, kind, team, x, z, opts = {}) {
   if (taker >= 0 && (!M.players[taker].onCourt || M.players[taker].team !== team)) taker = -1;
   if (kind === RESTART.GOALKEEPER_THROW) {
     taker = team * 7;
-    x = -M.dir[team] * (COURT.halfLength - 3.2);
-    z = clamp(b.z * 0.25, -1.5, 1.5);
+    const own = -M.dir[team];
+    x = own * clamp(own * M.players[taker].x - 1.2, 16.5, COURT.halfLength - 1.6);
+    z = clamp(M.players[taker].z, -3, 3);
   } else if (kind === RESTART.THROW_OFF) {
     taker = M.players[team * 7 + 3].onCourt ? team * 7 + 3 : nearestCourtPlayer(M, team, 0, 0);
     x = 0; z = 0;
@@ -67,23 +68,24 @@ export function startRestart(M, kind, team, x, z, opts = {}) {
   }
   if (taker < 0) taker = team * 7; // nobody left on court: the goalkeeper
   R.active = true; R.kind = kind; R.team = team; R.x = x; R.z = z; R.takerId = taker;
-  R.timeLeft = RULES.restartLimit; R.prepT = 0; R.ready = false; R.fetch = false; R.actT = 0.35 + 0.5 * M.rng();
+  R.timeLeft = RULES.restartLimit; R.prepT = 0; R.ready = false; R.fetch = false; R.moved = false; R.actT = 0.35 + 0.5 * M.rng();
   for (let i = 0; i < 14; i++) {
     const p = M.players[i];
     p.plan = PLAN.NONE; p.pickup = false; p.release = false; p.jumpNow = false; p.planted = false;
     p.aiMode = 0; p.contactT = 0; p.engage = false; p.landedWithBall = false; p.steps = 0; p.holdT = 0;
     if (p.hasBall) {
+      if (i === M.fetcher && kind === RESTART.THROW_OFF) continue;
       if (i !== taker) dropBall(M, p);
       else if (p.arm !== ARM.CARRY) setArm(p, ARM.CARRY);
     } else if (p.arm === ARM.WINDUP || p.arm === ARM.CARRY || p.arm === ARM.DRIBBLE) setArm(p, ARM.FREE);
   }
   if (b.holder < 0) {
     b.state = BALL_STATE.DEAD;
-    b.kind = KIND.NONE;
-    b.to = -1;
+    // The keeper's throw back to the centre after a goal stays on its way.
+    if (!(kind === RESTART.THROW_OFF && b.kind === KIND.PASS && b.to === taker)) { b.kind = KIND.NONE; b.to = -1; }
   }
-  M.shot.active = false;
-  M.fetcher = -1;
+  resolveShot(M);
+  if (kind !== RESTART.THROW_OFF) M.fetcher = -1;
   M.clockRunning = false;
   setPossession(M, team, opts.cause || null);
   if (M.phase !== PHASE.RESTART) setPhase(M, PHASE.RESTART); else M.phaseT = 0;
@@ -115,24 +117,49 @@ function updateRestart(M, dt) {
   R.prepT += dt;
   if (!R.ready) {
     if (!taker.hasBall) {
-      const tossing = b.kind === KIND.TOSS && b.to === taker.id;
-      if (tossing) {
-        if (b.rest || b.rolling || b.eta < -0.5) { b.kind = KIND.NONE; b.to = -1; }
+      const incoming = (b.kind === KIND.TOSS || b.kind === KIND.PASS) && b.to === taker.id;
+      if (M.fetcher >= 0 && R.prepT > (b.holder === M.fetcher ? 3.2 : 1.5)) {
+        // The keeper did not bring the ball back in time: a ball comes from the side.
+        const f = M.players[M.fetcher];
+        if (f.hasBall && !incoming) dropBall(M, f);
+        M.fetcher = -1;
+      }
+      if (incoming) {
+        if (b.rest || b.rolling || b.eta < -0.35) { b.kind = KIND.NONE; b.to = -1; }
+      } else if (M.fetcher >= 0) {
+        // wait for the keeper
       } else if (b.holder < 0) {
-        const near = Math.hypot(b.x - taker.x, b.z - taker.z) < 3.5 && Math.abs(b.x) < 20.2 && Math.abs(b.z) < 10.3
+        const near = hyp(b.x - taker.x, b.z - taker.z) < 3.5 && Math.abs(b.x) < 20.2 && Math.abs(b.z) < 10.3
           && (taker.isGK || !inGoalArea(clamp(b.x, -20, 20), b.z, b.x > 0 ? 1 : -1));
-        if (near && R.prepT < 2.4 && b.y < 1.2) R.fetch = true;
-        else if (R.prepT > 0.3 && (b.airT > 0.25 || b.rest || b.rolling)) { R.fetch = false; tossBall(M, taker); }
+        R.fetch = near && R.prepT < 2.4 && b.y < 1.2;
+        if (R.fetch) {
+          // the taker picks the ball up
+        } else if (R.prepT > 0.3 && (b.airT > 0.25 || b.rest || b.rolling)) {
+          // The ball is thrown to the spot so that it arrives just after the taker.
+          const dT = hyp(taker.x - R.x, taker.z - R.z);
+          const dB = hyp(b.x - R.x, b.z - R.z);
+          if (dT / (taker.top * 0.75) + 0.3 < dB / tossSpeed(dB) || dT < 0.6) { R.fetch = false; tossBall(M, taker, R.x, R.z); }
+          else if (R.prepT > 5.6) { R.fetch = false; tossBall(M, taker); }
+        }
       }
       if (R.prepT > 6.8) forceGive(M, taker);
     } else {
-      const atSpot = Math.hypot(taker.x - R.x, taker.z - R.z) < 0.3 && Math.hypot(taker.vx, taker.vz) < 0.6 && taker.y <= 0;
+      if (R.kind === RESTART.GOALKEEPER_THROW && !R.moved) {
+        // The throw is taken from where the keeper has the ball, a step inside the area.
+        R.moved = true;
+        const own = -M.dir[R.team];
+        R.x = own * Math.min(COURT.halfLength - 1.6, own * taker.x);
+        R.z = clamp(taker.z, -4, 4);
+      }
+      const atSpot = hyp(taker.x - R.x, taker.z - R.z) < 0.3 && hyp(taker.vx, taker.vz) < 0.6 && taker.y <= 0;
       let ok = R.prepT > 0.5;
-      if (R.kind === RESTART.THROW_OFF) ok = R.prepT > 0.8 && (teamInOwnHalf(M, R.team) || R.prepT > 4.2);
+      M.fetcher = -1;
+      if (R.kind === RESTART.THROW_OFF) ok = R.prepT > 0.5 && (teamInOwnHalf(M, R.team) || R.prepT > 2.6);
       else if (R.kind === RESTART.SEVEN_METRE) ok = R.prepT > 2.0;
       if (atSpot && ok) {
         R.ready = true;
         R.timeLeft = RULES.restartLimit;
+        if (R.prepT > 2) R.actT = Math.min(R.actT, 0.22);
         M.clockRunning = true;
         if (R.kind === RESTART.THROW_OFF || R.kind === RESTART.SEVEN_METRE) emit(M, EVT.WHISTLE, { kind: 'start' });
       }
@@ -147,7 +174,7 @@ function celebrate(M, team) {
   for (let i = 0; i < 14; i++) {
     const p = M.players[i];
     if (!p.onCourt || p.y > 0 || p.stance === STANCE.DIVE || p.stance === STANCE.DOWN) continue;
-    if (p.team === team) { if (!p.isGK) setStance(p, STANCE.CELEBRATE, RULES.goalPause); } else if (p.isGK || (i % 3) === 0) setStance(p, STANCE.DEJECTED, RULES.goalPause);
+    if (p.team === team) { if (!p.isGK) setStance(p, STANCE.CELEBRATE, RULES.goalPause); } else if (p.isGK) { setStance(p, STANCE.DEJECTED, 0.55); p.stanceLock = 0.55; } else if ((i % 3) === 0) setStance(p, STANCE.DEJECTED, RULES.goalPause);
   }
 }
 
@@ -163,12 +190,12 @@ function scoreGoal(M, side) {
   if (sh.active && sh.savedBy >= 0) M.stats.teams[M.players[sh.savedBy].team].saves--;
   if (sh.active && sh.byUser && sh.team === team) M.stats.user.goals++;
   if (sh.active && sh.fastBreak) M.ext.fastBreakGoals = (M.ext.fastBreakGoals || 0) + 1;
-  M.ext.shotsOnTarget++;
-  sh.active = false;
+  resolveShot(M, 'goal');
   b.state = BALL_STATE.DEAD;
   b.kind = KIND.NONE;
   M.clockRunning = false;
   M.scoredBy = team;
+  M.fetcher = (1 - team) * 7;
   emit(M, EVT.WHISTLE, { kind: 'goal' });
   emit(M, EVT.GOAL, { team, scorer, score: [M.score[0], M.score[1]], speedKmh: Math.round(M.lastShotSpeed * 3.6) });
   setPhase(M, PHASE.GOAL);
@@ -195,7 +222,6 @@ function checkBallOut(M) {
     const defending = M.dir[0] === side ? 1 : 0;
     const last = b.lastTouch >= 0 ? M.players[b.lastTouch] : null;
     const sh = M.shot;
-    if (sh.active) { if (sh.savedBy < 0 && !sh.post && !sh.blocked) M.ext.wides++; else M.ext.shotsOnTarget++; }
     if (last && last.team === defending && !last.isGK) {
       startRestart(M, RESTART.THROW_IN, 1 - defending, side * 19.6, Math.sign(b.z || 1) * 9.7, { cause: null });
     } else {
@@ -259,9 +285,12 @@ function endHalf(M) {
     else if (p.arm === ARM.WINDUP || p.arm === ARM.CARRY || p.arm === ARM.DRIBBLE) setArm(p, ARM.FREE);
   }
   if (b.holder < 0) { b.state = BALL_STATE.DEAD; b.kind = KIND.NONE; b.to = -1; }
-  M.shot.active = false;
+  resolveShot(M);
+  M.fetcher = -1;
   M.possession = -1;
   if (M.half === 1) {
+    M.dir[0] = -M.dir[0];
+    M.dir[1] = -M.dir[1];
     emit(M, EVT.HALF_TIME, { score: [M.score[0], M.score[1]] });
     setPhase(M, PHASE.HALF_TIME);
   } else {
@@ -308,7 +337,7 @@ export function updateRules(M, dt) {
       break;
     case PHASE.PLAY: {
       const sh = M.shot;
-      if (sh.active) { sh.t += dt; if (sh.t > 2.5) sh.active = false; }
+      if (sh.active) { sh.t += dt; if (sh.t > 2.5) resolveShot(M); }
       checkBallOut(M);
       if (M.phase === PHASE.PLAY) checkViolations(M, dt);
       break;
@@ -330,8 +359,6 @@ export function updateRules(M, dt) {
         M.half = 2;
         M.clockReal = 0;
         M.finalSignal = false;
-        M.dir[0] = -M.dir[0];
-        M.dir[1] = -M.dir[1];
         M.passiveWarn = false; M.passesLeft = null; M.passiveT = 0;
         startRestart(M, RESTART.THROW_OFF, 1, 0, 0, { whistle: false });
       }

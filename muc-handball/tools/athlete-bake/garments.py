@@ -10,6 +10,7 @@ import numpy as np
 import mh
 import meshops
 import regions as rg
+from rig import BONE_NAMES
 from parts import Part
 
 # Local rectangles (u0, v0, u1, v1) inside the "misc" tile of the kit atlas.
@@ -20,6 +21,7 @@ MISC_RECTS = {
     'shoe': (0.76, 0.52, 0.98, 0.98),
 }
 ZONE_FRONT, ZONE_BACK, ZONE_MISC = 0, 1, 2
+JERSEY_THIGH_RELEASE = 0.5  # share of the thigh weights of the jersey given back to the pelvis
 PIECES = ('jersey', 'shorts', 'socks', 'shoes')
 
 
@@ -35,9 +37,86 @@ class Outfit:
         self.name = name
         gk = name == 'gk'
         self.sleeve_hem = rg.SLEEVE_LONG if gk else rg.SLEEVE_SHORT
-        self.leg_hem = rg.TROUSERS_HEM if gk else rg.SHORTS_HEM
+        self.leg_hem = rg.TROUSERS_HEM if gk else (rg.SHORTS_HEM_F if cat == 'F' else rg.SHORTS_HEM_M)
         self.long = gk
-        self.loose = 0.24 if cat == 'F' else 0.27  # dm of extra room at the jersey hem
+        # Jersey: room at the chest and at the hem (dm), and how fast the cloth may come back
+        # towards the body below its widest point (0 = hangs straight down).
+        self.ease_top = 0.10
+        self.ease_hem = 0.42 if cat == 'F' else 0.46
+        self.slope = 0.30 if cat == 'F' else 0.16
+
+
+def _radial(n, axis, k):
+    """Directions n with their component along `axis` removed (strength k per vertex): a garment
+    pushed that way keeps its hem in one plane."""
+    a = axis / np.linalg.norm(axis)
+    r = n - (n @ a)[:, None] * a[None, :]
+    ln = np.linalg.norm(r, axis=1)
+    ln[ln < 1e-9] = 1
+    r /= ln[:, None]
+    return n + (r - n) * k[:, None]
+
+
+def _limb_radial(n, s, axis3, k):
+    """Radial directions around a two-segment limb (upper segment for s <= 1, lower beyond)."""
+    a, b, c = axis3
+    upper = _radial(n, b - a, k)
+    lower = _radial(n, c - b, k)
+    t = smoothstep(0.85, 1.15, s)[:, None]
+    d = upper * (1 - t) + lower * t
+    ln = np.linalg.norm(d, axis=1)
+    ln[ln < 1e-9] = 1
+    return d / ln[:, None]
+
+
+def drape(p, torso, reg, outfit):
+    """Jersey body: the cloth follows the torso down to its widest point, then hangs.
+
+    Works in cylindrical coordinates around a vertical axis through the chest: the body radius is
+    sampled on a (height, angle) grid, then swept downwards so that the cloth radius only shrinks
+    slowly. Returns the draped positions of all points (meaningful for torso points only)."""
+    zc = reg.spine3[2]
+    y_top = reg.chest_y + 0.5
+    y_hem = reg.jersey_hem_y
+    nb, ny = 48, 28
+    x, y, z = p[:, 0], p[:, 1], p[:, 2] - zc
+    r = np.hypot(x, z)
+    th = np.arctan2(x, z)
+    sel = (torso > 0.5) & (y < y_top + 0.5)
+    gy = np.linspace(y_top, y_hem, ny)
+    dy = (y_top - y_hem) / (ny - 1)
+    gt = -np.pi + (np.arange(nb) + 0.5) * (2 * np.pi / nb)
+    dth = np.angle(np.exp(1j * (gt[:, None] - th[sel][None, :])))
+    wt = np.exp(-0.5 * (dth / (2 * np.pi / nb * 0.9)) ** 2)  # (nb, n)
+    wy = np.exp(-0.5 * ((gy[:, None] - y[sel][None, :]) / (dy * 0.9)) ** 2)  # (ny, n)
+    num = np.einsum('jn,bn,n->jb', wy, wt, r[sel])
+    den = np.einsum('jn,bn->jb', wy, wt)
+    rb = num / np.maximum(den, 1e-12)
+    ease = outfit.ease_top + (outfit.ease_hem - outfit.ease_top) * (y_top - gy) / (y_top - y_hem)
+    cloth = np.zeros_like(rb)
+    cloth[0] = rb[0] + ease[0]
+    for j in range(1, ny):
+        cloth[j] = np.maximum(rb[j] + ease[j], cloth[j - 1] - outfit.slope * dy)
+    for _ in range(2):
+        cloth = (np.roll(cloth, 1, axis=1) + 2 * cloth + np.roll(cloth, -1, axis=1)) / 4
+    cloth = np.maximum(cloth, rb + 0.8 * ease[:, None])
+    # Bilinear lookup.
+    fj = np.clip((y_top - y) / dy, 0, ny - 1 - 1e-6)
+    j0 = np.floor(fj).astype(np.int64)
+    tj = fj - j0
+    fb = (th + np.pi) / (2 * np.pi / nb) - 0.5
+    b0 = np.floor(fb).astype(np.int64)
+    tb = fb - b0
+    b1 = (b0 + 1) % nb
+    b0 = b0 % nb
+    val = (cloth[j0, b0] * (1 - tb) + cloth[j0, b1] * tb) * (1 - tj) + (cloth[j0 + 1, b0] * (1 - tb) + cloth[j0 + 1, b1] * tb) * tj
+    ease_here = outfit.ease_top + (outfit.ease_hem - outfit.ease_top) * np.clip((y_top - y) / (y_top - y_hem), 0, 1)
+    rn = np.maximum(val, r + 0.9 * ease_here)
+    out = p.copy()
+    k = rn / np.maximum(r, 1e-6)
+    out[:, 0] = x * k
+    out[:, 2] = zc + z * k
+    return out
 
 
 class Cage:
@@ -58,6 +137,17 @@ def _unwrap(u):
         if uu.mean() > 1.0:
             uu -= 1.0
     return np.clip(uu, 0.0, 1.0)
+
+
+def _unwrap_leg(u):
+    """Same for the leg coordinates of the shorts: each leg owns half of the turn and its seam runs
+    down the inside of the leg, where the corners of a face must stay on one side."""
+    uu = u.copy()
+    if uu.max() - uu.min() > 0.25 and (uu.min() >= 0.5 or uu.max() <= 0.5):
+        base = 0.5 if uu.min() >= 0.5 else 0.0
+        uu[uu < base + 0.25] += 0.5
+        uu = np.clip(uu, base, base + 0.5)
+    return uu
 
 
 def _select(quads, inside):
@@ -189,24 +279,21 @@ class Kit:
             arm_r = st.apply(cage.arm['r'].astype(float))
             sa = np.where(p[:, 0] > 0, rg.chain_param(p, *reg.arm_axis['l']), rg.chain_param(p, *reg.arm_axis['r']))
             armf = np.maximum(arm_l, arm_r)
-            # Torso: hangs from the chest down.
-            hang = smoothstep(reg.chest_y, reg.jersey_hem_y, p[:, 1])
-            nh = n.copy()
-            nh[:, 1] = 0
-            ln = np.linalg.norm(nh, axis=1)
-            ln[ln < 1e-9] = 1
-            nh /= ln[:, None]
-            d_torso = 0.085 + o.loose * hang
-            dir_torso = n + (nh - n) * hang[:, None]
-            # Sleeves.
-            if o.long:
-                d_arm = 0.10 + 0.07 * smoothstep(0.1, 0.6, sa) - 0.11 * smoothstep(1.55, o.sleeve_hem, sa)
-            else:
-                d_arm = 0.085 + 0.15 * smoothstep(0.12, o.sleeve_hem, sa)
             k = smoothstep(0.25, 0.75, armf)
-            d = d_torso * (1 - k) + d_arm * k
-            direction = dir_torso * (1 - k)[:, None] + n * k[:, None]
-            p = p + direction * d[:, None]
+            # Torso: follows the body above the chest, drapes below.
+            g = 1 - smoothstep(reg.chest_y, reg.chest_y + 0.5, p[:, 1])
+            p_torso = (p + n * 0.085) * (1 - g)[:, None] + drape(p, 1 - armf, reg, o) * g[:, None]
+            # Sleeves: pushed away from the arm axis, so that the cuff stays in one plane.
+            if o.long:
+                d_arm = 0.10 + 0.09 * smoothstep(0.1, 0.6, sa) - 0.10 * smoothstep(1.5, o.sleeve_hem, sa)
+            else:
+                d_arm = 0.085 + 0.16 * smoothstep(0.12, o.sleeve_hem, sa)
+            side = np.where(p[:, 0] > 0, 0, 1)
+            dir_arm = np.where((side == 0)[:, None],
+                               _limb_radial(n, sa, reg.arm_axis['l'], smoothstep(0.1, 0.35, sa)),
+                               _limb_radial(n, sa, reg.arm_axis['r'], smoothstep(0.1, 0.35, sa)))
+            p_arm = p + dir_arm * d_arm[:, None]
+            p = p_torso * (1 - k)[:, None] + p_arm * k[:, None]
             info.update(arm=armf, s_arm=sa)
         elif name == 'shorts':
             leg_l = st.apply(cage.leg['l'].astype(float))
@@ -214,20 +301,24 @@ class Kit:
             sl = np.where(p[:, 0] > 0, rg.chain_param(p, *reg.leg_axis['l']), rg.chain_param(p, *reg.leg_axis['r']))
             legf = np.maximum(leg_l, leg_r)
             if o.long:
-                d = 0.10 + 0.10 * smoothstep(-0.2, 0.5, sl) - 0.06 * smoothstep(1.5, o.leg_hem, sl)
+                d = 0.10 + 0.23 * smoothstep(0.0, 0.6, sl) - 0.13 * smoothstep(1.35, o.leg_hem, sl)
             else:
-                d = 0.10 + 0.26 * smoothstep(-0.25, o.leg_hem, sl)
+                d = 0.10 + 0.28 * smoothstep(0.0, o.leg_hem, sl)
             # Inner thighs: less room, and never across the mid plane.
             inner = np.clip(-np.sign(p[:, 0]) * n[:, 0], 0, 1) * legf
             d = d * (1 - 0.55 * inner)
             side = np.sign(p[:, 0])
-            p = p + n * d[:, None]
+            kk = smoothstep(0.05, 0.3, sl) * legf
+            direction = np.where((p[:, 0] > 0)[:, None], _limb_radial(n, sl, reg.leg_axis['l'], kk), _limb_radial(n, sl, reg.leg_axis['r'], kk))
+            p = p + direction * d[:, None]
             cross = (side != 0) & (np.sign(p[:, 0]) != side) & (legf > 0.5)
             p[cross, 0] = side[cross] * 0.01
             info.update(leg=legf, s_leg=sl)
         else:
             sl = np.where(p[:, 0] > 0, rg.chain_param(p, *reg.leg_axis['l']), rg.chain_param(p, *reg.leg_axis['r']))
-            p = p + n * 0.03
+            one = np.ones(len(p))
+            direction = np.where((p[:, 0] > 0)[:, None], _limb_radial(n, sl, reg.leg_axis['l'], one), _limb_radial(n, sl, reg.leg_axis['r'], one))
+            p = p + direction * 0.03
             info.update(s_leg=sl)
         return p, fq, info
 
@@ -290,12 +381,27 @@ class Kit:
                         corner_zone[f] = ZONE_BACK
             elif name == 'shorts':
                 r = MISC_RECTS['shorts']
-                th = np.arctan2(px, pz - zc) / (2 * np.pi) + 0.5  # front centre 0.5, seam at the back
+                zl = (reg.leg_axis['l'][0][2] + reg.leg_axis['r'][0][2]) / 2  # the stripes follow the hip joints
+                th = np.arctan2(px, pz - zl) / (2 * np.pi) + 0.5  # front centre 0.5, seam at the back
+                # Below the crotch the angle is taken around each leg (outside of the leg at a quarter
+                # and three quarters of the turn, like the hips): no stripe down the inside of a leg.
+                crotch = py[np.abs(px) < 0.06].min()
+                th_leg = th.copy()
+                for s, sign in (('l', 1), ('r', -1)):
+                    a, b, _c = reg.leg_axis[s]
+                    axis = (b - a) / np.linalg.norm(b - a)
+                    m = (px * sign) > 0
+                    rel = p[m] - a
+                    rad = rel - (rel @ axis)[:, None] * axis[None, :]
+                    alpha = np.arctan2(-rad[:, 2], rad[:, 0] * sign)  # 0 outside, positive towards the back
+                    th_leg[m] = 0.5 + sign * (0.25 + alpha / (4 * np.pi))
+                blend = smoothstep(crotch - 0.05, crotch + 0.45, py)
+                th = th_leg * (1 - blend) + th * blend
                 lo = min(py.min(), reg.knee_y) if self.outfit.long else py.min()
                 v = (py - lo) / (reg.waist_y - lo)
                 for f in range(len(fq)):
                     vs = fq[f]
-                    corner_uv[f, :, 0] = r[0] + (r[2] - r[0]) * _unwrap(th[vs])
+                    corner_uv[f, :, 0] = r[0] + (r[2] - r[0]) * _unwrap(_unwrap_leg(th[vs]))
                     corner_uv[f, :, 1] = r[1] + (r[3] - r[1]) * np.clip(v[vs], 0, 1)
                 corner_zone[:] = ZONE_MISC
             else:
@@ -323,6 +429,22 @@ class Kit:
             uniq, first, inv = np.unique(key, return_index=True, return_inverse=True)
             vsrc = flat_v[first]
             nq = inv.reshape(-1, 4) + offset
+            if name == 'jersey':
+                # Guides for the kit painter: the neckline in panel coordinates, the panel size in metres.
+                edge = np.unique(meshops.boundary_edges(fq).reshape(-1))
+                surf = st.apply(self._cage_positions(name, reg))
+                at_neck = np.zeros(len(p), dtype=bool)
+                at_neck[edge] = np.abs(reg.neck_height(surf[edge])) < 0.05
+                sel = at_neck[vsrc]
+                zone_first, uv_first = flat_zone[first], flat_uv[first]
+                self.guides = {'neck': []}
+                for z in (ZONE_FRONT, ZONE_BACK):
+                    pts = uv_first[sel & (zone_first == z)]
+                    pts = pts[np.argsort(pts[:, 0])]
+                    self.guides['neck'].append([[round(float(a), 4), round(float(b), 4)] for a, b in pts])
+                torso = (info['arm'] < 0.2) & (np.abs(py - reg.chest_y) < 0.4)
+                radius = float(np.hypot(px[torso], pz[torso] - zc).mean())
+                self.guides['metres'] = [round(np.pi * radius * mh.DM / 0.88, 4), round(float(top - reg.jersey_hem_y) * mh.DM / 0.92, 4)]
             tris, _ = meshops.triangulate(nq, None)
             all_tris.append(tris)
             all_group.append(np.full(len(tris), gi, dtype=np.int64))
@@ -330,7 +452,17 @@ class Kit:
             all_zone.append(flat_zone[first])
             all_weld.append(vsrc + weld_offset)
             w_cage = rigw[cage.verts]
-            all_w.append((w_cage[st.idx[vsrc]] * st.w[vsrc][..., None]).sum(axis=1))
+            w = (w_cage[st.idx[vsrc]] * st.w[vsrc][..., None]).sum(axis=1)
+            if name == 'jersey':
+                # The hem hangs from the hips: it follows the thighs only in part, or a wide stance
+                # would stretch it into a point between the legs.
+                pelvis = BONE_NAMES.index('pelvis')
+                for bone in ('thigh_l', 'thigh_r'):
+                    i = BONE_NAMES.index(bone)
+                    moved = w[:, i] * JERSEY_THIGH_RELEASE
+                    w[:, i] -= moved
+                    w[:, pelvis] += moved
+            all_w.append(w)
             all_imp.append(np.full(len(vsrc), 1.0))
             self.layout.append((name, vsrc))
             offset += len(vsrc)

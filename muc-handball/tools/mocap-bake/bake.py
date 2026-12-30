@@ -53,15 +53,54 @@ def encode_quats(q):
 
 
 def intervals(mask, scale, loop):
-    """Boolean samples -> [[start, end], ...] in units of `scale` per sample. A looping contact that wraps
-    around the end is returned as one interval whose end is larger than the period."""
+    """Boolean samples -> [[start, end], ...] in units of `scale` per sample: the foot rests on the floor from
+    `start` to `end`, both included (end is the last sample in contact). A looping contact that wraps around the
+    end of the period is one interval whose end is larger than the period; a contact that never stops is [0, n]."""
     from process import _runs
     runs = [[int(a), int(b)] for a, b in _runs(mask)]
     n = len(mask)
+    if loop and len(runs) == 1 and runs[0] == [0, n]:
+        return [[0.0, round(n * scale, 4)]]
     if loop and len(runs) > 1 and runs[0][0] == 0 and runs[-1][1] == n:
         first = runs.pop(0)
         runs[-1][1] = n + first[1]
-    return [[round(a * scale, 4), round(b * scale, 4)] for a, b in runs]
+    if n == 1:
+        return [[0.0, 0.0]] if mask[0] else []
+    return [[round(a * scale, 4), round((b - 1) * scale, 4)] for a, b in runs if b - 1 > a]
+
+
+CREDITS = """# Motion capture credits
+
+The motions in `motion.bin` / `motion.json` were cut and processed from the CMU Graphics Lab Motion Capture
+Database.
+
+> The data used in this project was obtained from mocap.cs.cmu.edu.
+> The database was created with funding from NSF EIA-0196217.
+
+- Database: Carnegie Mellon University Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu/
+- Usage terms, as published on mocap.cs.cmu.edu and quoted in the READMEFIRST.txt of the BVH release: "This data is
+  free for use in research and commercial projects worldwide." CMU asks for the acknowledgement above.
+- BVH conversion used as the source files: Bruce Hahne (cgspeed), "The Motionbuilder-friendly BVH Conversion Release
+  of CMU's Motion Capture Database", www.cgspeed.com, distributed under the same terms.
+- Processing (tools/mocap-bake): selection of the frames, light smoothing, re-targeting onto a canonical 22-joint
+  skeleton, heading alignment, foot-contact clean-up, loop closure and time normalisation of the gait cycles,
+  quantisation. Some clips are left-right mirrored (marked below).
+
+## Source of each motion
+
+| Motion | Kind | CMU clip | Source frames | CMU description |
+|---|---|---|---|---|
+"""
+
+
+def credits(meta):
+    """Text of CREDITS-CMU.md: the acknowledgement CMU asks for and the source of every clip."""
+    rows = []
+    for m in meta:
+        src = m['source']
+        rows.append('| %s | %s | %s%s | %d to %d | %s |' % (
+            m['name'], m['kind'], src['clip'], ' (mirrored)' if src.get('mirrored') else '', src['frames'][0], src['frames'][1], src['description']))
+    return CREDITS + '\n'.join(rows) + '\n'
 
 
 def main():
@@ -88,6 +127,9 @@ def main():
     for s in specs:
         if s['src'] not in cache:
             cache[s['src']] = C.convert(bvh.parse(fetch(args.repo, args.src, s['src'])), fps=table.source_fps(s['src']))
+            fix = {k: v for k, v in cache[s['src']].foot_fix.items() if v}
+            if fix:
+                print('  %s: flat-foot calibration (degrees) %s' % (s['src'], fix))
         clip = table.build(s, cache[s['src']])
         q = clip['q']
         hips = clip['hips'] / C.HIP_HEIGHT
@@ -105,12 +147,18 @@ def main():
             'events': {k: round(float(v), 4) for k, v in clip.get('events', {}).items()},
             'source': {'clip': s['src'], 'frames': [int(round(x)) for x in clip['src_frames']], 'description': s.get('desc', '')},
         }
+        if clip['kind'] == 'oneshot':
+            # Net horizontal displacement of the hips over the clip, metres for the reference body.
+            m['travel'] = [round(float(clip['hips'][-1, 0] - clip['hips'][0, 0]), 3), round(float(clip['hips'][-1, 2] - clip['hips'][0, 2]), 3)]
+        if s.get('mirror'):
+            m['source']['mirrored'] = True
         if s.get('note'):
             m['note'] = s['note']
         meta.append(m)
         blobs.append(blob)
         offset += len(blob)
-        print('%-18s %-8s %-7s %4d frames %5.2f s  speed %.2f  %6.1f KB' % (s['name'], s['src'], clip['kind'], n, clip['duration'], clip['speed'], len(blob) / 1024))
+        print('%-18s %-8s %-7s %4d frames %5.2f s  speed %.2f  %6.1f KB  pelvis drop %.3f' % (
+            s['name'], s['src'], clip['kind'], n, clip['duration'], clip['speed'], len(blob) / 1024, clip.get('drop', 0.0)))
     lib = {
         'version': VERSION,
         'generator': 'tools/mocap-bake (MUC Handball)',
@@ -138,6 +186,8 @@ def main():
                 f.write(bl)
         with open(os.path.join(args.out, 'motion.json'), 'w') as f:
             json.dump(lib, f, separators=(',', ':'))
+        with open(os.path.join(args.out, 'CREDITS-CMU.md'), 'w', encoding='utf-8') as f:
+            f.write(credits(meta))
         total = offset + os.path.getsize(os.path.join(args.out, 'motion.json'))
         print('written %d clips, %.1f KB (bin %.1f KB)' % (len(meta), total / 1024, offset / 1024))
     else:

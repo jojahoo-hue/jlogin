@@ -27,3 +27,27 @@
   jump shot with a throwing arm (127_25 is a left-foot running jump with running arms; 124_06 lay-up has the arm up).
   Exploration helpers in scripts/: gaits.py (cycles + speeds), peaks.py (throws, flights), dbg.py/arm.py (timelines),
   still.py/bestloop.py (standing loops), prev.py (canonical preview of a spec string).
+- [milestone 3] Library = 27 clips, 287 KB, every clip viewed in dev/motion.html sheets (side + front), console clean.
+  Pipeline additions since milestone 2 (all in tools/mocap-bake):
+  * clips.py options: mirror=True (left-handed capture -> right-handed; 06_04 dribble), flat='L'/toe='R' (planted feet forced
+    flat / on the ball of the foot, for subject 141 whose foot rotations and leg data are bad), events, heading_frames.
+  * canon.calibrate_feet: per clip, re-bases a foot whose flat-stance pitch is off by 5..60 deg (141: 47 deg).
+  * canon.level_foot: toes are now PROCEDURAL (follow the foot, bend up when heel raised over a grounded ball); captured toe
+    joints were unreliable (flat-stance errors up to 35 deg).
+  * process._pelvis_drop: pelvis comes down when a planted foot is out of reach (throwStand 3.5 cm, catchChest 10.5 cm,
+    getUpSide 13.7 cm, dejected 9 cm, others < 5 cm).
+  * contacts in motion.json: [start, end] both INCLUSIVE (end = last frame in contact); one-shot fps is exact (N-1)/T.
+  * motion.json one-shots carry travel [x, z]; bake writes CREDITS-CMU.md.
+  * dev/motion.html: travel=1 and dx= for sheets, row height follows the clip.
+  Measured with scripts/measure.mjs (node): contact drift < 1.5 mm on all clips, ball height in contact 0.02..0.084 m.
+  Rejected/absent: celebration 79_69 (theatrical) replaced by 142_09 Joy; 83_xx side steps (uneven terrain, steps onto a
+  block); 86_14 standing dribble (not steady); no goalkeeper side lunge, no run-up throw, no standing dribble, no sprint.
+  LEFT TO DO: tests/motion.*.test.mjs, tools/mocap-bake/README.md (French), final checks (?clip=, whole test suite), report.
+- [milestone 4, FINAL STATE] Everything delivered: 27 clips, 287.2 KB (bin 273.1 + json 14.1), tests/motion.library.test.mjs
+  (11 tests) green, whole suite 53/53 green, tools/mocap-bake/README.md (French), assets/motion/CREDITS-CMU.md (written by
+  the bake). A bake from freshly fetched clips (--repo) is byte-identical to the shipped files.
+  Late changes: jumpShot renamed jumpOneFoot (it is a tucked obstacle jump); slideLeft = 102_24 and slideRight = 102_25
+  (named after the direction they really travel: diagonal ~40 deg forward-left/right; the CMU names say the opposite);
+  throwStep release moved to source frame 445; loader maps one-shot time over clip.duration (fps informative).
+  Bake command (from SITE): python3 -I tools/mocap-bake/bake.py --src <scratch>/bvh --out assets/motion
+  Checks: node --test tests/motion.library.test.mjs ; node scripts/measure.mjs ; scripts/vs.sh <clip> 12

@@ -3,7 +3,7 @@
 
 import { COURT, EVT } from './contracts.js';
 import { bodyColliders } from './body.js';
-import { GRAVITY, GOAL, KIND, emit } from './state.js';
+import { GRAVITY, GOAL, KIND, emit, hyp, hyp3 } from './state.js';
 import { checkCatches, onBodyContact } from './handling.js';
 
 const E_FLOOR = 0.73;
@@ -24,7 +24,7 @@ let _n2y = 0;
 
 /** One step of free flight (no collision). Shared by the real ball and by the solver. */
 function flyStep(b, k, dt) {
-  const sp = Math.hypot(b.vx, b.vy, b.vz);
+  const sp = hyp3(b.vx, b.vy, b.vz);
   b.vx -= k * sp * b.vx * dt;
   b.vy -= (GRAVITY + k * sp * b.vy) * dt;
   b.vz -= k * sp * b.vz * dt;
@@ -43,19 +43,21 @@ const _s = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
 export function solveLaunch(x0, y0, z0, tx, ty, tz, speed, k, high, out) {
   const dx = tx - x0;
   const dz = tz - z0;
-  const h = Math.max(0.05, Math.hypot(dx, dz));
+  const h = Math.max(0.05, hyp(dx, dz));
   const ux = dx / h;
   const uz = dz / h;
   let aimY = ty;
   let T = h / speed;
   let vx = 0, vy = 0, vz = 0, s = speed;
-  for (let it = 0; it < 6; it++) {
+  let prevAim = 0;
+  let prevErr = 0;
+  for (let it = 0; it < 9; it++) {
     const dy = aimY - y0;
     s = speed;
     let s2 = s * s;
     let disc = s2 * s2 - GRAVITY * (GRAVITY * h * h + 2 * dy * s2);
     if (disc < 0) {
-      s2 = GRAVITY * (dy + Math.hypot(dy, h)) * 1.03;
+      s2 = GRAVITY * (dy + hyp(dy, h)) * 1.03;
       s = Math.sqrt(s2);
       disc = Math.max(0, s2 * s2 - GRAVITY * (GRAVITY * h * h + 2 * dy * s2));
     }
@@ -84,7 +86,15 @@ export function solveLaunch(x0, y0, z0, tx, ty, tz, speed, k, high, out) {
     if (!(yAt === yAt)) break;
     const err = yAt - ty;
     if (Math.abs(err) < 0.004) break;
-    aimY -= err;
+    // Secant step on the aim height (a plain correction converges badly on steep lobs).
+    let next = aimY - err;
+    if (it > 0 && Math.abs(err - prevErr) > 1e-4) {
+      const sec = aimY - (err * (aimY - prevAim)) / (err - prevErr);
+      if (Math.abs(sec - aimY) < 6) next = sec;
+    }
+    prevAim = aimY;
+    prevErr = err;
+    aimY = Math.min(next, ty + 0.4 * h + 1);
   }
   out.vx = vx;
   out.vy = vy;
@@ -133,7 +143,7 @@ function sweepSquare(px, py, dx, dy, cx, cy, h, R) {
   const lx = px - cx;
   const ly = py - cy;
   const e = h + R;
-  const len = Math.hypot(dx, dy);
+  const len = hyp(dx, dy);
   if (len < 1e-9) return 2;
   const tol = -0.012 / len;
   if (dx < 0) { const t = (e - lx) / dx; const y = ly + dy * t; if (t >= tol && t < best && t <= 1 && Math.abs(y) <= h) { best = t; _n2x = 1; _n2y = 0; } }
@@ -157,7 +167,7 @@ function sweepSquare(px, py, dx, dy, cx, cy, h, R) {
     if (t < best && t <= 1) {
       const nx = qx + dx * t;
       const ny = qy + dy * t;
-      const nl = Math.hypot(nx, ny) || 1;
+      const nl = hyp(nx, ny) || 1;
       best = t; _n2x = nx / nl; _n2y = ny / nl;
     }
   }
@@ -191,13 +201,13 @@ export function stepBall(M, dt) {
   b.px = b.x; b.py = b.y; b.pz = b.z;
   if (b.noHitT > 0) b.noHitT -= dt;
   b.airT += dt;
-  if (b.eta > 0) b.eta -= dt;
+  if (b.eta > -1) b.eta -= dt;
   if (b.rest) {
     checkCatches(M, b.x, b.y, b.z, b.x, b.y, b.z);
     return;
   }
   // Forces.
-  const sp = Math.hypot(b.vx, b.vy, b.vz);
+  const sp = hyp3(b.vx, b.vy, b.vz);
   if (b.rolling) {
     const dec = (0.5 + 0.22 * sp) * dt;
     if (sp <= dec + 0.05) {
@@ -265,7 +275,7 @@ export function stepBall(M, dt) {
           const yy = b.y + dy * t;
           if (t < tHit && yy <= NET_TOP && Math.abs(b.z + dz * t) <= NET_SIDE) {
             const s = f0 < 0 ? -1 : 1; // normal towards the side the ball comes from
-            const il = 1 / Math.hypot(1, NET_SLOPE);
+            const il = 1 / hyp(1, NET_SLOPE);
             tHit = t; type = HIT.NET; nx = s * side * il; ny = s * NET_SLOPE * il; nz = 0; netSide = side;
           }
         }
@@ -296,7 +306,7 @@ export function stepBall(M, dt) {
     if (!toss) {
       const mx = b.x + dx * 0.5;
       const mz = b.z + dz * 0.5;
-      const reach = 1.25 + Math.hypot(dx, dz) * 0.5;
+      const reach = 1.25 + hyp(dx, dz) * 0.5;
       const lowY = Math.min(b.y, y1);
       const players = M.players;
       for (let i = 0; i < 14; i++) {
@@ -329,7 +339,7 @@ export function stepBall(M, dt) {
           if (t < tHit) {
             tHit = t; type = HIT.BODY; who = p; part = s.part;
             const hx = ox + dx * t, hy = oy + dy * t, hz = oz + dz * t;
-            const hl = Math.hypot(hx, hy, hz) || 1;
+            const hl = hyp3(hx, hy, hz) || 1;
             nx = hx / hl; ny = hy / hl; nz = hz / hl;
           }
         }
@@ -343,7 +353,7 @@ export function stepBall(M, dt) {
     remaining *= 1 - tt;
     if (type === HIT.NONE) break;
 
-    const speed = Math.hypot(b.vx, b.vy, b.vz);
+    const speed = hyp3(b.vx, b.vy, b.vz);
     if (type === HIT.FLOOR) {
       const vyIn = -b.vy;
       b.y = R;

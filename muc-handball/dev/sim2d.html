@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MUC Handball, simulation vue de dessus</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #10151c; color: #dfe6ee; font: 13px/1.35 system-ui, sans-serif; }
+  #wrap { display: flex; height: 100%; }
+  #left { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  canvas { flex: 1; min-height: 0; width: 100%; display: block; }
+  #bar { padding: 6px 10px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: #18202b; }
+  #bar b { font-size: 16px; }
+  #log { width: 300px; overflow: hidden; padding: 8px; background: #0c1016; font: 11px/1.4 ui-monospace, monospace; white-space: pre-wrap; }
+  button, select { font: inherit; background: #263447; color: inherit; border: 1px solid #3a4c63; border-radius: 4px; padding: 2px 8px; }
+  .k { opacity: 0.7; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="left">
+    <div id="bar">
+      <b id="score">MUC 0 : 0 VIS</b>
+      <span id="clock">00:00</span>
+      <span id="phase"></span>
+      <label>Vitesse
+        <select id="speed"><option value="0">pause</option><option value="0.25">x0,25</option><option value="1" selected>x1</option><option value="2">x2</option><option value="4">x4</option><option value="16">x16</option></select>
+      </label>
+      <button id="stepBtn" type="button">+1 tick</button>
+      <span class="k">Flèches ou ZQSD : bouger. Espace ou K : B (tir, contenir, contre). Maj ou J : A (passe, changer).</span>
+    </div>
+    <canvas id="c"></canvas>
+  </div>
+  <div id="log"></div>
+</div>
+<script type="module">
+import { createMatch, DT } from '../js/game/sim/index.js';
+import { COURT, validateSnapshot } from '../js/game/sim/contracts.js';
+import { reachInfo, blockHand } from '../js/game/sim/body.js';
+import { BOTS, PENALTY_BOTS } from '../js/game/sim/testkit.js';
+
+const q = new URLSearchParams(location.search);
+const opts = {
+  mode: q.get('mode') === 'penalties' ? 'penalties' : 'match',
+  seed: +(q.get('seed') || 1),
+  category: q.get('cat') === 'M' ? 'M' : 'F',
+  difficulty: q.get('difficulty') || 'normal',
+  userTeam: q.get('demo') === '1' ? -1 : 0,
+  halfSeconds: +(q.get('half') || 120),
+};
+const match = createMatch(opts);
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const logEl = document.getElementById('log');
+const speedEl = document.getElementById('speed');
+if (q.get('speed')) speedEl.value = q.get('speed');
+const lines = [];
+const keys = new Set();
+const KEYMAP = { ArrowLeft: 'l', ArrowRight: 'r', ArrowUp: 'u', ArrowDown: 'd', q: 'l', a: 'l', d: 'r', z: 'u', w: 'u', s: 'd', ' ': 'b', k: 'b', Shift: 'a', j: 'a' };
+addEventListener('keydown', (e) => { const k = KEYMAP[e.key] || KEYMAP[e.key.toLowerCase()]; if (k) { keys.add(k); e.preventDefault(); } });
+addEventListener('keyup', (e) => { const k = KEYMAP[e.key] || KEYMAP[e.key.toLowerCase()]; if (k) keys.delete(k); });
+// Scripted input for screenshots and checks: "shoot" | "pass", or a bot of testkit.js
+// ("casual", "random", "alwaysShoot", "alwaysPass", "idle"; in the shoot-out "reader", "sensible", "mash").
+const autoInput = q.get('auto');
+const botMaker = opts.mode === 'penalties' ? PENALTY_BOTS[autoInput] : BOTS[autoInput];
+const bot = typeof botMaker === 'function' && autoInput !== 'shoot' && autoInput !== 'pass' ? botMaker(opts.seed) : null;
+function readInput(tick) {
+  if (bot) return bot(match.snapshot(), tick);
+  if (autoInput === 'shoot') { const s = match.snapshot(); const d = s.match.dir[0]; return { moveX: d, moveZ: 0, a: false, b: (tick % 90) < 50 }; }
+  if (autoInput === 'pass') return { moveX: 0, moveZ: 0, a: (tick % 60) < 5, b: false };
+  return {
+    moveX: (keys.has('r') ? 1 : 0) - (keys.has('l') ? 1 : 0),
+    moveZ: (keys.has('d') ? 1 : 0) - (keys.has('u') ? 1 : 0),
+    a: keys.has('a'), b: keys.has('b'),
+  };
+}
+
+const SKIP = new Set(['bounce', 'catch', 'control', 'jump', 'land', 'phase']);
+let bad = 0;
+function stepOnce() {
+  match.step(readInput(match.tick));
+  for (const e of match.drainEvents()) {
+    if (SKIP.has(e.type)) continue;
+    const { type, tick, ...rest } = e;
+    const txt = Object.entries(rest).filter(([k]) => !['x', 'y', 'z', 'vx', 'vy', 'vz', 'stats'].includes(k)).map(([k, v]) => `${k}=${typeof v === 'number' ? Math.round(v * 10) / 10 : Array.isArray(v) ? v.join('-') : v}`).join(' ');
+    lines.push(`${(tick * DT).toFixed(1).padStart(6)} ${type} ${txt}`);
+    if (lines.length > 44) lines.shift();
+  }
+}
+
+const TEAM = [['#1d6fd0', '#ffc93c'], ['#f2f2f2', '#c8102e']];
+function draw() {
+  const s = match.snapshot();
+  const errs = validateSnapshot(s);
+  if (errs.length) bad++;
+  const w = canvas.width = canvas.clientWidth * devicePixelRatio;
+  const h = canvas.height = canvas.clientHeight * devicePixelRatio;
+  const k = Math.min(w / 48, h / 26);
+  const X = (x) => w / 2 + x * k;
+  const Z = (z) => h / 2 + z * k;
+  ctx.fillStyle = '#1b4a6b'; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#2b6e9a'; ctx.fillRect(X(-20), Z(-10), 40 * k, 20 * k);
+  ctx.lineWidth = Math.max(1, 0.06 * k); ctx.strokeStyle = '#fff';
+  ctx.strokeRect(X(-20), Z(-10), 40 * k, 20 * k);
+  ctx.beginPath(); ctx.moveTo(X(0), Z(-10)); ctx.lineTo(X(0), Z(10)); ctx.stroke();
+  for (const side of [-1, 1]) {
+    for (const [r, dash, fill] of [[6, [], '#d9a441'], [9, [0.15 * k, 0.15 * k], null]]) {
+      ctx.setLineDash(dash);
+      ctx.beginPath();
+      const a0 = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+      ctx.arc(X(side * 20), Z(1.5), r * k, a0, a0 + Math.PI / 2 * (side > 0 ? 1 : 1), false);
+      ctx.beginPath();
+      // quarter circle around each post, joined by a straight line
+      const gx = X(side * 20);
+      ctx.moveTo(gx, Z(-1.5 - r));
+      ctx.arc(gx, Z(-1.5), r * k, -Math.PI / 2, side > 0 ? Math.PI : 0, side > 0);
+      ctx.lineTo(X(side * (20 - r)), Z(1.5));
+      ctx.arc(gx, Z(1.5), r * k, side > 0 ? Math.PI : 0, Math.PI / 2, side > 0);
+      if (fill) { ctx.globalAlpha = 0.25; ctx.fillStyle = fill; ctx.fill(); ctx.globalAlpha = 1; }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(X(side * 13), Z(-0.5)); ctx.lineTo(X(side * 13), Z(0.5)); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(X(side * 16), Z(-0.08)); ctx.lineTo(X(side * 16), Z(0.08)); ctx.stroke();
+    ctx.strokeStyle = '#ff5a4a'; ctx.lineWidth = Math.max(2, 0.1 * k);
+    ctx.strokeRect(Math.min(X(side * 20), X(side * 21.1)), Z(-1.54), 1.1 * k, 3.08 * k);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1, 0.06 * k);
+  }
+  if (s.match.restart) {
+    ctx.strokeStyle = '#ffe14a'; ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.arc(X(s.match.restart.x), Z(s.match.restart.z), 3 * k, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+  }
+  ctx.font = `${Math.round(0.5 * k)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const p of s.players) {
+    const px = X(p.x), pz = Z(p.z);
+    const r = 0.36 * k * (1 + p.y * 0.5);
+    if (!p.onCourt) ctx.globalAlpha = 0.35;
+    if (p.y > 0) { ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.arc(px + p.y * 0.3 * k, pz + p.y * 0.3 * k, 0.36 * k, 0, 7); ctx.fill(); }
+    ctx.fillStyle = p.role === 'GK' ? (p.team ? '#3aa655' : '#ffc93c') : TEAM[p.team][0];
+    ctx.beginPath(); ctx.arc(px, pz, r, 0, 7); ctx.fill();
+    ctx.lineWidth = Math.max(1.5, 0.07 * k);
+    ctx.strokeStyle = p.controlled ? '#00ff9c' : p.stance === 'defend' ? '#ff9a3c' : p.stance === 'gkReady' ? '#b56bff' : p.stance === 'dive' || p.stance === 'down' ? '#ff3c6e' : TEAM[p.team][1];
+    ctx.stroke();
+    // facing
+    ctx.strokeStyle = '#111'; ctx.beginPath(); ctx.moveTo(px, pz); ctx.lineTo(px + Math.cos(p.facing) * r * 1.5, pz + Math.sin(p.facing) * r * 1.5); ctx.stroke();
+    // velocity
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.beginPath(); ctx.moveTo(px, pz); ctx.lineTo(px + p.vx * 0.25 * k, pz + p.vz * 0.25 * k); ctx.stroke();
+    ctx.fillStyle = p.team ? '#222' : '#fff';
+    ctx.fillText(String(p.number), px, pz);
+    const tag = (p.arm !== 'free' ? p.arm : '') + (p.stance === 'jump' ? ' ^' : p.stance === 'celebrate' ? ' !' : p.stance === 'dejected' ? ' .' : '');
+    if (tag) { ctx.fillStyle = '#ffe9a8'; ctx.fillText(tag, px, pz - r - 0.35 * k); }
+    if (p.arm === 'reach') { const ri = reachInfo(p); ctx.fillStyle = '#ff3c6e'; ctx.beginPath(); ctx.arc(X(ri.x), Z(ri.z), 0.11 * k, 0, 7); ctx.fill(); }
+    if (p.arm === 'block') for (const sd of [1, -1]) { const bh = blockHand(p, sd); ctx.fillStyle = '#ff9a3c'; ctx.beginPath(); ctx.arc(X(bh.x), Z(bh.z), 0.11 * k, 0, 7); ctx.fill(); }
+    if (p.arm === 'catch' || p.arm === 'windup' || p.arm === 'throw') { ctx.strokeStyle = 'rgba(255,233,168,0.4)'; ctx.beginPath(); ctx.moveTo(px, pz); ctx.lineTo(X(p.aimX), Z(p.aimZ)); ctx.stroke(); }
+    ctx.globalAlpha = 1;
+  }
+  const b = s.ball;
+  ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.beginPath(); ctx.arc(X(b.x) + b.y * 0.3 * k, Z(b.z) + b.y * 0.3 * k, b.radius * k * 1.4, 0, 7); ctx.fill();
+  ctx.fillStyle = b.state === 'dead' ? '#9aa' : '#ff7a1a'; ctx.beginPath(); ctx.arc(X(b.x), Z(b.z), b.radius * k * (1.5 + b.y * 0.6), 0, 7); ctx.fill();
+  ctx.strokeStyle = '#111'; ctx.lineWidth = 1; ctx.stroke();
+  if (s.user.aim) { ctx.strokeStyle = '#00ff9c'; ctx.beginPath(); ctx.arc(X(s.user.aim.x), Z(s.user.aim.z), 0.2 * k, 0, 7); ctx.stroke(); }
+  if (s.user.passTargetId >= 0 && s.user.context === 'attack') { const t = s.players[s.user.passTargetId]; ctx.strokeStyle = '#00ff9c'; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.arc(X(t.x), Z(t.z), 0.6 * k, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+  const m = s.match;
+  const mm = Math.floor(m.clock / 60), ss = Math.floor(m.clock % 60);
+  document.getElementById('score').textContent = `${m.teams[0].short} ${m.score[0]} : ${m.score[1]} ${m.teams[1].short}`;
+  document.getElementById('clock').textContent = `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')} (mi-temps ${m.half})`;
+  const u = s.user;
+  document.getElementById('phase').textContent = `${m.phase}${m.restart ? ' ' + m.restart.kind + ' ' + m.restart.timeLeft.toFixed(1) : ''} | balle ${b.state} y=${b.y.toFixed(2)} | possession ${m.possession}${m.passiveWarning ? ' PASSIF ' + m.passesLeft : ''} | joueur ${u.id} ${u.context} pas=${u.stepsUsed} charge=${u.charge.toFixed(2)}${u.holdLeft !== null ? ' 3s=' + u.holdLeft.toFixed(1) : ''}${m.penalties ? ' | tirs au but ' + JSON.stringify(m.penalties.results) + ' ' + m.penalties.userRole : ''}${bad ? ' | CONTRAT ' + bad : ''}`;
+  logEl.textContent = lines.join('\n');
+}
+
+const pre = +(q.get('t') || 0);
+for (let i = 0; i < pre * 60; i++) stepOnce();
+if (q.get('freeze') === '1') speedEl.value = '0';
+document.getElementById('stepBtn').addEventListener('click', () => { stepOnce(); draw(); });
+let acc = 0;
+let last = performance.now();
+function frame(now) {
+  const sp = +speedEl.value;
+  acc += Math.min(0.1, (now - last) / 1000) * sp;
+  last = now;
+  let n = 0;
+  while (acc >= DT && n < 64) { stepOnce(); acc -= DT; n++; }
+  draw();
+  window.__ready = true;
+  requestAnimationFrame(frame);
+}
+window.__sim = { match, step(n = 1) { for (let i = 0; i < n; i++) stepOnce(); draw(); } };
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

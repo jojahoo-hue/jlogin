@@ -35,13 +35,13 @@ function makePlayer(e, category) {
     chargeT: 0, release: false, shotH: 0, shotV: 0, shotJump: false, jumpNow: false, shotQuality: 1,
     tgtX: 0, tgtY: 0, tgtZ: 0,
     steps: 0, holdT: 0, dribbled: false, gathered: false, planted: false, dribblePeriod: 0.5,
-    inArea: false, noCatchT: 0, armHold: 0, landedWithBall: false, stanceLock: 0,
+    inArea: false, sinceLand: 9, areaR: 0, noCatchT: 0, armHold: 0, landedWithBall: false, stanceLock: 0,
     contactT: 0, contactBy: -1, stealT: 0,
     // --- AI scratch ---
     aiMode: 0, aiT: 0, aiX: 0, aiZ: 0, aiThink: 0, aiTarget: -1, aiSeed: 0, aiFlag: 0,
     homeX: 0, homeZ: 0, engage: false, blockT: -1, wantBlock: false,
     // goalkeeper
-    gkState: 0, gkT: 0, gkShotId: -1, gkPlanX: 0, gkPlanY: 0, gkPlanZ: 0, gkDiveVz: 0,
+    gkState: 0, gkT: 0, gkShotId: -1, gkRead: false, gkDelay: 0.2, iceptSerial: -1, iceptGo: false,
     // suspension
     benchT: 0,
   };
@@ -62,7 +62,7 @@ function makeBall(category) {
 function makeBrain() {
   return {
     possT: 0, passes: 0, lastPasser: -1, breakT: 0, chaser: -1, chaseT: 0,
-    focusX: 0, focusZ: 0, focusId: -1, swapA: -1, swapB: -1, drift: 0, shotsThis: 0, justGained: false,
+    focusX: 0, focusZ: 0, focusId: -1, focusArc: 0, focusDist: 30, outId: -1, passValue: 0, drift: 1, shotsThis: 0, justGained: false, lostT: 9,
     slotOf: [0, 1, 2, 3, 4, 5, 6],
   };
 }
@@ -96,7 +96,7 @@ export function createState(options = {}) {
     userSkill: USER[difficulty],
     tick: 0, time: 0,
     phase: PHASE.INTRO, phaseT: 0,
-    restart: { active: false, kind: '', team: 0, x: 0, z: 0, takerId: -1, timeLeft: 0, prepT: 0, ready: false, tossT: 0, quick: false, whistle: true },
+    restart: { active: false, kind: '', team: 0, x: 0, z: 0, takerId: -1, timeLeft: 0, prepT: 0, ready: false, fetch: false, actT: 0, moved: false },
     half: 1, clockReal: 0, clockRunning: false,
     score: [0, 0], dir: [1, -1], possession: -1,
     passiveWarn: false, passesLeft: null, passiveT: 0,
@@ -111,16 +111,16 @@ export function createState(options = {}) {
     ext: {
       passes: 0, possessions: 0, turnoverCauses: {}, shotsOnTarget: 0, posts: 0, wides: 0, blocks: 0,
       freeThrows: 0, sevenMetres: 0, suspensions: 0, throwIns: 0, gkThrows: 0, fastBreaks: 0, tosses: 0, forced: 0,
-      jumpShots: 0, setShots: 0,
+      jumpShots: 0, setShots: 0, zones: {},
     },
     brains: [makeBrain(), makeBrain()],
     user: {
       id: -1, context: 'none', charging: false, charge: 0, stepsUsed: 0, holdLeft: null, passTargetId: -1,
       aim: null, aimOn: false, aimX: 0, aimY: 0, aimZ: 0,
       prevA: false, prevB: false, bDownT: 0, bHeld: false, switchT: 0, lockT: 0, runX: 0, runZ: 0, cand: -1, candT: 0,
-      moveX: 0, moveZ: 0, a: false, b: false, aimH: null, aimV: null, pressA: false, pressB: false, relB: false, containing: false,
+      moveX: 0, moveZ: 0, a: false, b: false, aimH: null, aimV: null, pressA: false, pressB: false, relB: false, containing: false, idleT: 0,
     },
-    shot: { active: false, team: -1, shooter: -1, speed: 0, t: 0, jump: false, fastBreak: false, savedBy: -1, post: false, blocked: false },
+    shot: { active: false, team: -1, shooter: -1, speed: 0, t: 0, jump: false, fastBreak: false, savedBy: -1, post: false, blocked: false, byUser: false, zone: '' },
     fetcher: -1,
     lastShotSpeed: 0,
     finalSignal: false,
@@ -139,12 +139,14 @@ export function emit(M, type, payload) {
   return e;
 }
 
+/** Switches the stance layer and restarts its clock (stanceT = 0, stanceDur = dur). */
 export function setStance(p, stance, dur = 0) {
   p.stance = stance;
   p.stanceT = 0;
   p.stanceDur = dur;
 }
 
+/** Switches the arm layer and restarts its clock (armT = 0, armDur = dur). */
 export function setArm(p, arm, dur = 0, kind) {
   p.arm = arm;
   p.armT = 0;
@@ -152,6 +154,7 @@ export function setArm(p, arm, dur = 0, kind) {
   if (kind) p.throwKind = kind;
 }
 
+/** Sets the world point the arm (throw, catch, block, reach) or the dive goes to. */
 export function setAim(p, x, y, z) {
   p.aimX = x;
   p.aimY = y;
@@ -170,6 +173,17 @@ export function gauss(M) {
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * M.rng());
 }
 
+/** Length of (x, z). Unlike Math.hypot this is inlined by the engine and allocates nothing. */
+export function hyp(x, z) {
+  return Math.sqrt(x * x + z * z);
+}
+
+/** Length of (x, y, z). */
+export function hyp3(x, y, z) {
+  return Math.sqrt(x * x + y * y + z * z);
+}
+
+/** v limited to [lo, hi]. */
 export function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }

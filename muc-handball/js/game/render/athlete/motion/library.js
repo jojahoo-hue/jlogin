@@ -19,8 +19,18 @@
 //   clip.speed, clip.velocity ([x, z]) and clip.strideLength are in metres (per second) for the
 //   reference body: scale them by bodyHipHeight / library.hipHeight.
 // - clip.contacts = { L: [[start, end], ...], R: [...] }: intervals during which the ball of the
-//   foot rests on the floor, in phase units (0..1, an interval may run past 1 when it wraps) for
-//   cycles and in seconds for one-shots. clip.events: named key instants (seconds, one-shots).
+//   foot rests on the floor without moving (both ends included), in phase units (0..1, an interval
+//   may run past 1 when it wraps) for cycles and in seconds for one-shots. In a cycle the planted
+//   foot moves backwards at -clip.velocity, since the cycle is in place.
+//   clip.events: named key instants of one-shots, in seconds: cock, plant, release (throws),
+//   contact (catches), takeoff, apex, land (jumps), bottom, up.
+// - One-shots keep the horizontal displacement of the hips (pose.hips x and z start at 0 and move
+//   with the action: run-ups, jumps, slides); clip.travel = [x, z] is the net displacement in
+//   metres for the reference body. Standing loops ('ready') are cycles with speed 0, and a 'pose'
+//   is a single frame.
+// - The trunk is hips > spine > chest > upperChest > neck > head. The clavicles carry no captured
+//   motion (they follow the upper chest); the forearm twist is in the hand joint; toes are
+//   computed by the bake (flat on the floor when the heel rises).
 // - The library is right-handed (throws with the right arm). `mirror: true` gives the left-right
 //   mirrored motion. A mirrored cycle is also shifted by half a period, so that the left foot
 //   still strikes at phase 0; use clipContacts(clip, true) for the matching contact intervals.
@@ -29,11 +39,14 @@ const SQRT1_2 = Math.SQRT1_2;
 
 /**
  * Fetches and parses the library.
- * @param {string|URL} [baseUrl] URL of the assets/motion/ folder (default: resolved from this module)
+ * @param {string|URL} [baseUrl] URL of the assets/motion/ folder (default: resolved from this module;
+ *   a relative string is resolved against the document, like fetch)
  * @returns {Promise<object>} library, see parseMotionLibrary
  */
 export async function loadMotionLibrary(baseUrl) {
-  const base = baseUrl ? new URL(String(baseUrl).replace(/\/?$/, '/'), import.meta.url) : new URL('../../../../../assets/motion/', import.meta.url);
+  // A relative baseUrl is resolved like fetch() would (against the document), not against this module.
+  const doc = typeof document !== 'undefined' && document.baseURI ? document.baseURI : import.meta.url;
+  const base = baseUrl ? new URL(String(baseUrl).replace(/\/?$/, '/'), doc) : new URL('../../../../../assets/motion/', import.meta.url);
   const [jr, br] = await Promise.all([fetch(new URL('motion.json', base)), fetch(new URL('motion.bin', base))]);
   if (!jr.ok || !br.ok) throw new Error(`Motion library not found at ${base}`);
   const [json, bin] = await Promise.all([jr.json(), br.arrayBuffer()]);
@@ -49,7 +62,7 @@ export async function loadMotionLibrary(baseUrl) {
  *   jointIndex: Object<string, number>, hinges: Object<string, number[]>,
  *   clips: Object<string, object>, clipNames: string[]}}
  *   Each clip: { name, kind: 'cycle'|'oneshot'|'pose', duration, frames, fps, speed, velocity, strideLength,
- *   contacts, events, source, note }.
+ *   contacts, events, source, note, travel }.
  */
 export function parseMotionLibrary(json, arrayBuffer) {
   if (!json || json.version !== 1 || !Array.isArray(json.joints) || !Array.isArray(json.clips)) {
@@ -101,7 +114,7 @@ export function parseMotionLibrary(json, arrayBuffer) {
       name: c.name, kind: c.kind, duration: c.duration, frames: n, fps: c.fps,
       speed: c.speed, velocity: c.velocity.slice(), strideLength: c.strideLength,
       contacts: { L: c.contacts.L.map((i) => i.slice()), R: c.contacts.R.map((i) => i.slice()) },
-      events: { ...c.events }, source: { ...c.source }, note: c.note || '',
+      events: { ...c.events }, source: { ...c.source }, note: c.note || '', travel: c.travel ? c.travel.slice() : [0, 0],
       jointCount: nj, hipsData: hips, rotData: rot, mirrorMap,
     };
     clipNames.push(c.name);
@@ -143,10 +156,11 @@ export function samplePose(clip, time, out, opts) {
     if (loop) ph -= Math.floor(ph); else ph = ph < 0 ? 0 : ph > 1 ? 1 : ph;
     f = ph * n;
   } else {
-    const last = (n - 1) / clip.fps;
+    // The n frames span exactly clip.duration (clip.fps is informative).
+    const last = clip.duration;
     let t = time;
     if (loop && last > 0) t -= Math.floor(t / last) * last;
-    f = (t < 0 ? 0 : t > last ? last : t) * clip.fps;
+    f = last > 0 ? ((t < 0 ? 0 : t > last ? last : t) / last) * (n - 1) : 0;
   }
   let i0 = Math.floor(f);
   let a = f - i0;

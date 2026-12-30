@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MUC Handball, Schoelcher&nbsp;: joue un match, puis rejoins le club</title>
+<meta name="description" content="Le Martinique Université Club Handball t’invite sur le terrain&nbsp;: joue un match de handball en 3D dans ton navigateur, puis viens essayer en vrai à Schoelcher, à quelques minutes de Fort-de-France.">
+<meta name="theme-color" content="#0b5cad">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="fr_FR">
+<meta property="og:title" content="MUC Handball&nbsp;: joue un match, puis rejoins le club">
+<meta property="og:description" content="Un match de handball en 3D dans ton navigateur, et un vrai club à Schoelcher pour continuer sur le terrain.">
+<link rel="icon" href="assets/site/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/barlow-condensed-latin-800-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/barlow-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/site.css">
+<!-- The import map is needed by the game engine, which is only downloaded when the visitor clicks "Jouer". -->
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+<script type="module" src="js/site.js"></script>
+<noscript><style>[data-play],.needs-js{display:none!important}</style></noscript>
+</head>
+<body>
+<a class="skip" href="#contenu">Aller au contenu</a>
+
+<header class="top page" id="haut">
+  <div class="wrap top-in">
+    <a class="brand" href="#accueil" aria-label="MUC Handball, retour en haut de la page">
+      <span class="mono" aria-hidden="true"><span data-club="short">MUC</span></span>
+      <span class="brand-text"><strong data-club="short">MUC</strong> Handball</span>
+    </a>
+    <nav class="nav" aria-label="Sections de la page">
+      <a href="#pourquoi">Pourquoi le hand</a>
+      <a href="#club">Le club</a>
+      <a href="#groupes">Ton groupe</a>
+      <a href="#etapes">S’inscrire</a>
+      <a href="#questions">Questions</a>
+    </nav>
+    <div class="top-cta">
+      <button type="button" class="btn btn-small btn-line" data-play>Jouer</button>
+      <a class="btn btn-small btn-sun" href="#inscription">Rejoindre</a>
+    </div>
+  </div>
+</header>
+
+<main class="page" id="contenu">
+
+<!-- ===================================================================== HERO -->
+<section class="hero" id="accueil" aria-labelledby="hero-title">
+  <div class="hero-scene" id="hero-scene">
+<!-- HERO-SCENE:START (generated illustration: court geometry projected in perspective; edit as a whole) -->
+<svg class="scene" viewBox="0 0 1600 900" preserveAspectRatio="xMaxYMax slice" aria-hidden="true" focusable="false">
+<defs>
+<linearGradient id="sc-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#082a66"/><stop offset=".3" stop-color="#0b5cad"/><stop offset=".62" stop-color="#5f8fc9"/><stop offset=".82" stop-color="#f4a261"/><stop offset="1" stop-color="#ffd27a"/></linearGradient>
+<radialGradient id="sc-glow" cx="1262" cy="381" r="520" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff3c4" stop-opacity=".95"/><stop offset=".16" stop-color="#ffd27a" stop-opacity=".7"/><stop offset=".5" stop-color="#ff9f5a" stop-opacity=".25"/><stop offset="1" stop-color="#ff9f5a" stop-opacity="0"/></radialGradient>
+<linearGradient id="sc-sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2b872"/><stop offset=".12" stop-color="#3f8fb0"/><stop offset="1" stop-color="#0a5a86"/></linearGradient>
+<linearGradient id="sc-floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b8ad6"/><stop offset=".35" stop-color="#1668bb"/><stop offset="1" stop-color="#0a3f80"/></linearGradient>
+<linearGradient id="sc-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset="1" stop-color="#ffc93c"/></linearGradient>
+<radialGradient id="sc-shine"><stop offset="0" stop-color="#fff1c2" stop-opacity=".6"/><stop offset="1" stop-color="#fff1c2" stop-opacity="0"/></radialGradient>
+<radialGradient id="sc-ball" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff6cf"/><stop offset=".5" stop-color="#ffc93c"/><stop offset="1" stop-color="#e58a10"/></radialGradient>
+<clipPath id="sc-clip"><path d="M-117239.2 12556L-44118.3 5117.8L-26589.3 3334.6L-18716.4 2533.7L-14243.9 2078.8L-11360 1785.4L-9345.9 1580.5L-7859.8 1429.4L-6718 1313.2L-5813.4 1221.2L-5079 1146.5L-4470.8 1084.6L-3958.9 1032.5L-3522.2 988.1L-3145.1 949.8L-2816.3 916.3L-2527.1 886.9L-2270.6 860.8L-2041.7 837.5L-1836.1 816.6L-1650.4 797.7L-1481.9 780.6L-1328.3 764.9L-1187.7 750.6L-1058.5 737.5L-939.4 725.4L-829.3 714.2L-727.1 703.8L-632 694.1L-543.4 685.1L-460.6 676.7L-382.9 668.8L-310.1 661.4L-241.6 654.4L-177 647.8L-116.1 641.6L-58.5 635.8L-3.9 630.2L47.8 625L96.9 620L143.6 615.2L188.1 610.7L230.4 606.4L270.9 602.3L309.5 598.3L346.4 594.6L381.7 591L415.6 587.5L448.1 584.2L479.2 581.1L509.1 578L537.9 575.1L565.6 572.3L592.2 569.6L617.9 567L642.6 564.5L642.6 564.5L659.5 566.5L677 568.6L694.9 570.7L713.4 572.9L732.5 575.2L752.2 577.6L772.5 580L793.5 582.5L815.2 585.1L837.6 587.8L860.8 590.6L884.8 593.4L909.7 596.4L935.5 599.5L962.2 602.7L990 606L1018.8 609.4L1048.7 613L1079.9 616.8L1112.3 620.6L1146.1 624.7L1181.3 628.9L1218 633.3L1256.4 637.9L1296.5 642.7L1338.5 647.7L1382.5 653L1428.6 658.5L1477.1 664.3L1528 670.4L1581.6 676.8L1638.1 683.5L1697.8 690.7L1760.9 698.2L1827.7 706.2L1898.6 714.7L1973.9 723.7L2054 733.3L2139.5 743.5L2230.9 754.5L1600 900L0 900Z"/></clipPath>
+</defs>
+<rect width="1600" height="429" fill="url(#sc-sky)"/>
+<rect width="1600" height="429" fill="url(#sc-glow)"/>
+<g fill="#fff" opacity=".5"><path d="M180 177q60 -34 150 -18q70 -40 170 -6q90 -8 130 28q-120 14 -260 8t-190 -12z"/><path d="M1240 127q50 -26 120 -12q60 -30 130 -2q60 0 90 22q-100 12 -200 8t-140 -16z" opacity=".8"/><path d="M660 277q40 -18 90 -8q50 -22 110 0q40 2 60 16q-80 8 -160 5t-100 -13z" opacity=".7"/></g>
+<g fill="#ffb86b" opacity=".55"><path d="M1320 307q46 -20 100 -8q60 -24 120 2q40 2 60 16q-90 8 -170 4t-110 -14z"/><path d="M330 331q40 -16 84 -6q50 -18 96 2q30 2 44 12q-70 6 -130 3t-94 -11z"/></g>
+<circle cx="1262" cy="381" r="54" fill="#fff6d6"/>
+<path d="M0 427V405Q120 381 260 397T520 389Q640 365 760 401T992 415L1056 427Z" fill="#2c5a7a" opacity=".85"/>
+<path d="M1600 427V397Q1510 383 1400 409L1340 427Z" fill="#2c5a7a" opacity=".8"/>
+<rect y="427" width="1600" height="473" fill="url(#sc-sea)"/>
+<path d="M1269.3 431h9M1269.9 436.3h14.5M1273.8 444h20.3M1274.4 466.4h21.6M1207.9 511.1h17.8M1289 491.1h7.6M1241.2 487.1h32M1185.6 509.2h22.1M1284.5 533.3h28.1M1301.8 471h29.1M1235 447.6h22.8M1225.7 444.2h11.7M1227.3 453h26.2M1277.5 468.3h27.9M1246.9 431.4h12.7M1247.3 462.1h10.6M1167.5 530.1h18.4M1264.8 445.2h23.9M1213.8 462.8h15.6M1244.5 440.7h13.5M1255.9 444.3h17.7M1283.7 437.5h13.5M1273.4 520.4h26.8M1251.4 463h22.4M1226.3 536.9h30.7M1262.4 438.6h11.9M1242 444.1h21.1M1173.1 523.4h33.2M1254.1 431.7h7.9M1278.5 431.7h8.7M1202.4 479h18.3M1198.3 473.2h29.8M1317.3 524.9h35.6M1304.3 529.9h15.4M1251.1 431h6.8M1261.1 431h8.4M1247.1 496.9h26.4M1284.1 437.8h9.9M1295.4 447.8h8.4M1190.8 459.7h27.1M1318.9 479.7h6.6M1183.4 528.2h38.7M1278.9 469.3h12.7M1234.6 437h15.1M1265 431.3h14.2M1258.2 492.2h6.9" stroke="#fff3c4" stroke-width="2.4" stroke-linecap="round" opacity=".85" fill="none"/>
+<g transform="translate(560 461) scale(0.95)"><path d="M-34 0Q0 9 36 -2L30 4Q0 11 -28 5Z" fill="#0a1b33"/><path d="M-6 -2L-9 -64L22 -58L20 -6Z" fill="#ffc93c"/><path d="M-20 -3L-22 -42L-8 -40L-9 -4Z" fill="#e8452c"/><path d="M-2 1L-30 -12M6 1L-22 -13" stroke="#0a1b33" stroke-width="1.6"/><circle cx="-30" cy="-14" r="2.6" fill="#0a1b33"/><circle cx="-22" cy="-15" r="2.6" fill="#0a1b33"/></g><g transform="translate(430 447) scale(0.55)"><path d="M-34 0Q0 9 36 -2L30 4Q0 11 -28 5Z" fill="#0a1b33"/><path d="M-6 -2L-9 -64L22 -58L20 -6Z" fill="#fff"/><path d="M-20 -3L-22 -42L-8 -40L-9 -4Z" fill="#0b5cad"/><path d="M-2 1L-30 -12M6 1L-22 -13" stroke="#0a1b33" stroke-width="1.6"/><circle cx="-30" cy="-14" r="2.6" fill="#0a1b33"/><circle cx="-22" cy="-15" r="2.6" fill="#0a1b33"/></g><g transform="translate(1330 453) scale(0.7)"><path d="M-34 0Q0 9 36 -2L30 4Q0 11 -28 5Z" fill="#0a1b33"/><path d="M-6 -2L-9 -64L22 -58L20 -6Z" fill="#e8452c"/><path d="M-20 -3L-22 -42L-8 -40L-9 -4Z" fill="#fff"/><path d="M-2 1L-30 -12M6 1L-22 -13" stroke="#0a1b33" stroke-width="1.6"/><circle cx="-30" cy="-14" r="2.6" fill="#0a1b33"/><circle cx="-22" cy="-15" r="2.6" fill="#0a1b33"/></g>
+<g fill="#0b2d3f" stroke="#0b2d3f" stroke-linecap="round"><path d="M70 637Q80 417 120 237" stroke-width="14" fill="none"/><path d="M120 237Q18 176.6 -84 276.7Q18 204.6 120 237Z" stroke-width="4.8"/><path d="M120 237Q26.5 114.9 -67 227.3Q26.5 142.9 120 237Z" stroke-width="4.8"/><path d="M120 237Q71.4 84.7 22.8 203.1Q71.4 112.7 120 237Z" stroke-width="4.8"/><path d="M120 237Q124.5 92.6 129 209.5Q124.5 120.6 120 237Z" stroke-width="4.8"/><path d="M120 237Q174 89 228 206.6Q174 117 120 237Z" stroke-width="4.8"/><path d="M120 237Q216.9 128.6 313.8 238.3Q216.9 156.6 120 237Z" stroke-width="4.8"/><path d="M120 237Q219 193 318 289.8Q219 221 120 237Z" stroke-width="4.8"/><path d="M120 237Q57 236.6 -6 324.7Q57 264.6 120 237Z" stroke-width="4.8"/><path d="M120 237Q184.8 243.8 249.6 330.4Q184.8 271.8 120 237Z" stroke-width="4.8"/><path d="M250 617Q243.2 457.5 216 327" stroke-width="10.2" fill="none"/><path d="M216 327Q142.1 283.2 68.1 355.8Q142.1 303.5 216 327Z" stroke-width="3.5"/><path d="M216 327Q148.2 238.5 80.5 320Q148.2 258.8 216 327Z" stroke-width="3.5"/><path d="M216 327Q180.8 216.6 145.5 302.5Q180.8 236.9 216 327Z" stroke-width="3.5"/><path d="M216 327Q219.3 222.3 222.5 307Q219.3 242.6 216 327Z" stroke-width="3.5"/><path d="M216 327Q255.2 219.7 294.3 305Q255.2 240 216 327Z" stroke-width="3.5"/><path d="M216 327Q286.3 248.4 356.5 327.9Q286.3 268.7 216 327Z" stroke-width="3.5"/><path d="M216 327Q287.8 295.1 359.6 365.3Q287.8 315.4 216 327Z" stroke-width="3.5"/><path d="M216 327Q170.3 326.7 124.7 390.6Q170.3 347 216 327Z" stroke-width="3.5"/><path d="M216 327Q263 331.9 310 394.7Q263 352.2 216 327Z" stroke-width="3.5"/><path d="M1548 637Q1539.2 444.5 1504 287" stroke-width="12.3" fill="none"/><path d="M1504 287Q1593.3 234.2 1682.5 321.7Q1593.3 258.7 1504 287Z" stroke-width="4.2"/><path d="M1504 287Q1585.8 180.2 1667.6 278.5Q1585.8 204.7 1504 287Z" stroke-width="4.2"/><path d="M1504 287Q1546.5 153.7 1589.1 257.4Q1546.5 178.2 1504 287Z" stroke-width="4.2"/><path d="M1504 287Q1500.1 160.7 1496.1 262.9Q1500.1 185.2 1504 287Z" stroke-width="4.2"/><path d="M1504 287Q1456.8 157.5 1409.5 260.4Q1456.8 182 1504 287Z" stroke-width="4.2"/><path d="M1504 287Q1419.2 192.2 1334.4 288.1Q1419.2 216.7 1504 287Z" stroke-width="4.2"/><path d="M1504 287Q1417.4 248.5 1330.8 333.2Q1417.4 273 1504 287Z" stroke-width="4.2"/><path d="M1504 287Q1559.1 286.7 1614.3 363.7Q1559.1 311.2 1504 287Z" stroke-width="4.2"/><path d="M1504 287Q1447.3 293 1390.6 368.8Q1447.3 317.5 1504 287Z" stroke-width="4.2"/></g>
+<path d="M-82959.7 8546L-35588.2 4018.7L-22134 2732.9L-15773.3 2125L-12066.6 1770.7L-9639.5 1538.8L-7927 1375.1L-6654 1253.5L-5670.5 1159.5L-4887.8 1084.7L-4250.2 1023.7L-3720.7 973.1L-3274 930.4L-2892.1 893.9L-2561.7 862.4L-2273.3 834.8L-2019.2 810.5L-1793.6 789L-1592 769.7L-1410.9 752.4L-1247.1 736.7L-1098.4 722.5L-962.7 709.6L-838.4 697.7L-724.2 686.8L-618.8 676.7L-521.2 667.4L-430.7 658.7L-346.5 650.7L-267.9 643.2L-194.5 636.1L-125.6 629.6L-61 623.4L-0.2 617.6L57.2 612.1L111.3 606.9L162.4 602L210.9 597.4L256.9 593L300.5 588.8L342.1 584.9L381.6 581.1L419.3 577.5L455.3 574L489.6 570.8L522.5 567.6L553.9 564.6L584.1 561.7L613 559L640.7 556.3L667.3 553.8L693 551.3L717.6 549L741.3 546.7L764.2 544.5L764.2 544.5L783.6 546.3L803.5 548.1L824.1 550.1L845.4 552L867.3 554L890 556.1L913.4 558.3L937.6 560.5L962.7 562.9L988.6 565.3L1015.5 567.8L1043.3 570.3L1072.2 573L1102.2 575.8L1133.4 578.7L1165.7 581.7L1199.4 584.8L1234.5 588L1271.1 591.4L1309.2 594.9L1349 598.6L1390.5 602.4L1434 606.5L1479.5 610.7L1527.2 615.1L1577.2 619.7L1629.8 624.6L1685.1 629.7L1743.3 635.1L1804.7 640.7L1869.6 646.7L1938.1 653.1L2010.8 659.8L2087.9 666.9L2169.9 674.5L2257.3 682.6L2350.5 691.2L2450.2 700.5L2557.2 710.3L2672.2 721L2672.2 721L1600 900L0 900Z" fill="#0a2748"/>
+<path d="M-82959.7 8546L-35588.2 4018.7L-22134 2732.9L-15773.3 2125L-12066.6 1770.7L-9639.5 1538.8L-7927 1375.1L-6654 1253.5L-5670.5 1159.5L-4887.8 1084.7L-4250.2 1023.7L-3720.7 973.1L-3274 930.4L-2892.1 893.9L-2561.7 862.4L-2273.3 834.8L-2019.2 810.5L-1793.6 789L-1592 769.7L-1410.9 752.4L-1247.1 736.7L-1098.4 722.5L-962.7 709.6L-838.4 697.7L-724.2 686.8L-618.8 676.7L-521.2 667.4L-430.7 658.7L-346.5 650.7L-267.9 643.2L-194.5 636.1L-125.6 629.6L-61 623.4L-0.2 617.6L57.2 612.1L111.3 606.9L162.4 602L210.9 597.4L256.9 593L300.5 588.8L342.1 584.9L381.6 581.1L419.3 577.5L455.3 574L489.6 570.8L522.5 567.6L553.9 564.6L584.1 561.7L613 559L640.7 556.3L667.3 553.8L693 551.3L717.6 549L741.3 546.7L764.2 544.5L764.1 502.2L741.2 503.6L717.5 505.1L692.8 506.6L667.2 508.2L640.5 509.8L612.7 511.5L583.8 513.3L553.6 515.1L522.2 517L489.3 519.1L454.9 521.2L418.9 523.4L381.1 525.7L341.6 528.1L300 530.6L256.3 533.3L210.3 536.1L161.7 539.1L110.5 542.2L56.3 545.6L-1.1 549.1L-62 552.8L-126.8 556.8L-195.8 561L-269.3 565.5L-348.1 570.3L-432.4 575.5L-523.1 581L-620.9 587L-726.5 593.5L-841 600.5L-965.6 608.1L-1101.6 616.4L-1250.8 625.5L-1415 635.6L-1596.7 646.7L-1799 659.1L-2025.3 672.9L-2280.4 688.6L-2570 706.3L-2901.8 726.6L-3285.5 750.1L-3734.5 777.5L-4267 810.1L-4908.7 849.4L-5696.8 897.6L-6688.1 958.3L-7972.8 1036.9L-9703.7 1142.8L-12162 1293.3L-15928.6 1523.8L-22426.2 1921.4L-36313.9 2771.3L-86824.9 5862.5Z" fill="#0a1b33"/><path d="M764.2 544.5L2672.2 721L2675 615.4L764.1 502.2Z" fill="#0d2342"/>
+<path d="M-37397.2 3516.4L-10998.5 1446M-7114.1 1141.3L-4202.7 913M-3155.3 830.8L-2074.6 746.1M-1595.2 708.5L-1034.4 664.5M-760.6 643L-417.8 616.1M-240.9 602.3L-9.8 584.1M113.9 574.4L280.1 561.4M371.4 554.2L496.8 544.4M566.9 538.9L664.8 531.2M720.4 526.9L798.9 520.7" stroke="#ffc93c" stroke-width="5" opacity=".9" fill="none"/>
+<path d="M-86824.9 5862.5L-36313.9 2771.3L-22426.2 1921.4L-15928.6 1523.8L-12162 1293.3L-9703.7 1142.8L-7972.8 1036.9L-6688.1 958.3L-5696.8 897.6L-4908.7 849.4L-4267 810.1L-3734.5 777.5L-3285.5 750.1L-2901.8 726.6L-2570 706.3L-2280.4 688.6L-2025.3 672.9L-1799 659.1L-1596.7 646.7L-1415 635.6L-1250.8 625.5L-1101.6 616.4L-965.6 608.1L-841 600.5L-726.5 593.5L-620.9 587L-523.1 581L-432.4 575.5L-348.1 570.3L-269.3 565.5L-195.8 561L-126.8 556.8L-62 552.8L-1.1 549.1L56.3 545.6L110.5 542.2L161.7 539.1L210.3 536.1L256.3 533.3L300 530.6L341.6 528.1L381.1 525.7L418.9 523.4L454.9 521.2L489.3 519.1L522.2 517L553.6 515.1L583.8 513.3L612.7 511.5L640.5 509.8L667.2 508.2L692.8 506.6L717.5 505.1L741.2 503.6L764.1 502.2M764.1 502.2L2675 615.4" stroke="#ffd27a" stroke-width="2" opacity=".8" fill="none"/>
+<path d="M-117239.2 12556L-44118.3 5117.8L-26589.3 3334.6L-18716.4 2533.7L-14243.9 2078.8L-11360 1785.4L-9345.9 1580.5L-7859.8 1429.4L-6718 1313.2L-5813.4 1221.2L-5079 1146.5L-4470.8 1084.6L-3958.9 1032.5L-3522.2 988.1L-3145.1 949.8L-2816.3 916.3L-2527.1 886.9L-2270.6 860.8L-2041.7 837.5L-1836.1 816.6L-1650.4 797.7L-1481.9 780.6L-1328.3 764.9L-1187.7 750.6L-1058.5 737.5L-939.4 725.4L-829.3 714.2L-727.1 703.8L-632 694.1L-543.4 685.1L-460.6 676.7L-382.9 668.8L-310.1 661.4L-241.6 654.4L-177 647.8L-116.1 641.6L-58.5 635.8L-3.9 630.2L47.8 625L96.9 620L143.6 615.2L188.1 610.7L230.4 606.4L270.9 602.3L309.5 598.3L346.4 594.6L381.7 591L415.6 587.5L448.1 584.2L479.2 581.1L509.1 578L537.9 575.1L565.6 572.3L592.2 569.6L617.9 567L642.6 564.5L642.6 564.5L659.5 566.5L677 568.6L694.9 570.7L713.4 572.9L732.5 575.2L752.2 577.6L772.5 580L793.5 582.5L815.2 585.1L837.6 587.8L860.8 590.6L884.8 593.4L909.7 596.4L935.5 599.5L962.2 602.7L990 606L1018.8 609.4L1048.7 613L1079.9 616.8L1112.3 620.6L1146.1 624.7L1181.3 628.9L1218 633.3L1256.4 637.9L1296.5 642.7L1338.5 647.7L1382.5 653L1428.6 658.5L1477.1 664.3L1528 670.4L1581.6 676.8L1638.1 683.5L1697.8 690.7L1760.9 698.2L1827.7 706.2L1898.6 714.7L1973.9 723.7L2054 733.3L2139.5 743.5L2230.9 754.5L1600 900L0 900Z" fill="url(#sc-floor)"/>
+<g clip-path="url(#sc-clip)"><path d="M732.5 575.2L732.5 575.2L721.6 576.5L710.9 577.9L700.4 579.4L690.1 580.9L680 582.5L670.2 584.2L660.7 585.9L651.4 587.8L642.5 589.7L633.9 591.6L625.6 593.7L617.7 595.8L610.3 598L603.2 600.2L596.6 602.6L590.5 605L584.8 607.5L579.7 610.1L575.2 612.7L571.3 615.4L568 618.2L565.4 621L563.5 623.9L562.3 626.9L561.9 630L562.3 633.1L563.6 636.2L565.7 639.4L568.8 642.6L572.8 645.9L577.8 649.2L583.9 652.5L591 655.8L599.2 659.2L608.4 662.5L618.8 665.8L630.4 669.1L643.1 672.4L657 675.5L879.8 723.2L901.3 727.6L924.2 731.9L948.4 736.1L973.9 740.1L1000.7 744L1028.7 747.8L1057.8 751.3L1087.9 754.6L1119 757.6L1150.9 760.4L1183.4 762.9L1216.5 765.1L1250 766.9L1283.7 768.5L1317.5 769.6L1351.3 770.5L1384.9 770.9L1418 771L1450.6 770.8L1482.5 770.1L1513.5 769.1L1543.6 767.8L1572.5 766.1L1600.2 764.1L1626.5 761.8L1651.4 759.1L1674.8 756.2L1696.6 753.1L1716.8 749.7L1735.3 746L1752.1 742.2L1767.2 738.3L1780.6 734.1L1792.4 729.9L1802.4 725.5L1810.9 721.1L1817.7 716.6L1823.1 712L1826.9 707.5L1827.7 706.2Z" fill="url(#sc-area)"/><ellipse cx="1262" cy="487" rx="210" ry="473" fill="url(#sc-shine)"/></g>
+<g fill="none" stroke="#fff" stroke-linejoin="round" stroke-linecap="butt"><path d="M-117239.2 12556L-44118.3 5117.8L-26589.3 3334.6L-18716.4 2533.7L-14243.9 2078.8L-11360 1785.4L-9345.9 1580.5L-7859.8 1429.4L-6718 1313.2L-5813.4 1221.2L-5079 1146.5L-4470.8 1084.6L-3958.9 1032.5L-3522.2 988.1L-3145.1 949.8L-2816.3 916.3L-2527.1 886.9L-2270.6 860.8L-2041.7 837.5L-1836.1 816.6L-1650.4 797.7L-1481.9 780.6L-1328.3 764.9L-1187.7 750.6L-1058.5 737.5L-939.4 725.4L-829.3 714.2L-727.1 703.8L-632 694.1L-543.4 685.1L-460.6 676.7L-382.9 668.8L-310.1 661.4L-241.6 654.4L-177 647.8L-116.1 641.6L-58.5 635.8L-3.9 630.2L47.8 625L96.9 620L143.6 615.2L188.1 610.7L230.4 606.4L270.9 602.3L309.5 598.3L346.4 594.6L381.7 591L415.6 587.5L448.1 584.2L479.2 581.1L509.1 578L537.9 575.1L565.6 572.3L592.2 569.6L617.9 567L642.6 564.5" stroke-width="2.5"/><path d="M642.6 564.5L671.1 567.9L701 571.4L732.5 575.2L765.7 579.2L800.7 583.4L837.6 587.8L876.7 592.5L918.2 597.4L962.2 602.7L1009.1 608.3L1059 614.3L1112.3 620.6L1169.4 627.5L1230.6 634.8L1296.5 642.7L1367.6 651.2L1444.5 660.4L1528 670.4L1619 681.2L1718.5 693.1L1827.7 706.2L1948.2 720.6L2081.9 736.6L2230.9 754.5" stroke-width="3.5"/><path d="M732.5 575.2L721.6 576.5L710.9 577.9L700.4 579.4L690.1 580.9L680 582.5L670.2 584.2L660.7 585.9L651.4 587.8L642.5 589.7L633.9 591.6L625.6 593.7L617.7 595.8L610.3 598L603.2 600.2L596.6 602.6L590.5 605L584.8 607.5L579.7 610.1L575.2 612.7L571.3 615.4L568 618.2L565.4 621L563.5 623.9L562.3 626.9L561.9 630L562.3 633.1L563.6 636.2L565.7 639.4L568.8 642.6L572.8 645.9L577.8 649.2L583.9 652.5L591 655.8L599.2 659.2L608.4 662.5L618.8 665.8L630.4 669.1L643.1 672.4L657 675.5L879.8 723.2L901.3 727.6L924.2 731.9L948.4 736.1L973.9 740.1L1000.7 744L1028.7 747.8L1057.8 751.3L1087.9 754.6L1119 757.6L1150.9 760.4L1183.4 762.9L1216.5 765.1L1250 766.9L1283.7 768.5L1317.5 769.6L1351.3 770.5L1384.9 770.9L1418 771L1450.6 770.8L1482.5 770.1L1513.5 769.1L1543.6 767.8L1572.5 766.1L1600.2 764.1L1626.5 761.8L1651.4 759.1L1674.8 756.2L1696.6 753.1L1716.8 749.7L1735.3 746L1752.1 742.2L1767.2 738.3L1780.6 734.1L1792.4 729.9L1802.4 725.5L1810.9 721.1L1817.7 716.6L1823.1 712L1826.9 707.5" stroke-width="4"/><path d="M483.4 581.3L468.3 584L453.5 586.8L438.9 589.7L424.7 592.8L410.8 596L397.2 599.3L384 602.9L371.3 606.5L359.1 610.4L347.5 614.4L336.4 618.5L326 622.9L316.4 627.4L307.5 632.1L299.6 637L292.6 642.1L286.7 647.3L281.9 652.7L278.4 658.4L276.3 664.2L275.6 670.2L276.5 676.3L279.2 682.7L283.6 689.2L290.1 695.8L298.6 702.6L309.3 709.4L322.4 716.4L337.9 723.5L356 730.5L569.4 805.7L602.3 816.6L638.9 827.6L679.4 838.6L724 849.6L772.5 860.4L825.1 870.9L881.5 881.1L941.7 890.9L1005.5 900.2L1072.4 908.8L1142.3 916.7L1214.6 923.7L1288.9 929.8L1364.6 934.8L1441 938.8L1517.6 941.6L1593.6 943.1L1668.3 943.5L1741.2 942.5L1811.6 940.4L1878.9 937.1L1942.6 932.6L2002.2 927.1L2057.4 920.5L2107.9 913.1L2153.5 904.9L2194 895.9L2229.6 886.4L2260.1 876.4L2285.7 866" stroke-width="4" stroke-dasharray="16 16"/><path d="M638.2 708.4L673.3 717L710.5 726.2" stroke-width="4"/><path d="M900.2 665.1L905.5 666L910.9 666.9" stroke-width="3"/><path d="M-2153 848.8L-2284.9 882.6L-2439.8 922.3L-2624.2 969.6L-2847.5 1026.8L-3123.4 1097.5L-3473.1 1187.1L-3930.7 1304.4L-4555.3 1464.5L-5458.5 1695.9L-6880.4 2060.3L-9448.1 2718.4L-15480.2 4264.2L-46526.9 12220.7" stroke-width="5"/><path d="M5726.6 5591.5L3194.4 2087.6L2709.3 1416.3L2503.5 1131.5L2389.6 974.1L2317.4 874.1L2267.5 805L2230.9 754.5" stroke-width="7"/></g>
+<path d="M1052.7 462.3L1248.9 466.7L1258.9 622.4L1064.5 600.9Z" fill="#0a1b33" opacity=".28"/><path d="M1019 463.5L1052.7 462.3L1064.5 600.9L1018.8 609.4ZM1218.7 468.3L1248.9 466.7L1258.9 622.4L1218 633.3ZM1019 463.5L1218.7 468.3L1248.9 466.7L1052.7 462.3Z" fill="#0a1b33" opacity=".16"/>
+<path d="M1052.7 462.3L1064.5 600.9M1019 463.5L1052.7 462.3M1067.4 462.6L1079.1 602.5M1033.8 463.9L1067.4 462.6M1082.3 462.9L1093.9 604.1M1049 464.3L1082.3 462.9M1097.6 463.3L1109 605.8M1064.4 464.6L1097.6 463.3M1113.1 463.6L1124.4 607.5M1080.2 465L1113.1 463.6M1128.9 464L1140.1 609.3M1096.3 465.4L1128.9 464M1145 464.4L1156.1 611M1112.7 465.8L1145 464.4M1161.5 464.7L1172.4 612.8M1129.5 466.2L1161.5 464.7M1178.3 465.1L1189 614.7M1146.6 466.6L1178.3 465.1M1195.4 465.5L1205.9 616.5M1164 467L1195.4 465.5M1212.9 465.9L1223.2 618.5M1181.9 467.4L1212.9 465.9M1230.7 466.3L1240.9 620.4M1200.1 467.9L1230.7 466.3M1248.9 466.7L1258.9 622.4M1218.7 468.3L1248.9 466.7M1054.2 479.8L1250.2 486.5M1019 481.8L1054.2 479.8M1218.6 489L1250.2 486.5M1055.7 497.3L1251.5 506.1M1018.9 500.1L1055.7 497.3M1218.5 509.6L1251.5 506.1M1057.2 514.7L1252.7 525.7M1018.9 518.3L1057.2 514.7M1218.4 530.3L1252.7 525.7M1058.7 532.1L1254 545.2M1018.9 536.6L1058.7 532.1M1218.4 550.9L1254 545.2M1060.2 549.4L1255.2 564.6M1018.9 554.8L1060.2 549.4M1218.3 571.5L1255.2 564.6M1061.6 566.6L1256.5 584M1018.8 573L1061.6 566.6M1218.2 592.1L1256.5 584M1063.1 583.8L1257.7 603.2M1018.8 591.2L1063.1 583.8M1218.1 612.7L1257.7 603.2M1027.6 463.2L1030.6 607.2M1226.5 467.9L1228.6 630.5M1027.6 463.2L1226.5 467.9M1036.2 462.9L1042.2 605.1M1234.1 467.5L1239 627.7M1036.2 462.9L1234.1 467.5M1044.5 462.6L1053.5 603M1241.6 467.1L1249.1 625M1044.5 462.6L1241.6 467.1" stroke="#fff" stroke-width="1" opacity=".7" fill="none"/>
+<g stroke-linecap="butt"><line x1="1018.8" y1="609.4" x2="1018.8" y2="594.9" stroke="#0a1b33" stroke-width="8.8"/><line x1="1018.8" y1="594.9" x2="1018.8" y2="580.3" stroke="#fff" stroke-width="8.8"/><line x1="1018.8" y1="580.3" x2="1018.8" y2="565.7" stroke="#0a1b33" stroke-width="8.8"/><line x1="1018.8" y1="565.7" x2="1018.9" y2="551.2" stroke="#fff" stroke-width="8.8"/><line x1="1018.9" y1="551.2" x2="1018.9" y2="536.6" stroke="#0a1b33" stroke-width="8.8"/><line x1="1018.9" y1="536.6" x2="1018.9" y2="522" stroke="#fff" stroke-width="8.8"/><line x1="1018.9" y1="522" x2="1018.9" y2="507.4" stroke="#0a1b33" stroke-width="8.8"/><line x1="1018.9" y1="507.4" x2="1018.9" y2="492.8" stroke="#fff" stroke-width="8.8"/><line x1="1018.9" y1="492.8" x2="1019" y2="478.2" stroke="#0a1b33" stroke-width="8.8"/><line x1="1019" y1="478.2" x2="1019" y2="463.5" stroke="#fff" stroke-width="8.8"/><line x1="1218" y1="633.3" x2="1218.1" y2="616.8" stroke="#0a1b33" stroke-width="8.8"/><line x1="1218.1" y1="616.8" x2="1218.1" y2="600.4" stroke="#fff" stroke-width="8.8"/><line x1="1218.1" y1="600.4" x2="1218.2" y2="583.9" stroke="#0a1b33" stroke-width="8.8"/><line x1="1218.2" y1="583.9" x2="1218.3" y2="567.4" stroke="#fff" stroke-width="8.8"/><line x1="1218.3" y1="567.4" x2="1218.4" y2="550.9" stroke="#0a1b33" stroke-width="8.8"/><line x1="1218.4" y1="550.9" x2="1218.4" y2="534.4" stroke="#fff" stroke-width="8.8"/><line x1="1218.4" y1="534.4" x2="1218.5" y2="517.9" stroke="#0a1b33" stroke-width="8.8"/><line x1="1218.5" y1="517.9" x2="1218.6" y2="501.4" stroke="#fff" stroke-width="8.8"/><line x1="1218.6" y1="501.4" x2="1218.6" y2="484.9" stroke="#0a1b33" stroke-width="8.8"/><line x1="1218.6" y1="484.9" x2="1218.7" y2="468.3" stroke="#fff" stroke-width="8.8"/><line x1="1019" y1="463.5" x2="1030.8" y2="463.8" stroke="#0a1b33" stroke-width="8.8"/><line x1="1030.8" y1="463.8" x2="1042.9" y2="464.1" stroke="#fff" stroke-width="8.8"/><line x1="1042.9" y1="464.1" x2="1055.1" y2="464.4" stroke="#0a1b33" stroke-width="8.8"/><line x1="1055.1" y1="464.4" x2="1067.6" y2="464.7" stroke="#fff" stroke-width="8.8"/><line x1="1067.6" y1="464.7" x2="1080.2" y2="465" stroke="#0a1b33" stroke-width="8.8"/><line x1="1080.2" y1="465" x2="1093.1" y2="465.3" stroke="#fff" stroke-width="8.8"/><line x1="1093.1" y1="465.3" x2="1106.1" y2="465.6" stroke="#0a1b33" stroke-width="8.8"/><line x1="1106.1" y1="465.6" x2="1119.4" y2="465.9" stroke="#fff" stroke-width="8.8"/><line x1="1119.4" y1="465.9" x2="1132.9" y2="466.3" stroke="#0a1b33" stroke-width="8.8"/><line x1="1132.9" y1="466.3" x2="1146.6" y2="466.6" stroke="#fff" stroke-width="8.8"/><line x1="1146.6" y1="466.6" x2="1160.5" y2="466.9" stroke="#0a1b33" stroke-width="8.8"/><line x1="1160.5" y1="466.9" x2="1174.7" y2="467.3" stroke="#fff" stroke-width="8.8"/><line x1="1174.7" y1="467.3" x2="1189.1" y2="467.6" stroke="#0a1b33" stroke-width="8.8"/><line x1="1189.1" y1="467.6" x2="1203.8" y2="468" stroke="#fff" stroke-width="8.8"/><line x1="1203.8" y1="468" x2="1218.7" y2="468.3" stroke="#0a1b33" stroke-width="8.8"/></g>
+<ellipse cx="1057.3" cy="612.2" rx="18.5" ry="5.2" fill="#0a1b33" opacity=".3"/>
+<path d="M914.8 389.7L925.5 389.8L935.2 390.4L944.2 391.3L952.4 392.6L960.1 394.1L967.2 395.8L973.8 397.8L980 400L985.8 402.4L991.2 405L996.3 407.7L1001.1 410.5L1005.6 413.5L1009.9 416.6L1013.9 419.8L1017.7 423.1L1021.3 426.5L1024.8 429.9L1028 433.5L1031.2 437.1L1034.1 440.7L1037 444.5L1039.7 448.3L1042.3 452.1L1044.7 456L1047.1 460L1049.4 464L1051.6 468L1053.7 472.1L1055.7 476.2" stroke="#fff" stroke-width="2" stroke-dasharray="3 9" opacity=".6" fill="none"/><g class="scene-ghosts" fill="#fff3c4"><circle cx="931.2" cy="390.1" r="20" style="--o:0.16"/><circle cx="963.9" cy="395" r="17.1" style="--o:0.20"/><circle cx="988.4" cy="403.6" r="15" style="--o:0.26"/><circle cx="1007.4" cy="414.8" r="13.3" style="--o:0.34"/><circle cx="1022.6" cy="427.7" r="12" style="--o:0.43"/><circle cx="1035" cy="441.9" r="10.9" style="--o:0.53"/><circle cx="1045.4" cy="457.1" r="10" style="--o:0.64"/></g>
+<g class="scene-ball" transform="translate(1057.6 480.3)"><circle r="12.3" fill="url(#sc-ball)" stroke="#0a1b33" stroke-width="1.5"/><path d="M-12.3 0Q0 -8.6 12.3 0M0 -12.3Q8.6 0 0 12.3M-8.6 -8.6Q-1.2 1.2 -8.6 8.6" stroke="#0b5cad" stroke-width="2" fill="none"/></g>
+</svg>
+<!-- HERO-SCENE:END -->
+  </div>
+  <div class="wrap hero-in">
+    <p class="kicker kicker-sun"><span data-club="name">Martinique Université Club Handball</span> <span class="dot" aria-hidden="true"></span> <span data-club="place.city">Schoelcher</span></p>
+    <h1 id="hero-title">Prends le ballon. <em>Rejoins l’équipe.</em></h1>
+    <p class="hero-lead">Joue un match de handball tout de suite, sur ton écran. Puis viens le vivre en vrai avec le <span data-club="short">MUC</span>, à <span data-club="place.city">Schoelcher</span><span data-club-if="place.near">, <span data-club="place.near">à quelques minutes de Fort-de-France</span></span>.</p>
+    <div class="hero-actions">
+      <button type="button" class="btn btn-big btn-sun" data-play>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 4.5v15l13-7.5z" fill="currentColor"/></svg>
+        Jouer maintenant
+      </button>
+      <a class="btn btn-big btn-glass" href="#inscription">Rejoindre le club</a>
+    </div>
+    <p class="hero-note needs-js">Gratuit, sans compte, rien à installer. Un match dure quelques minutes.</p>
+    <noscript><p class="hero-note">Le jeu a besoin de JavaScript, qui est désactivé dans ton navigateur. Tout le reste de la page se lit sans.</p></noscript>
+  </div>
+</section>
+
+<!-- ===================================================================== GAME STRIP -->
+<section class="strip" aria-labelledby="strip-title">
+  <div class="wrap">
+    <h2 class="visually-hidden" id="strip-title">Le jeu en trois points</h2>
+    <ul class="strip-list">
+      <li>
+        <span class="strip-big">7 contre 7</span>
+        <span>Un vrai match avec les vraies règles&nbsp;: les trois pas, la zone, le jet de 7&nbsp;mètres.</span>
+      </li>
+      <li>
+        <span class="strip-big">Deux façons de jouer</span>
+        <span>Un match entier, ou une séance de jets de 7&nbsp;mètres où tu tires puis tu gardes les buts.</span>
+      </li>
+      <li>
+        <span class="strip-big">Clavier ou tactile</span>
+        <span>Sur ordinateur&nbsp;: les flèches, Espace pour tirer, Maj pour passer. Sur téléphone&nbsp;: tiens-le à l’horizontale.</span>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<!-- ===================================================================== WHY -->
+<section class="sec sec-sand" id="pourquoi" aria-labelledby="why-title">
+  <div class="wrap">
+    <header class="sec-head reveal">
+      <p class="kicker">Pourquoi le handball&nbsp;?</p>
+      <h2 id="why-title">Personne ne reste sur le côté</h2>
+      <p class="lead">Au hand, tout le monde court, tout le monde attaque, tout le monde défend. Tu touches le ballon dès la première séance, et tu rentres chez toi les jambes lourdes et le sourire aux lèvres.</p>
+    </header>
+
+    <ul class="stats">
+      <li class="stat reveal">
+        <p class="stat-num">7</p>
+        <h3>Sept sur le terrain</h3>
+        <p>Six joueurs de champ et un gardien par équipe. Assez peu pour que chacun compte, assez pour former une vraie bande.</p>
+      </li>
+      <li class="stat reveal">
+        <p class="stat-num">3 <small>pas</small></p>
+        <h3>Trois pas, pas un de plus</h3>
+        <p>Avec le ballon en main, tu as trois pas et trois secondes. Ensuite il faut passer, dribbler ou tirer. Résultat&nbsp;: ça circule tout le temps.</p>
+      </li>
+      <li class="stat reveal">
+        <p class="stat-num">60 <small>km/h</small></p>
+        <h3>Ça part vite</h3>
+        <p>Chez les adultes amateurs, un tir quitte la main à plus de 60&nbsp;km/h. Tu apprendras à lancer fort, et à viser juste.</p>
+      </li>
+      <li class="stat reveal">
+        <p class="stat-num">0,5 <small>s</small></p>
+        <h3>Le réflexe du gardien</h3>
+        <p>Sur un tir puissant à 9&nbsp;mètres, le gardien a moins d’une demi-seconde pour réagir. Un arrêt, et toute l’équipe se lève.</p>
+      </li>
+    </ul>
+
+    <h3 class="sub-title reveal">Et pour toi, précisément&nbsp;?</h3>
+    <div class="who">
+      <article class="who-card reveal">
+        <p class="who-tag">Parent</p>
+        <h4>Tu cherches une activité pour ton enfant</h4>
+        <p>Au hand, un enfant apprend à courir, lancer, attraper, et surtout à jouer avec les autres&nbsp;: on se passe le ballon, on défend ensemble, on écoute l’arbitre. Ça se joue en salle, à l’abri de la pluie comme du soleil.</p>
+        <p>Viens d’abord voir&nbsp;: une séance d’essai est possible, en accord avec le club. Sur place, pose toutes tes questions&nbsp;: horaires, encadrement, tarif.</p>
+        <a class="link-arrow" href="#groupes">Trouver son groupe</a>
+      </article>
+      <article class="who-card reveal">
+        <p class="who-tag">Ado, étudiante, étudiant</p>
+        <h4>Tu veux une équipe et de l’adrénaline</h4>
+        <p>Du contact, de la vitesse, des buts tout le temps, et des coéquipiers qui comptent sur toi. Le hand se joue à fond, puis on en reparle ensemble après le match.</p>
+        <p>Le club joue sur le campus universitaire de <span data-club="place.city">Schoelcher</span>. Teste d’abord tes tirs dans le jeu, puis viens les essayer contre un vrai gardien.</p>
+        <button type="button" class="link-arrow" data-play>Lancer un match</button>
+        <noscript><a class="link-arrow" href="#inscription">Écrire au club</a></noscript>
+      </article>
+      <article class="who-card reveal">
+        <p class="who-tag">Adulte</p>
+        <h4>Tu te dis que c’est trop tard pour commencer</h4>
+        <p>Ça ne l’est pas. Le handball se pratique aussi en loisir, entre adultes, pour le plaisir de jouer et de transpirer ensemble.</p>
+        <p>Que tu n’aies jamais joué ou que tu reprennes après des années, écris au club&nbsp;: il te dira quel groupe te correspond cette saison.</p>
+        <a class="link-arrow" href="#inscription" data-pick-group="loisir">Écrire au club</a>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================================== CLUB -->
+<section class="sec sec-dusk" id="club" aria-labelledby="club-title">
+  <svg class="dusk-art" viewBox="0 0 1600 600" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">
+    <defs><radialGradient id="dk-sun" cx="1240" cy="470" r="420" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffd27a" stop-opacity=".9"/><stop offset=".35" stop-color="#ff9f5a" stop-opacity=".45"/><stop offset="1" stop-color="#ff9f5a" stop-opacity="0"/></radialGradient></defs>
+    <rect width="1600" height="600" fill="url(#dk-sun)"/>
+    <circle cx="1240" cy="470" r="70" fill="#ffe7a8"/>
+    <path d="M0 600V500q260-60 520-22t520-10t560 28V600z" fill="#0b2d55"/>
+    <path d="M0 600V540q300-40 620-14t540-6t440 20V600z" fill="#081f3d"/>
+    <path d="M1150 512h180M1110 532h260M1170 552h140M1080 572h320" stroke="#ffd27a" stroke-width="3" stroke-linecap="round" opacity=".55"/>
+  </svg>
+  <div class="wrap club-grid">
+    <div class="reveal">
+      <p class="kicker kicker-sun">Le club</p>
+      <h2 id="club-title">Un vrai club, à <span data-club="place.city">Schoelcher</span></h2>
+      <p class="lead">Le <strong data-club="name">Martinique Université Club Handball</strong> est un club amateur<span data-club-if="federation">, affilié à la <span data-club="federation">Fédération Française de Handball</span></span>. On s’y entraîne et on y joue <span data-club-if="place.near"><span data-club="place.near">à quelques minutes de Fort-de-France</span>, </span>sur le campus universitaire.</p>
+      <dl class="facts">
+        <div class="fact" data-club-if="place.venue">
+          <dt>Où&nbsp;?</dt>
+          <dd><span data-club="place.venue">Hall des sports du campus universitaire de Schoelcher</span><span data-club-if="place.campus"> (<span data-club="place.campus">Université des Antilles</span>)</span>, <span data-club="place.postcode">97233</span> <span data-club="place.city">Schoelcher</span>.
+            <a class="link-arrow link-sun" data-club-if="place.mapUrl" data-club-href="place.mapUrl" href="#club" hidden rel="noopener noreferrer">Voir sur une carte</a></dd>
+        </div>
+        <div class="fact" data-club-if="teamsSeen">
+          <dt>Quelles équipes&nbsp;?</dt>
+          <dd>Équipes relevées dans les listes publiques&nbsp;: <span data-club-list="teamsSeen">seniors féminines, seniors masculins, moins de 15 ans et moins de 13 ans</span>. Les groupes changent d’une saison à l’autre&nbsp;: demande au club ceux qui sont ouverts cette année.</dd>
+        </div>
+        <div class="fact">
+          <dt>Quand&nbsp;?</dt>
+          <dd data-club-unless="trainings">Les horaires d’entraînement changent chaque saison et selon les groupes. Le plus sûr est de les demander au club&nbsp;: <a class="link-sun" href="#inscription">écris-lui ici</a>.</dd>
+          <dd data-club-if="trainings" hidden><ul class="trainings" id="trainings-list"></ul></dd>
+        </div>
+        <div class="fact">
+          <dt>Combien&nbsp;?</dt>
+          <dd data-club-unless="fees">Le tarif de la saison est fixé par le club. Demande-le en même temps que les horaires.</dd>
+          <dd data-club-if="fees" hidden><span data-club="fees"></span></dd>
+        </div>
+      </dl>
+    </div>
+    <aside class="ticket reveal" aria-label="En résumé">
+      <p class="ticket-top"><span class="mono mono-big" aria-hidden="true"><span data-club="short">MUC</span></span></p>
+      <p class="ticket-title">Ta première séance</p>
+      <ul class="ticket-list">
+        <li><strong>Lieu</strong> <span data-club="place.venue">Hall des sports du campus universitaire de Schoelcher</span></li>
+        <li><strong>Tenue</strong> Short, tee-shirt, chaussures propres pour la salle</li>
+        <li><strong>À prendre</strong> De l’eau, et l’envie de jouer</li>
+        <li><strong>Avant de venir</strong> Un message au club pour convenir du jour</li>
+      </ul>
+      <a class="btn btn-sun btn-block" href="#inscription">Demander une séance d’essai</a>
+      <p class="ticket-note">La séance d’essai se fait en accord avec le club.</p>
+    </aside>
+  </div>
+</section>
+
+<!-- ===================================================================== GROUPS -->
+<section class="sec" id="groupes" aria-labelledby="groups-title">
+  <div class="wrap">
+    <header class="sec-head reveal">
+      <p class="kicker">Par âge</p>
+      <h2 id="groups-title">Trouve ton groupe</h2>
+      <p class="lead">Voici ce qui existe au handball en France, des tout-petits aux adultes. Tous ces groupes ne sont pas forcément ouverts au <span data-club="short">MUC</span> cette saison&nbsp;: le club te le confirmera.</p>
+    </header>
+
+    <div class="age needs-js reveal">
+      <label for="age-input">Quel âge a la future joueuse ou le futur joueur&nbsp;?</label>
+      <div class="age-row">
+        <input id="age-input" type="number" inputmode="numeric" min="1" max="99" step="1" placeholder="Âge" autocomplete="off" aria-describedby="age-result">
+        <span class="age-unit" aria-hidden="true">ans</span>
+      </div>
+      <p class="age-result" id="age-result" role="status" aria-live="polite">Écris un âge, la bonne case s’allume.</p>
+    </div>
+
+    <ol class="groups">
+      <li class="group reveal" data-group="baby">
+        <p class="group-age">3 à 5 ans</p>
+        <h3>BabyHand</h3>
+        <p>Des jeux pour découvrir le ballon, courir, lancer et bouger avec les autres.</p>
+        <a class="link-arrow" href="#inscription" data-pick-group="baby">Demander ce groupe</a>
+      </li>
+      <li class="group reveal" data-group="ecole">
+        <p class="group-age">6 à 10 ans</p>
+        <h3>École de hand</h3>
+        <p>On apprend les bases en jouant&nbsp;: passer, attraper, tirer, dribbler, défendre.</p>
+        <a class="link-arrow" href="#inscription" data-pick-group="ecole">Demander ce groupe</a>
+      </li>
+      <li class="group reveal" data-group="jeunes">
+        <p class="group-age">Après 10 ans</p>
+        <h3>Équipes jeunes</h3>
+        <p>Des équipes par âge, avec des entraînements et des matchs, jusqu’aux seniors.</p>
+        <a class="link-arrow" href="#inscription" data-pick-group="jeunes">Demander ce groupe</a>
+      </li>
+      <li class="group reveal" data-group="seniors">
+        <p class="group-age">Plus de 16 ans</p>
+        <h3>Seniors</h3>
+        <p>Les équipes adultes, pour celles et ceux qui veulent s’entraîner et jouer en compétition.</p>
+        <a class="link-arrow" href="#inscription" data-pick-group="seniors">Demander ce groupe</a>
+      </li>
+      <li class="group reveal" data-group="loisir">
+        <p class="group-age">Adultes</p>
+        <h3>Loisir</h3>
+        <p>Jouer pour le plaisir, sans championnat. Idéal pour débuter ou pour reprendre.</p>
+        <a class="link-arrow" href="#inscription" data-pick-group="loisir">Demander ce groupe</a>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================================================================== STEPS -->
+<section class="sec sec-sand" id="etapes" aria-labelledby="steps-title">
+  <div class="wrap">
+    <header class="sec-head reveal">
+      <p class="kicker">Comment faire</p>
+      <h2 id="steps-title">S’inscrire en trois étapes</h2>
+    </header>
+    <ol class="steps">
+      <li class="step reveal">
+        <span class="step-num" aria-hidden="true">1</span>
+        <h3>Écris au club</h3>
+        <p>Dis qui tu es, ton âge ou celui de ton enfant, et demande les horaires du groupe. Le formulaire juste en dessous prépare le message pour toi.</p>
+      </li>
+      <li class="step reveal">
+        <span class="step-num" aria-hidden="true">2</span>
+        <h3>Viens essayer</h3>
+        <p>Une séance d’essai est possible, en accord avec le club. Tu joues, tu rencontres le groupe, et tu vois si ça te plaît.</p>
+      </li>
+      <li class="step reveal">
+        <span class="step-num" aria-hidden="true">3</span>
+        <h3>Prends ta licence</h3>
+        <p>La demande de licence passe par le club, qui t’explique la marche à suivre. Pour une première licence, un adulte fournit un certificat médical&nbsp;; un mineur remplit un questionnaire de santé.<span data-club-if="contact.helloasso"> Le club propose l’adhésion en ligne sur <a data-club-href="contact.helloasso" href="https://www.helloasso.com/associations/martinique-universite-club-handball" rel="noopener noreferrer">sa page HelloAsso</a>.</span></p>
+      </li>
+    </ol>
+    <p class="tip reveal"><strong>Bon à savoir.</strong> Le Pass’Sport, une aide de l’État, peut réduire le prix de l’inscription pour les jeunes qui y ont droit. Les conditions changent chaque saison&nbsp;: elles sont sur pass.sports.gouv.fr.</p>
+  </div>
+</section>
+
+<!-- ===================================================================== FORM -->
+<section class="sec sec-blue" id="inscription" aria-labelledby="join-title" tabindex="-1">
+  <div class="wrap">
+    <header class="sec-head reveal">
+      <p class="kicker kicker-sun">On t’attend</p>
+      <h2 id="join-title">Écris au club</h2>
+      <p class="lead needs-js">Remplis ces quelques lignes&nbsp;: le site prépare ton message, et c’est toi qui l’envoies depuis ta messagerie. Rien n’est enregistré ni envoyé par cette page.</p>
+    </header>
+
+    <p class="result-note" id="game-result-note" role="status" aria-live="polite" hidden></p>
+
+    <div class="join needs-js">
+      <form class="join-form" id="join-form" novalidate>
+        <div class="field">
+          <label for="f-name">Ton prénom</label>
+          <input id="f-name" name="name" type="text" autocomplete="given-name" maxlength="40" required aria-describedby="f-name-err">
+          <p class="field-err" id="f-name-err" hidden>Écris ton prénom pour que le club sache à qui répondre.</p>
+        </div>
+
+        <fieldset class="field field-who">
+          <legend>C’est pour qui&nbsp;?</legend>
+          <label class="pill"><input type="radio" name="who" value="moi" checked> <span>Pour moi</span></label>
+          <label class="pill"><input type="radio" name="who" value="enfant"> <span>Pour mon enfant</span></label>
+        </fieldset>
+
+        <div class="field">
+          <label for="f-group">Le groupe qui t’intéresse</label>
+          <select id="f-group" name="group">
+            <option value="">Je ne sais pas encore</option>
+            <option value="baby">BabyHand (3 à 5 ans)</option>
+            <option value="ecole">École de hand (6 à 10 ans)</option>
+            <option value="jeunes">Équipe jeunes (après 10 ans)</option>
+            <option value="seniors">Seniors (plus de 16 ans)</option>
+            <option value="loisir">Loisir adultes</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="f-contact">Comment te répondre&nbsp;? <span class="hint">Un e-mail ou un numéro de téléphone</span></label>
+          <input id="f-contact" name="contact" type="text" autocomplete="email" maxlength="80" required aria-describedby="f-contact-err">
+          <p class="field-err" id="f-contact-err" hidden>Laisse un e-mail ou un numéro, sinon le club ne pourra pas te répondre.</p>
+        </div>
+
+        <div class="field">
+          <label for="f-message">Ton message <span class="hint">Facultatif</span></label>
+          <textarea id="f-message" name="message" rows="3" maxlength="600" placeholder="Une question, un jour qui t’arrange, ton expérience du hand…"></textarea>
+        </div>
+
+        <div class="field field-check">
+          <label class="check"><input id="f-consent" name="consent" type="checkbox" required aria-describedby="f-consent-err"> <span>J’accepte que le club utilise ces informations pour me répondre.</span></label>
+          <p class="field-err" id="f-consent-err" hidden>Coche cette case pour préparer ton message.</p>
+        </div>
+
+        <p class="minor-note">Tu as moins de 18 ans&nbsp;? Écris ce message avec un de tes parents.</p>
+
+        <div class="join-actions">
+          <button type="submit" class="btn btn-big btn-sun" id="mail-btn">Ouvrir ma messagerie</button>
+          <button type="button" class="btn btn-big btn-line-dark" id="copy-btn">Copier le message</button>
+        </div>
+        <p class="form-status" id="form-status" role="status" aria-live="polite"></p>
+        <a id="mail-link" class="visually-hidden" href="#inscription" tabindex="-1" aria-hidden="true">Ouvrir ma messagerie</a>
+      </form>
+
+      <div class="letter">
+        <p class="letter-title">Ton message, tel qu’il partira</p>
+        <p class="letter-to" id="msg-to"></p>
+        <pre class="letter-body" id="msg-preview" tabindex="0" role="group" aria-label="Aperçu du message préparé"></pre>
+        <p class="letter-foot">Tu pourras encore le modifier dans ta messagerie avant de l’envoyer.</p>
+      </div>
+    </div>
+
+    <div class="channels needs-js" id="channels-box" hidden>
+      <p class="channels-title">Tu préfères un autre moyen&nbsp;?</p>
+      <ul class="channels-list" id="channels"></ul>
+    </div>
+
+    <noscript>
+      <div class="channels">
+        <p class="channels-title">Pour écrire au club</p>
+        <p>Le formulaire a besoin de JavaScript. Tu peux contacter le club directement&nbsp;:</p>
+        <ul class="channels-list">
+          <li><a class="chan" href="https://www.facebook.com/p/Martinique-Universit%C3%A9-Club-Handball-100061523032243/" rel="noopener noreferrer">La page Facebook du club</a></li>
+          <li><a class="chan" href="https://www.helloasso.com/associations/martinique-universite-club-handball" rel="noopener noreferrer">La page HelloAsso du club (adhésion en ligne)</a></li>
+          <li><a class="chan" href="mailto:muchandball972@gmail.com">muchandball972@gmail.com</a></li>
+        </ul>
+      </div>
+    </noscript>
+  </div>
+</section>
+
+<!-- ===================================================================== FAQ -->
+<section class="sec" id="questions" aria-labelledby="faq-title">
+  <div class="wrap wrap-narrow">
+    <header class="sec-head reveal">
+      <p class="kicker">Avant de te lancer</p>
+      <h2 id="faq-title">Tes questions</h2>
+    </header>
+    <div class="faq">
+      <details class="reveal">
+        <summary>Je n’ai jamais joué. C’est gênant&nbsp;?</summary>
+        <p>Pas du tout, tout le monde a commencé un jour. Une séance d’essai est possible, en accord avec le club&nbsp;: tu viens, tu joues, et tu décides ensuite.</p>
+      </details>
+      <details class="reveal">
+        <summary>J’ai 30, 40, 50 ans. C’est trop tard&nbsp;?</summary>
+        <p>Non. Le handball se pratique aussi en loisir, entre adultes, pour le plaisir et sans championnat. Demande au club s’il a un groupe loisir ouvert cette saison, ou quel groupe te correspond.</p>
+      </details>
+      <details class="reveal">
+        <summary>À partir de quel âge un enfant peut-il commencer&nbsp;?</summary>
+        <p>Au handball, le BabyHand accueille les enfants de 3 à 5&nbsp;ans, puis l’école de hand ceux de 6 à 10&nbsp;ans. Tous les clubs n’ouvrent pas tous les groupes&nbsp;: demande au <span data-club="short">MUC</span> ceux qui existent cette saison.</p>
+      </details>
+      <details class="reveal">
+        <summary>Les filles jouent aussi&nbsp;?</summary>
+        <p>Bien sûr. Le handball se joue chez les filles comme chez les garçons, à tous les âges. Dans le jeu de ce site, tu choisis d’ailleurs l’équipe féminine ou l’équipe masculine.</p>
+      </details>
+      <details class="reveal">
+        <summary>Combien ça coûte&nbsp;?</summary>
+        <p data-club-unless="fees">Le tarif est fixé par le club pour chaque saison&nbsp;: demande-le en lui écrivant. Le Pass’Sport, une aide de l’État, peut réduire le prix pour les jeunes qui y ont droit (conditions sur pass.sports.gouv.fr).</p>
+        <p data-club-if="fees" hidden><span data-club="fees"></span> Le Pass’Sport, une aide de l’État, peut réduire le prix pour les jeunes qui y ont droit (conditions sur pass.sports.gouv.fr).</p>
+      </details>
+      <details class="reveal">
+        <summary>Quels papiers faut-il pour la licence&nbsp;?</summary>
+        <p>La demande de licence se fait avec le club. Pour une première licence, un adulte fournit un certificat médical et un mineur remplit un questionnaire de santé. Le club t’indique le reste des pièces à fournir.</p>
+      </details>
+      <details class="reveal">
+        <summary>Où et quand ont lieu les entraînements&nbsp;?</summary>
+        <p>Au <span data-club="place.venue">Hall des sports du campus universitaire de Schoelcher</span>. <span data-club-unless="trainings">Pour les jours et les heures, demande au club&nbsp;: ils dépendent du groupe et changent d’une saison à l’autre.</span><span data-club-if="trainings" hidden>Les horaires sont dans la partie «&nbsp;Le club&nbsp;» de cette page.</span></p>
+      </details>
+      <details class="reveal">
+        <summary>Qu’est-ce qu’il faut apporter à la première séance&nbsp;?</summary>
+        <p>Une tenue de sport, des chaussures propres pour la salle et de l’eau. Pour le reste, le club te dira ce qu’il faut.</p>
+      </details>
+      <details class="reveal">
+        <summary>Le jeu, il marche sur mon téléphone&nbsp;?</summary>
+        <p>Oui&nbsp;: il se joue dans le navigateur, sans rien installer, avec des commandes tactiles sur téléphone et le clavier sur ordinateur. Il règle la qualité de l’image tout seul selon ton appareil. Sur un téléphone ancien, il peut mettre un moment à se charger.</p>
+      </details>
+      <details class="reveal">
+        <summary>Ce site garde-t-il mes données&nbsp;?</summary>
+        <p>Non. Il n’y a ni cookie, ni traceur, ni compte. Le formulaire n’envoie rien tout seul&nbsp;: il prépare un message que tu envoies toi-même depuis ta messagerie.</p>
+      </details>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================================== LAST CALL -->
+<section class="last" aria-labelledby="last-title">
+  <div class="wrap last-in reveal">
+    <h2 id="last-title">Le plus dur, c’est de pousser la porte du hall.</h2>
+    <p>Après, tu as une équipe.</p>
+    <div class="hero-actions">
+      <a class="btn btn-big btn-navy" href="#inscription">Rejoindre le club</a>
+      <button type="button" class="btn btn-big btn-line-dark" data-play>Jouer un match</button>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<!-- ===================================================================== FOOTER -->
+<footer class="foot page">
+  <div class="wrap foot-grid">
+    <div>
+      <p class="foot-brand"><span class="mono" aria-hidden="true"><span data-club="short">MUC</span></span> <strong data-club="name">Martinique Université Club Handball</strong></p>
+      <p><span data-club="place.venue">Hall des sports du campus universitaire de Schoelcher</span><br><span data-club="place.postcode">97233</span> <span data-club="place.city">Schoelcher</span>, Martinique</p>
+    </div>
+    <div>
+      <p class="foot-title">Le club en ligne</p>
+      <ul class="foot-links" id="foot-links">
+        <li class="foot-static"><a href="https://www.facebook.com/p/Martinique-Universit%C3%A9-Club-Handball-100061523032243/" rel="noopener noreferrer">Facebook</a></li>
+        <li class="foot-static"><a href="https://www.helloasso.com/associations/martinique-universite-club-handball" rel="noopener noreferrer">HelloAsso</a></li>
+      </ul>
+    </div>
+    <div>
+      <p class="foot-title">Ce site</p>
+      <p>Ni cookie, ni traceur, ni publicité. Les joueuses et joueurs du jeu sont imaginaires.</p>
+      <details class="credits">
+        <summary>Crédits</summary>
+        <p>Jeu et site originaux, réalisés pour le club. Corps des joueurs dérivés des modèles du projet MakeHuman, placés dans le domaine public (CC0). Mouvements issus de la base de capture de mouvement du Graphics Lab de l’université Carnegie Mellon&nbsp;: <span lang="en">The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.</span> Moteur 3D three.js (licence MIT). Polices Barlow et Barlow Condensed (SIL Open Font License).</p>
+      </details>
+    </div>
+  </div>
+</footer>
+
+<!-- ===================================================================== GAME OVERLAY -->
+<div class="game" id="game-overlay" role="dialog" aria-modal="true" aria-label="Jeu de handball" hidden>
+  <div class="game-stage" id="game-stage"></div>
+  <div class="game-wait page" id="game-wait">
+    <div class="game-wait-box">
+      <div class="bounce" aria-hidden="true"><span></span></div>
+      <p class="game-wait-title" id="game-wait-title" tabindex="-1">Le jeu se charge…</p>
+      <p class="game-wait-text" id="game-wait-text">Les joueuses et les joueurs s’échauffent. Sur une petite connexion, ça peut prendre un moment.</p>
+      <div class="game-wait-actions">
+        <button type="button" class="btn btn-sun" id="game-retry" hidden>Réessayer</button>
+        <a class="btn btn-glass" id="game-join" href="#inscription" hidden>Rejoindre le club</a>
+        <button type="button" class="btn btn-glass" id="game-close">Fermer</button>
+      </div>
+    </div>
+  </div>
+  <button type="button" class="game-x" id="game-x" aria-label="Quitter le jeu" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+  </button>
+</div>
+
+</body>
+</html>

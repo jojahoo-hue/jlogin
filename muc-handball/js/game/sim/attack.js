@@ -2,7 +2,7 @@
 // line), ball circulation with engagement runs, drives into gaps, shots, fast breaks.
 
 import { ARM, STANCE, COURT, goalDistance, pointAtGoalDistance } from './contracts.js';
-import { PLAN, clamp } from './state.js';
+import { PLAN, clamp, hyp } from './state.js';
 import { moveTo, facePoint } from './motion.js';
 import { orderPass, orderShot, setShotAim, startDribble } from './actions.js';
 import { shotQuality, bestPass, pressure, arcOf, arcPoint, ringIndex, segDist } from './team.js';
@@ -24,7 +24,7 @@ function nearestDefenderAhead(M, p, side) {
     const dx = o.x - p.x;
     const dz = o.z - p.z;
     if (dx * side < -0.2) continue;
-    const d = Math.hypot(dx, dz);
+    const d = hyp(dx, dz);
     if (d < best) best = d;
   }
   return best;
@@ -36,7 +36,7 @@ export function chooseAim(M, p) {
   const gk = M.players[p.team === 0 ? 7 : 0];
   let bestH = 0, bestV = 0, bestS = -1e9;
   for (let i = 0; i < 6; i++) {
-    const h = i < 2 ? -0.9 : i < 4 ? 0.9 : (i === 4 ? -0.25 : 0.25);
+    const h = i < 2 ? -0.82 : i < 4 ? 0.82 : (i === 4 ? -0.25 : 0.25);
     const v = i === 4 || i === 5 ? -0.95 : i & 1 ? 0.88 : -0.9;
     // Shooting from an angle: the far post is open, the near post is the keeper's.
     const far = Math.abs(p.z) > 3 ? (h * p.z < 0 ? 0.25 : -0.15) : 0;
@@ -76,7 +76,7 @@ function shooting(M, p, dt) {
   if (p.aiFlag === 1) { if (p.aiT <= 0) p.release = true; return; }
   if (p.aiFlag === 3 && p.aiT <= 0) { p.jumpNow = true; return; }
   // Running to the line: if the run died (planted, blocked), jump or throw from where we are.
-  if (p.planted || (p.chargeT > 0.9 && Math.hypot(p.vx, p.vz) < 2.2)) p.jumpNow = true;
+  if (p.planted || (p.chargeT > 0.9 && hyp(p.vx, p.vz) < 2.2)) p.jumpNow = true;
 }
 
 function findGap(M, p, side, out) {
@@ -89,7 +89,7 @@ function findGap(M, p, side, out) {
     let tz = p.z + Math.sin(a) * 3.2;
     if (Math.abs(tz) > 9 || side * tx > 19.5) continue;
     if (goalDistance(tx, tz, side) < 6.6) { pointAtGoalDistance(tx, tz, side, 6.6, _pt); tx = _pt.x; tz = _pt.z; }
-    if (Math.hypot(tx - p.x, tz - p.z) < 1.4) continue;
+    if (hyp(tx - p.x, tz - p.z) < 1.4) continue;
     let clr = 9;
     for (let i = 0; i < 14; i++) {
       const o = M.players[i];
@@ -108,12 +108,13 @@ function decide(M, p, gd, side, forced) {
   const sk = M.skill[p.team];
   // Quality of a jump shot released about a metre closer to the goal.
   const lead = gd > 7 ? 1.1 : 0.4;
-  const gl = Math.hypot(side * 20 - p.x, p.z) || 1;
+  const gl = hyp(side * 20 - p.x, p.z) || 1;
   const q = shotQuality(M, p.team, p.x + ((side * 20 - p.x) / gl) * lead, p.z - (p.z / gl) * lead);
-  const urgency = clamp((B.possT - 4.5) / 8, 0, 1) + (M.passiveWarn ? 0.4 : 0) + (B.breakT > 0 ? 0.25 : 0);
-  const thr = sk.shootThr - 0.34 * urgency + (M.rng() - 0.5) * 0.12;
+  const wingQ = (p.role === 'LW' || p.role === 'RW') && nearestDefenderAhead(M, p, side) < 1.7 ? 0.35 : 1;
+  const urgency = clamp((B.possT - 6.5) / 8, 0, 1) + (M.passiveWarn ? 0.4 : 0) + (B.breakT > 0 ? 0.4 : 0);
+  const thr = sk.shootThr - 0.36 * urgency + (M.rng() - 0.5) * 0.12;
   const must = forced || (M.passesLeft !== null && M.passesLeft <= 1) || B.possT > 15;
-  if (gd < 12.5 && (q > thr || (must && q > 0.04))) {
+  if (gd < 12.5 && (q * wingQ > thr || (must && q > 0.04))) {
     if (beginShot(M, p, gd, side)) return;
   }
   if (!p.gathered && gd > 7.4 && M.rng() < (must ? 0.9 : 0.42) && findGap(M, p, side, _pt)) {
@@ -162,7 +163,7 @@ export function carrier(M, p, dt) {
       p.aiMode = MODE.LOOK;
       p.aiT = sk.think * (0.55 + 0.9 * M.rng());
       // Fix a defender: a couple of steps towards the goal.
-      const gl = Math.hypot(side * 20 - p.x, p.z) || 1;
+      const gl = hyp(side * 20 - p.x, p.z) || 1;
       const adv = gd > 9.2 ? 1.6 : 0.5;
       p.aiX = p.x + ((side * 20 - p.x) / gl) * adv;
       p.aiZ = p.z - (p.z / gl) * adv;
@@ -173,7 +174,7 @@ export function carrier(M, p, dt) {
     case MODE.ADVANCE: {
       const lane = clamp(p.z * 0.75, -6, 6);
       moveTo(p, side * (COURT.halfLength - 10.5), lane, B.breakT > 0 ? p.top : p.top * 0.8, 0.5);
-      if (p.arm === ARM.CARRY && !p.gathered && Math.hypot(p.vx, p.vz) > 1.5) startDribble(M, p);
+      if (p.arm === ARM.CARRY && !p.gathered && hyp(p.vx, p.vz) > 1.5) startDribble(M, p);
       if (B.breakT > 0 && gd < 9.5 && (press > 2.2 || gd < 8)) { if (beginShot(M, p, gd, side)) return; }
       if (p.aiT <= 0) {
         p.aiT = 0.3;
@@ -196,7 +197,7 @@ export function carrier(M, p, dt) {
     case MODE.DRIVE: {
       moveTo(p, p.aiX, p.aiZ, p.top, 0.3);
       if (p.arm === ARM.CARRY && !p.gathered) startDribble(M, p);
-      const done = Math.hypot(p.aiX - p.x, p.aiZ - p.z) < 0.6;
+      const done = hyp(p.aiX - p.x, p.aiZ - p.z) < 0.6;
       if (p.aiT <= 0 || done || press < 1.2) {
         p.aiFlag += 2;
         decide(M, p, gd, side, press < 1.2 && gd < 8.5);
@@ -253,13 +254,13 @@ export function offBall(M, p, dt) {
   }
   const x = side * (COURT.halfLength - g);
   const z = clamp(s * side, -9.3, 9.3);
-  const dist = Math.hypot(x - p.x, z - p.z);
+  const dist = hyp(x - p.x, z - p.z);
   moveTo(p, x, z, dist > 3.5 ? p.top : p.top * 0.62, 0.25);
-  if (dist < 2.5 || (Math.hypot(p.tvx, p.tvz) < 2.4)) facePoint(p, b.x, b.z);
+  if (dist < 2.5 || (hyp(p.tvx, p.tvz) < 2.4)) facePoint(p, b.x, b.z);
 }
 
 function d0(p, pt) {
-  return Math.hypot(pt.x - p.x, pt.z - p.z);
+  return hyp(pt.x - p.x, pt.z - p.z);
 }
 
 /** Starts or ends the fast break of a team that just won the ball. */

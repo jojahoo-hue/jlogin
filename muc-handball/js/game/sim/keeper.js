@@ -3,8 +3,8 @@
 // then distribution of the ball.
 
 import { ARM, STANCE, BALL_STATE, PHASE, COURT, goalDistance } from './contracts.js';
-import { BODY, ARM_REACH, LEG_REACH, worldToLocal } from './body.js';
-import { KIND, PLAN, GRAVITY, setArm, setStance, setAim, gauss, clamp } from './state.js';
+import { BODY, LIMB, ARM_REACH, LEG_REACH, worldToLocal } from './body.js';
+import { KIND, PLAN, GRAVITY, setArm, setStance, setAim, gauss, clamp, hyp, hyp3 } from './state.js';
 import { predictAtX } from './ballphys.js';
 import { moveTo, facePoint } from './motion.js';
 import { orderPass } from './actions.js';
@@ -12,6 +12,8 @@ import { chase, laneClearance, ballInArea } from './team.js';
 
 const _pr = { y: 0, z: 0, t: 0 };
 const _loc = [0, 0, 0];
+const DIVE_ACC = 13; // m/s2
+const LIMB_SPEED = 3.0; // nominal m/s of a reaching hand or foot (the ease-out makes the start faster)
 
 function findShooter(M, p) {
   for (let i = (1 - p.team) * 7; i < (1 - p.team) * 7 + 7; i++) {
@@ -26,9 +28,12 @@ export function commitSave(M, p, planeX, y, z, t, diveSpeed) {
   const sc = p.scale;
   y = Math.max(0.12, y);
   setAim(p, planeX, y, z);
-  setArm(p, ARM.REACH, clamp(t * 0.8, 0.09, 0.24));
-  p.armHold = 0.7;
   const a = worldToLocal(p, planeX, y, z, _loc);
+  // The limb needs time to travel: a far target reached late is a ball missed.
+  const rest = a[1] < 0.8 ? LIMB.footRest : LIMB.handReady;
+  const travel = hyp3(a[0] - rest[0], a[1] - rest[1], Math.abs(a[2]) - rest[2]) * sc;
+  setArm(p, ARM.REACH, clamp(0.06 + travel / LIMB_SPEED, 0.1, 0.42));
+  p.armHold = 0.75;
   const side = a[2] >= 0 ? 1 : -1;
   const low = a[1] < 0.8;
   const oy = low ? BODY.hipY : BODY.shoulderY;
@@ -38,7 +43,7 @@ export function commitSave(M, p, planeX, y, z, t, diveSpeed) {
   const dzl = a[2] - oz;
   let needLat = 0;
   let needUp = 0;
-  if (Math.hypot(a[0], dy, dzl) > maxLen) {
+  if (hyp3(a[0], dy, dzl) > maxLen) {
     const upMax = oy + maxLen * 0.92;
     if (a[1] > upMax) needUp = (a[1] - upMax) * sc;
     const dyEff = Math.min(Math.abs(dy), maxLen * 0.92);
@@ -49,7 +54,8 @@ export function commitSave(M, p, planeX, y, z, t, diveSpeed) {
   p.gkT = 0;
   if (needLat < 0.06 && needUp <= 0) return;
   const tt = Math.max(0.08, t - 0.02);
-  const v = clamp((needLat / tt) * 1.15, 1.2, diveSpeed);
+  // The body needs time to get going: the mean speed over the dive is bounded by the push-off.
+  const v = Math.min(clamp((needLat / tt) * 1.15, 1.0, diveSpeed), Math.max(1.0, 0.5 * DIVE_ACC * tt + 0.6));
   const rx = -Math.sin(p.facing) * side;
   const rz = Math.cos(p.facing) * side;
   const high = needUp > 0 || (y > 0.9 && needLat > 0.3);
@@ -67,7 +73,7 @@ function distribute(M, p, dt) {
   moveTo(p, own * (COURT.halfLength - 2.2), clamp(p.z, -1.5, 1.5), 3, 0.3);
   facePoint(p, 0, 0);
   if (p.plan !== PLAN.NONE || p.arm === ARM.THROW) return;
-  if (p.gkT < 0.45 || own * p.x > COURT.halfLength - 0.9) return;
+  if (p.gkT < 0.4 || own * p.x > COURT.halfLength - 0.9) return;
   // Fast break: the most advanced team-mate with a free lane; otherwise the closest back.
   let best = -1;
   let bestV = -1e9;
@@ -75,10 +81,10 @@ function distribute(M, p, dt) {
   for (let i = p.team * 7 + 1; i < p.team * 7 + 7; i++) {
     const q = M.players[i];
     if (!q.onCourt || q.inArea) continue;
-    const d = Math.hypot(q.x - p.x, q.z - p.z);
+    const d = hyp(q.x - p.x, q.z - p.z);
     if (d < 4 || d > 30) continue;
     const clr = laneClearance(M, p.team, p.x, p.z, q.x + q.vx * 0.5, q.z + q.vz * 0.5, 16);
-    if (clr < 0.9) continue;
+    if (clr < 0.6) continue;
     const adv = side * q.x; // how far up the court
     let v = Math.min(clr, 3) * 0.3 - d * 0.03;
     if (B.breakT > 0) v += adv * 0.09;
@@ -87,12 +93,12 @@ function distribute(M, p, dt) {
     if (v > bestV) { bestV = v; best = i; }
   }
   if (best >= 0) orderPass(M, p, best);
-  else if (p.gkT > 2.2) {
+  else if (p.gkT > 1.3) {
     // Nobody free: the nearest team-mate anyway.
     let bd = 1e9;
     for (let i = p.team * 7 + 1; i < p.team * 7 + 7; i++) {
       const q = M.players[i];
-      const d = Math.hypot(q.x - p.x, q.z - p.z);
+      const d = hyp(q.x - p.x, q.z - p.z);
       if (q.onCourt && d > 4 && d < bd) { bd = d; best = i; }
     }
     if (best >= 0) orderPass(M, p, best);
@@ -108,7 +114,9 @@ export function keeper(M, p, dt) {
   const gx = own * COURT.halfLength;
 
   if (p.stance === STANCE.DOWN) {
-    if (p.stanceT >= p.stanceDur) { setStance(p, STANCE.GK_READY); p.gkState = 0; }
+    p.holdT = 0;
+    p.gkT = 0;
+    if (p.stanceT >= p.stanceDur) { setStance(p, p.hasBall || M.phase !== PHASE.PLAY ? STANCE.FREE : STANCE.GK_READY); p.gkState = 0; }
     return;
   }
   if (p.stance === STANCE.DIVE) {
@@ -117,9 +125,12 @@ export function keeper(M, p, dt) {
       if (p.arm === ARM.REACH) setArm(p, ARM.FREE);
       p.gkState = 0;
     }
+    p.holdT = 0;
+    p.gkT = 0;
     return;
   }
   if (p.hasBall) {
+    if (p.gkState !== 5) { p.gkState = 5; p.gkT = 0; }
     if (p.stance !== STANCE.FREE) setStance(p, STANCE.FREE);
     if (M.phase === PHASE.PLAY) distribute(M, p, dt);
     return;
@@ -147,7 +158,8 @@ export function keeper(M, p, dt) {
     p.gkT = 0;
     const gd = goalDistance(shooter.x, shooter.z, own);
     p.gkRead = M.rng() < sk.gkRead * (gd > 8 ? 1 : 0.6);
-    p.gkDelay = sk.gkDelay * (0.85 + 0.3 * M.rng()) * (p.gkRead ? 0.4 : 1);
+    const late = M.rng();
+    p.gkDelay = sk.gkDelay * (0.9 + 0.2 * M.rng() + 0.4 * late * late * late) * (p.gkRead ? 0.25 : 1);
     p.gkState = 1;
   } else if (!shooter && p.gkState === 1) {
     p.gkState = 0;
@@ -163,10 +175,13 @@ export function keeper(M, p, dt) {
         const y = _pr.y + gauss(M) * noise * 0.8;
         const z = _pr.z + gauss(M) * noise;
         const t = _pr.t;
+        const zRaw = _pr.z;
         // Clearly wide or over: let it go.
         const wide = predictAtX(b, gx, _pr) && (Math.abs(_pr.z) > 1.85 || _pr.y > 2.45);
-        if (!wide) commitSave(M, p, planeX, y, z, t, sk.gkDive);
-        else { p.gkState = 2; p.gkT = 0; }
+        if (wide) { p.gkState = 2; p.gkT = 0; } else if (t > 0.4) {
+          // A shot from far away leaves time to step across before reaching for it.
+          moveTo(p, p.x, clamp(zRaw, -1.4, 1.4), 3.4, 0.05);
+        } else commitSave(M, p, planeX, y, z, t, sk.gkDive);
       } else { p.gkState = 2; p.gkT = 0; }
     }
     facePoint(p, b.x, b.z);
@@ -179,7 +194,7 @@ export function keeper(M, p, dt) {
   let fx = threat ? B.focusX : b.x;
   let fz = threat ? B.focusZ : b.z;
   if (shooter) { fx = shooter.x; fz = shooter.z; }
-  const bd = Math.hypot(fx - gx, fz);
+  const bd = hyp(fx - gx, fz);
   let depth;
   if (!threat && bd > 18) depth = 3.6;
   else depth = 0.85 + 0.55 * clamp((bd - 6) / 6, 0, 1);

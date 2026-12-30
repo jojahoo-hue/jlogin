@@ -49,11 +49,11 @@ FACE_CONTROLS = [
     ('head-diamond', ['head/head-diamond'], None, 0.5),
     ('head-fat', ['head/head-fat-incr'], ['head/head-fat-decr'], 0.45),
     ('head-depth', ['head/head-scale-depth-incr'], ['head/head-scale-depth-decr'], 0.45),
-    ('forehead', ['forehead/forehead-scale-vert-incr'], ['forehead/forehead-scale-vert-decr'], 0.6),
+    ('forehead', ['forehead/forehead-scale-vert-incr'], ['forehead/forehead-scale-vert-decr'], 0.35),
     ('forehead-nubian', ['forehead/forehead-nubian-incr'], ['forehead/forehead-nubian-decr'], 0.5),
     ('temple', ['forehead/forehead-temple-incr'], ['forehead/forehead-temple-decr'], 0.5),
     ('brow-height', ['eyebrows/eyebrows-trans-up'], ['eyebrows/eyebrows-trans-down'], 0.5),
-    ('brow-angle', ['eyebrows/eyebrows-angle-up'], ['eyebrows/eyebrows-angle-down'], 0.4),
+    ('brow-angle', ['eyebrows/eyebrows-angle-up'], ['eyebrows/eyebrows-angle-down'], 0.22),
     ('eye-size', ['eyes/l-eye-scale-incr', 'eyes/r-eye-scale-incr'], ['eyes/l-eye-scale-decr', 'eyes/r-eye-scale-decr'], 0.4),
     ('eye-spacing', ['eyes/l-eye-trans-out', 'eyes/r-eye-trans-out'], ['eyes/l-eye-trans-in', 'eyes/r-eye-trans-in'], 0.45),
     ('eye-height', ['eyes/l-eye-trans-up', 'eyes/r-eye-trans-up'], ['eyes/l-eye-trans-down', 'eyes/r-eye-trans-down'], 0.4),
@@ -78,7 +78,7 @@ FACE_CONTROLS = [
     ('chin-width', ['chin/chin-width-incr'], ['chin/chin-width-decr'], 0.6),
     ('chin-height', ['chin/chin-height-incr'], ['chin/chin-height-decr'], 0.5),
     ('chin-prominent', ['chin/chin-prominent-incr'], ['chin/chin-prominent-decr'], 0.5),
-    ('jaw', ['chin/chin-bones-incr'], ['chin/chin-bones-decr'], 0.6),
+    ('jaw', ['chin/chin-bones-incr'], ['chin/chin-bones-decr'], 0.45),
     ('jaw-drop', ['chin/chin-jaw-drop-incr'], ['chin/chin-jaw-drop-decr'], 0.4),
     ('ear-size', ['ears/l-ear-scale-incr', 'ears/r-ear-scale-incr'], ['ears/l-ear-scale-decr', 'ears/r-ear-scale-decr'], 0.5),
     ('ear-wing', ['ears/l-ear-wing-incr', 'ears/r-ear-wing-incr'], ['ears/l-ear-wing-decr', 'ears/r-ear-wing-decr'], 0.4),
@@ -100,6 +100,26 @@ BODY_CONTROLS = [
 ]
 
 
+# Detail targets added to the reference athlete of each category: a slightly smaller head and longer
+# legs than the MakeHuman default (athletic proportions), softer features for the women.
+REF_DETAILS = {
+    'F': [
+        ('head/head-scale-vert-decr', 0.16), ('head/head-scale-horiz-decr', 0.16), ('head/head-scale-depth-decr', 0.16),
+        ('measure/measure-upperleg-height-incr', 0.18), ('measure/measure-lowerleg-height-incr', 0.18),
+        ('chin/chin-bones-decr', 0.35), ('chin/chin-width-decr', 0.25), ('neck/neck-scale-horiz-decr', 0.35),
+        ('mouth/mouth-upperlip-volume-incr', 0.2), ('mouth/mouth-lowerlip-volume-incr', 0.2),
+        ('eyes/l-eye-scale-incr', 0.2), ('eyes/r-eye-scale-incr', 0.2),
+        ('eyebrows/eyebrows-trans-up', 0.2), ('cheek/l-cheek-bones-incr', 0.2), ('cheek/r-cheek-bones-incr', 0.2),
+        ('nose/nose-scale-horiz-decr', 0.12),
+    ],
+    'M': [
+        ('head/head-scale-vert-decr', 0.16), ('head/head-scale-horiz-decr', 0.16), ('head/head-scale-depth-decr', 0.16),
+        ('measure/measure-upperleg-height-incr', 0.15), ('measure/measure-lowerleg-height-incr', 0.15),
+        ('measure/measure-shoulder-dist-incr', 0.15),
+    ],
+}
+
+
 def category_model(src, cat):
     """-> dict(ref=float[N,3] in dm, axes=[(name, delta)], controls=[dict])."""
     g = 'female' if cat == 'F' else 'male'
@@ -116,7 +136,9 @@ def category_model(src, cat):
 
     # Reference athlete: mostly African-Caribbean features, clearly trained, lean.
     ref = base + 0.80 * african + 0.14 * caucasian + 0.06 * asian
-    ref = ref + (0.55 if cat == 'F' else 0.6) * muscle + 0.12 * lean + 0.35 * ideal
+    ref = ref + (0.42 if cat == 'F' else 0.72) * muscle + 0.12 * lean + 0.35 * ideal
+    for rel, w in REF_DETAILS[cat]:
+        ref = ref + w * t(rel)
     if cat == 'F':
         # Sports-bra silhouette: smaller, firmer bust than the default.
         ref = ref + 0.45 * t('breast/female-young-averagemuscle-averageweight-mincup-averagefirmness')
@@ -138,7 +160,6 @@ def category_model(src, cat):
     add_control('muscle', 'macro', muscle, None, 1.0)
     add_control('weight', 'macro', heavy, lean, 1.0)
     add_control('mixed', 'macro', caucasian - african, None, 1.0)
-    add_control('asian', 'macro', asian - african, None, 1.0)
     add_control('tall', 'macro', tall, None, 1.0)
     for name, pos, neg, amp in BODY_CONTROLS:
         add_control(name, 'body', sum(t(p) for p in pos), None if neg is None else sum(t(p) for p in neg), amp)

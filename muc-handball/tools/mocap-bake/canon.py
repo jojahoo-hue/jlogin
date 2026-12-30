@@ -155,7 +155,34 @@ def convert(b, fps=SRC_FPS, smooth=1.2):
     t.hip_half = 0.5 * np.linalg.norm(hipj[0, 0] - hipj[0, 1])
     t.ankle_h = estimate_ankle_height(t)
     t.frames = F
+    t.foot_fix = calibrate_feet(t)
     return t
+
+
+def calibrate_feet(t, dead_zone=5.0, limit=60.0):
+    """Some subjects' skeletons put the ankle joint so low that the foot bone points upwards when the foot is
+    flat on the floor. Measures the pitch of the canonical foot while each foot rests flat and, when it is
+    clearly off, re-bases the joint so that a flat foot is the T-pose foot. Returns the corrections in degrees
+    {joint: angle} (0 inside the dead zone or when the clip has no resting foot)."""
+    fix = {}
+    for s, side in enumerate('LR'):
+        av = np.linalg.norm(np.gradient(t.ankle[:, s], axis=0), axis=1) * t.fps
+        bv = np.linalg.norm(np.gradient(t.ball[:, s], axis=0), axis=1) * t.fps
+        sel = (t.ankle[:, s, 1] < t.ankle_h[s] + 0.012) & (av < 0.15) & (bv < 0.15)
+        for name, ref in (('foot' + side, FOOT_VEC),):
+            j = IDX[name]
+            fix[name] = 0.0
+            if sel.sum() < 12:
+                continue
+            d = quat_to_mat(t.q[sel, j]) @ normalize(ref)
+            pitch = np.degrees(np.arctan2(d[:, 1], np.hypot(d[:, 0], d[:, 2])))
+            want = np.degrees(np.arctan2(ref[1], np.hypot(ref[0], ref[2])))
+            delta = float(np.median(pitch) - want)
+            if dead_zone < abs(delta) < limit:
+                # Rotating about the T-pose lateral axis (+X) by a positive angle brings the toes down.
+                t.q[:, j] = quat_mul(t.q[:, j], mat_to_quat(rot_x(delta)))
+                fix[name] = round(delta, 1)
+    return fix
 
 
 def mirror_tracks(t):
@@ -257,6 +284,15 @@ def level_foot(q, ankle, side, floor_ball=BALL_H, floor_toe=0.012):
         q[need, jf] = mat_to_quat(fix @ Mf[need])
     Mf = quat_to_mat(q[:, jf])
     ball = ankle + Mf @ BONE[jf]
+    # Toes: the capture's toe joints are unreliable, so they follow the foot and bend up where the heel is
+    # raised over a ball of the foot that is on (or near) the floor.
+    sole = Mf @ np.array([0.0, 0.0, 1.0])
+    down = np.maximum(0.0, -np.arcsin(np.clip(sole[:, 1], -1, 1)))
+    w = np.clip((0.10 - ball[:, 1]) / 0.06, 0.0, 1.0)
+    w = w * w * (3 - 2 * w)
+    bend = np.minimum(w * down, np.radians(60.0))
+    qb = np.stack([np.sin(-bend / 2), np.zeros_like(bend), np.zeros_like(bend), np.cos(-bend / 2)], axis=1)
+    q[:, jt] = quat_mul(q[:, jf], qb)
     Mt = quat_to_mat(q[:, jt])
     v = Mt @ BONE[jt]
     want_y = np.maximum(v[:, 1], np.minimum(floor_toe - ball[:, 1], TOE_LEN * 0.98))

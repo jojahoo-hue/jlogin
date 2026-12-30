@@ -2,7 +2,7 @@
 // dribble, the attack stopped by a free throw, a clear chance destroyed (7 m), charging.
 
 import { ARM, STANCE, EVT, PHASE, RESTART, COURT, goalDistance } from './contracts.js';
-import { PLAN, emit, setArm, setAim } from './state.js';
+import { PLAN, emit, setArm, setAim, hyp } from './state.js';
 import { knockLoose } from './handling.js';
 import { startRestart, freeThrowSpot, suspend } from './rules.js';
 import { segDist, _seg } from './team.js';
@@ -13,7 +13,7 @@ function defensiveFoul(M, d, c) {
   const side = M.dir[c.team];
   const gd = goalDistance(c.x, c.z, side);
   let clear = false;
-  if (gd < 9 && (c.plan === PLAN.SHOT || gd < 7.6)) {
+  if (gd < 8.2 && (c.plan === PLAN.SHOT || gd < 7.2)) {
     // A clear chance: nobody else between the attacker and the goal, and the foul does not come
     // from a defender standing squarely in front.
     let others = 0;
@@ -23,8 +23,8 @@ function defensiveFoul(M, d, c) {
       const lat = segDist(o.x, o.z, c.x, c.z, side * COURT.halfLength, 0);
       if (lat < 1.0 && _seg.t > 0.02) others++;
     }
-    const gl = Math.hypot(side * COURT.halfLength - c.x, c.z) || 1;
-    const dl = Math.hypot(d.x - c.x, d.z - c.z) || 1;
+    const gl = hyp(side * COURT.halfLength - c.x, c.z) || 1;
+    const dl = hyp(d.x - c.x, d.z - c.z) || 1;
     const front = (((side * COURT.halfLength - c.x) / gl) * (d.x - c.x) + (-c.z / gl) * (d.z - c.z)) / dl;
     clear = others === 0 && (front < 0.75 || c.plan === PLAN.SHOT);
   }
@@ -66,7 +66,7 @@ export function updateContacts(M, dt) {
     if (!d.onCourt || !d.engage || d.y > 0) continue;
     const dx = c.x - d.x;
     const dz = c.z - d.z;
-    const dist = Math.hypot(dx, dz);
+    const dist = hyp(dx, dz);
     if (dist > 0.3 * (c.scale + d.scale) + 0.24) continue;
     if (Math.cos(d.facing) * dx + Math.sin(d.facing) * dz < 0.2 * dist) continue;
     who = d;
@@ -85,9 +85,9 @@ export function updateContacts(M, dt) {
   const userDef = who.controlled && M.userTeam === who.team;
   if (first) {
     // Charging: a fast attacker running into a defender who stands still.
-    const dl = Math.hypot(who.x - c.x, who.z - c.z) || 1;
+    const dl = hyp(who.x - c.x, who.z - c.z) || 1;
     const closing = ((c.vx - who.vx) * (who.x - c.x) + (c.vz - who.vz) * (who.z - c.z)) / dl;
-    if (closing > 4.3 && Math.hypot(who.vx, who.vz) < 1.0 && who.stance === STANCE.DEFEND && who.stanceT > 0.4 && M.rng() < 0.45) {
+    if (closing > 4.3 && hyp(who.vx, who.vz) < 1.0 && who.stance === STANCE.DEFEND && who.stanceT > 0.4 && M.rng() < 0.45) {
       chargingFoul(M, c, who);
       return;
     }
@@ -103,7 +103,7 @@ export function updateContacts(M, dt) {
       const prob = sk.stealProb + (userDef ? M.userSkill.stealBonus : 0);
       const r = M.rng();
       if (r < prob) {
-        const dl = Math.hypot(who.x - c.x, who.z - c.z) || 1;
+        const dl = hyp(who.x - c.x, who.z - c.z) || 1;
         // The ball squirts sideways, away from both players.
         const sx = -(who.z - c.z) / dl;
         const sz = (who.x - c.x) / dl;

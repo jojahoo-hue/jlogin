@@ -37,7 +37,7 @@ def quantise_positions(pos):
     return np.clip(q, 0, 65535).astype(np.uint16), [float(x) for x in lo], [float(x) for x in scale]
 
 
-def encode_delta(writer, delta, threshold=4e-5, step=1.5e-4):
+def encode_delta(writer, delta, threshold=1.0e-4, step=2.5e-4):
     """Stores a displacement field (n,3) in metres. Returns None when it is negligible.
     Dense or sparse, 8 or 16 bits, whichever is smaller for the wanted precision."""
     mag = np.abs(delta).max(axis=1)

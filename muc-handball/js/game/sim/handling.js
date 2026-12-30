@@ -2,8 +2,8 @@
 // and what a contact between the ball and a body means (save, block, deflection).
 
 import { ARM, BALL_STATE, EVT, PHASE, THROW, COURT, inGoalArea, pointAtGoalDistance } from './contracts.js';
-import { worldToLocal, localToWorld, HOLD, handSign } from './body.js';
-import { KIND, PLAN, emit, setArm, gauss, clamp, countCause } from './state.js';
+import { worldToLocal, localToWorld, HOLD, BODY, handSign } from './body.js';
+import { KIND, PLAN, emit, setArm, gauss, clamp, countCause, hyp, hyp3 } from './state.js';
 import { solveLaunch, launchBall } from './ballphys.js';
 
 const CATCH_RADIUS = 0.42;
@@ -20,6 +20,7 @@ export function setPossession(M, team, cause) {
   const B = M.brains[team];
   B.possT = 0; B.passes = 0; B.lastPasser = -1; B.breakT = 0; B.shotsThis = 0;
   B.justGained = M.phase === PHASE.PLAY;
+  if (prev >= 0 && prev !== team) M.brains[prev].lostT = 0;
   for (let i = 0; i < 7; i++) B.slotOf[i] = i;
   M.passiveWarn = false;
   M.passesLeft = null;
@@ -31,10 +32,24 @@ export function setPossession(M, team, cause) {
   }
 }
 
+/** Closes the book on the shot in progress (statistics by zone). */
+export function resolveShot(M, outcome) {
+  const sh = M.shot;
+  if (!sh.active) return;
+  sh.active = false;
+  const o = outcome || (sh.savedBy >= 0 ? 'save' : sh.blocked ? 'block' : sh.post ? 'post' : 'wide');
+  const z = M.ext.zones[sh.zone] || (M.ext.zones[sh.zone] = { goal: 0, save: 0, block: 0, post: 0, wide: 0 });
+  z[o]++;
+  if (o === 'wide') M.ext.wides++;
+  else if (o === 'goal' || o === 'save') M.ext.shotsOnTarget++;
+}
+
 /** The player takes hold of the ball where it is (the ball stays continuous). */
 export function takeBall(M, p) {
   const b = M.ball;
   const live = M.phase === PHASE.PLAY && b.state !== BALL_STATE.DEAD;
+  const wasPass = b.kind === KIND.PASS && b.to === p.id;
+  const lead = p.arm === ARM.CATCH ? p.armT : 0;
   if (live && M.possession !== p.team) {
     let cause = b.cause || 'lostBall';
     if (b.kind === KIND.PASS && b.state === BALL_STATE.FLIGHT) {
@@ -60,8 +75,8 @@ export function takeBall(M, p) {
   p.steps = 0; p.holdT = 0; p.dribbled = false; p.gathered = false; p.pickup = false;
   p.plan = PLAN.NONE; p.planted = false; p.release = false; p.jumpNow = false; p.chargeT = 0;
   p.contactT = 0; p.aiMode = 0; p.aiT = 0;
-  M.shot.active = false;
-  emit(M, EVT.CATCH, { by: p.id });
+  resolveShot(M);
+  emit(M, EVT.CATCH, { by: p.id, pass: wasPass, lead });
 }
 
 /** Last-resort hand-over used when a restart could not deliver the ball (should never happen). */
@@ -113,11 +128,24 @@ export function knockLoose(M, p, vx, vy, vz, cause) {
 }
 
 /** Lobs a dead ball to a player (the ball comes back from outside the play). */
-export function tossBall(M, q) {
+/** Speed of a dead-ball lob over a distance d. */
+export function tossSpeed(d) {
+  return clamp(6.5 + 0.62 * d, 7.5, 19);
+}
+
+/** Lobs a dead ball to player `q`, or to the spot (x, z) where `q` is about to stand. */
+export function tossBall(M, q, x, z) {
   const b = M.ball;
-  localToWorld(q, HOLD.catch[0], HOLD.catch[1], HOLD.catch[2] * handSign(q), _c);
-  const d = Math.hypot(_c.x - b.x, _c.z - b.z);
-  const speed = clamp(6.5 + 0.62 * d, 7.5, 19);
+  if (x === undefined) localToWorld(q, HOLD.catch[0], HOLD.catch[1], HOLD.catch[2] * handSign(q), _c);
+  else {
+    // Aimed at the hands of somebody standing at (x, z) and facing the ball.
+    const n = hyp(b.x - x, b.z - z) || 1;
+    _c.x = x + ((b.x - x) / n) * HOLD.catch[0] * q.scale;
+    _c.z = z + ((b.z - z) / n) * HOLD.catch[0] * q.scale;
+    _c.y = HOLD.catch[1] * q.scale;
+  }
+  const d = hyp(_c.x - b.x, _c.z - b.z);
+  const speed = tossSpeed(d);
   solveLaunch(b.x, b.y, b.z, _c.x, _c.y, _c.z, speed, b.drag, false, _l);
   b.state = BALL_STATE.DEAD;
   b.holder = -1;
@@ -135,7 +163,7 @@ function nearestOpponentDist(M, p) {
   for (let i = 0; i < 14; i++) {
     const o = M.players[i];
     if (o.team === p.team || !o.onCourt || o.isGK) continue;
-    const d = Math.hypot(o.x - p.x, o.z - p.z);
+    const d = hyp(o.x - p.x, o.z - p.z);
     if (d < best) best = d;
   }
   return best;
@@ -150,7 +178,7 @@ export function releaseBall(M, p) {
   let q = null;
   if (isShot) {
     const side = M.dir[p.team];
-    const dist = Math.hypot(side * COURT.halfLength - b.x, p.tgtZ - b.z);
+    const dist = hyp(side * COURT.halfLength - b.x, p.tgtZ - b.z);
     const charge = clamp(p.chargeT / 0.9, 0, 1);
     const user = p.controlled && M.userTeam === p.team;
     let sigma = user ? M.userSkill.shotErr : M.skill[p.team].shotErr;
@@ -164,12 +192,13 @@ export function releaseBall(M, p) {
     speed *= 0.97 + 0.06 * M.rng();
   } else {
     q = M.players[p.planTarget];
-    const d = Math.hypot(q.x - p.x, q.z - p.z);
+    const d = hyp(q.x - p.x, q.z - p.z);
     const over = p.throwKind === THROW.OVER;
     speed = over ? clamp(9 + 0.5 * d, 12.5, M.cat.longPass + (d > 20 ? 2 : 0)) : clamp(7.5 + 0.7 * d, 8.5, M.cat.pass + 1);
     const t0 = d / speed;
     let qx = q.x + q.vx * t0 * 0.85;
     let qz = q.z + q.vz * t0 * 0.85;
+    if (M.fetcher === p.id && M.phase !== PHASE.PLAY) { qx = 0; qz = 0; } // back to the centre spot
     qx = clamp(qx, -19.2, 19.2);
     qz = clamp(qz, -9.5, 9.5);
     if (!q.isGK) {
@@ -188,7 +217,8 @@ export function releaseBall(M, p) {
   solveLaunch(b.x, b.y, b.z, tx, ty, tz, speed, b.drag, false, _l);
   p.hasBall = false;
   M.held.valid = false;
-  b.state = BALL_STATE.FLIGHT;
+  const live = M.phase === PHASE.PLAY || (M.phase === PHASE.RESTART && M.restart.ready && M.restart.takerId === p.id) || M.mode !== 'match';
+  b.state = live ? BALL_STATE.FLIGHT : BALL_STATE.DEAD;
   b.holder = -1;
   b.lastTouch = p.id;
   b.kind = isShot ? KIND.SHOT : KIND.PASS;
@@ -201,18 +231,21 @@ export function releaseBall(M, p) {
   b.speed0 = _l.speed;
   launchBall(b, _l.vx, _l.vy, _l.vz);
   // Backspin around the horizontal axis perpendicular to the flight.
-  const hv = Math.hypot(_l.vx, _l.vz) || 1;
+  const hv = hyp(_l.vx, _l.vz) || 1;
   const spin = isShot ? 26 : 12;
   b.wx = (-_l.vz / hv) * spin; b.wy = 0; b.wz = (_l.vx / hv) * spin;
   p.noCatchT = 0.45;
   p.plan = PLAN.NONE; p.pickup = false; p.release = false; p.jumpNow = false;
   const kind = isShot ? 'shot' : p.isGK ? 'gkThrow' : 'pass';
   emit(M, EVT.RELEASE, { by: p.id, kind, x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, speed: _l.speed });
+  if (!live) return;
   const B = M.brains[p.team];
   if (isShot) {
     const sh = M.shot;
     sh.active = true; sh.team = p.team; sh.shooter = p.id; sh.speed = _l.speed; sh.t = 0; sh.jump = airborne;
-    sh.savedBy = -1; sh.post = false; sh.blocked = false; sh.fastBreak = B.breakT > 0;
+    const gdz = hyp(M.dir[p.team] * COURT.halfLength - p.x, Math.max(0, Math.abs(p.z) - COURT.goalHalfWidth));
+    sh.zone = B.breakT > 0 ? 'fastBreak' : Math.abs(p.z) > 4.2 && gdz < 8.5 ? 'wing' : gdz < 7.6 ? 'six' : 'nine';
+    sh.savedBy = -1; sh.byUser = p.controlled && M.userTeam === p.team; sh.post = false; sh.blocked = false; sh.fastBreak = B.breakT > 0;
     M.lastShotSpeed = _l.speed;
     M.stats.teams[p.team].shots++;
     if (airborne) M.ext.jumpShots++; else M.ext.setShots++;
@@ -242,7 +275,7 @@ export function checkCatches(M, x0, y0, z0, x1, y1, z1) {
   const dead = b.state === BALL_STATE.DEAD;
   for (let i = 0; i < 14; i++) {
     const p = M.players[i];
-    if (p.arm !== ARM.CATCH || p.armT < 0.07 || p.hasBall || p.noCatchT > 0 || !p.onCourt) continue;
+    if (p.arm !== ARM.CATCH || p.armT < (b.kind === KIND.PASS && b.to === i ? 0.07 : 0.13) || p.hasBall || p.noCatchT > 0 || !p.onCourt) continue;
     if (b.kind === KIND.SHOT) continue;
     if (b.kind === KIND.TOSS && b.to !== i) continue;
     if (dead && M.restart.takerId !== i && b.to !== i && M.fetcher !== i) continue;
@@ -256,7 +289,7 @@ export function checkCatches(M, x0, y0, z0, x1, y1, z1) {
     const ex = hx - _c.x;
     const ez = hz - _c.z;
     if (ex * ex + ez * ez > CATCH_RADIUS * CATCH_RADIUS) continue;
-    if (hy > p.y + 2.3 * p.scale) continue;
+    if (hy > p.y + (BODY.shoulderY + 0.62) * p.scale) continue; // too high for the arms
     const score = t - (b.to === i ? 0.5 : 0);
     if (score < bestT) { bestT = score; best = p; }
   }
@@ -265,7 +298,7 @@ export function checkCatches(M, x0, y0, z0, x1, y1, z1) {
   localToWorld(p, HOLD.catch[0], HOLD.catch[1], HOLD.catch[2] * handSign(p), _c);
   let t = a > 1e-9 ? ((_c.x - x0) * dx + (_c.z - z0) * dz) / a : 0;
   t = t < 0 ? 0 : t > 1 ? 1 : t;
-  const rel = Math.hypot(b.vx - p.vx, b.vy, b.vz - p.vz);
+  const rel = hyp3(b.vx - p.vx, b.vy, b.vz - p.vz);
   let fumble = 0;
   if (!dead) {
     if (b.kind === KIND.PASS && b.to !== p.id) fumble = p.team === M.players[b.from].team ? 0.1 : 0.25;
