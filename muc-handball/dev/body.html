@@ -16,9 +16,12 @@
 <div id="info"></div>
 <script type="module">
 // Studio viewer of the athlete bodies.
-//   ?cat=F|M&id=0..13&detail=0|1|2&view=front|side|back|three|face|hands|feet&pose=rest|a|throw|lunge
+//   ?cat=F|M&id=0..13&detail=0|1|2&view=front|side|back|three|top|face|hands|feet
+//   &pose=rest|a|throw|cock|over|block|star|split|lunge|step|sprint|grip
 //   ?lineup=1                       the 14 players of a roster, both kits
 // Extras: &quality=low|medium|high|ultra  &seed=N (roster seed)  &yaw=deg &pitch=deg &zoom=k  &ui=0
+//   &region=all|upper|lower|head (framing on the posed bones)  &ball=radius in metres, 0 for none
+//   &assets=url of another athletes folder (to look at a bake before it replaces the live one)
 // window.__ready is true once the picture is drawn; window.__stats holds triangles and draw calls.
 import { runStudio } from '../js/game/render/athlete/body/studio.js';
 

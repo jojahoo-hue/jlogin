@@ -69,6 +69,7 @@ html.game-open, html.game-open body { overflow: hidden; }
 
 .wrap { width: min(72rem, 100% - 2.5rem); margin-inline: auto; }
 .wrap-narrow { width: min(50rem, 100% - 2.5rem); }
+.nw { white-space: nowrap; }
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .skip { position: absolute; left: 1rem; top: -5rem; z-index: 200; padding: .7rem 1rem; background: var(--sun); color: var(--navy); font-weight: 600; border-radius: 0 0 10px 10px; }
@@ -199,8 +200,8 @@ html.game-open, html.game-open body { overflow: hidden; }
 .stat { position: relative; display: flex; flex-direction: column; gap: .45rem; padding: 1.4rem 1.4rem 1.5rem; background: #fff; border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; overflow: clip; }
 .stat::before { content: ''; position: absolute; right: -46px; top: -46px; width: 130px; height: 130px; border: 3px dashed rgba(11, 92, 173, .22); border-radius: 50%; }
 .stat-num { font-weight: 800; font-style: italic; font-size: clamp(4rem, 9vw, 5.4rem); line-height: .85; color: var(--blue); }
-.stat-num small { font-size: .38em; font-style: normal; letter-spacing: .04em; text-transform: uppercase; color: var(--ink); }
-.stat h3 { margin-top: .3rem; }
+.stat-num small { font-size: .38em; font-style: normal; letter-spacing: .02em; color: var(--ink); }
+.stat h4 { margin-top: .3rem; font-size: 1.55rem; line-height: 1.1; text-transform: uppercase; letter-spacing: .01em; }
 .stat p:last-child { color: var(--ink-soft); font-size: 1rem; }
 @media (min-width: 36rem) { .stats { grid-template-columns: repeat(2, 1fr); } }
 @media (min-width: 62rem) { .stats { grid-template-columns: repeat(4, 1fr); } }
@@ -211,6 +212,7 @@ html.game-open, html.game-open body { overflow: hidden; }
 .who-card:nth-child(2) { border-top-color: var(--sun); }
 .who-card:nth-child(3) { border-top-color: var(--coral); }
 .who-tag { align-self: flex-start; padding: .12rem .7rem; border-radius: 999px; background: var(--navy); color: #fff; font-weight: 700; font-size: .98rem; letter-spacing: .08em; text-transform: uppercase; }
+.who-card h3 { font-size: 1.5rem; line-height: 1.12; text-transform: none; letter-spacing: 0; text-wrap: balance; }
 .who-card p { color: var(--ink-soft); }
 .who-card p.who-tag { color: #fff; }
 @media (min-width: 54rem) { .who { grid-template-columns: repeat(3, 1fr); } }
@@ -257,6 +259,7 @@ html.game-open, html.game-open body { overflow: hidden; }
 .group.is-match p:not(.group-age), .group.is-match .link-arrow { color: #fff; }
 .group.is-dim { opacity: .55; }
 @media (min-width: 36rem) { .groups { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 36rem) and (max-width: 61.99rem) { .group:last-child:nth-child(odd) { grid-column: 1 / -1; } }
 @media (min-width: 62rem) { .groups { grid-template-columns: repeat(5, 1fr); } }
 
 /* steps */
@@ -316,7 +319,7 @@ html.game-open, html.game-open body { overflow: hidden; }
 .letter { position: relative; padding: clamp(1.2rem, 3vw, 1.8rem); background: var(--sand); }
 .letter::before { content: ''; position: absolute; right: 1.2rem; top: 1.2rem; width: 3rem; height: 3.6rem; border: 2px dashed var(--blue); border-radius: 6px; background: radial-gradient(circle at 50% 52%, var(--sun) 0 34%, transparent 36%); opacity: .9; }
 .letter-title { padding-right: 4rem; font-weight: 800; font-size: 1.5rem; line-height: 1.05; text-transform: uppercase; color: var(--blue-deep); }
-.letter-to { margin-top: .5rem; padding-right: 4rem; font-size: .98rem; color: var(--ink-soft); overflow-wrap: anywhere; }
+.letter-to { white-space: pre-line; margin-top: .5rem; padding-right: 4rem; font-size: .98rem; color: var(--ink-soft); overflow-wrap: anywhere; }
 .letter-body { margin: 1rem 0 .8rem; padding: 1rem 0 0; border-top: 2px dashed var(--line); font-family: var(--text); font-size: 1rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .letter-foot { font-size: .92rem; color: var(--ink-soft); }
 .channels { margin-top: 2rem; }
@@ -359,7 +362,7 @@ html.game-open, html.game-open body { overflow: hidden; }
 .foot-links a { display: inline-flex; align-items: center; min-height: 40px; overflow-wrap: anywhere; }
 .credits { margin-top: .8rem; }
 .credits summary { display: inline-flex; align-items: center; min-height: 40px; cursor: pointer; text-decoration: underline; text-underline-offset: .2em; color: #fff; }
-.credits p { margin-top: .4rem; font-size: .92rem; color: rgba(255, 255, 255, .78); }
+.credits :is(p, li) { margin-top: .5rem; font-size: .92rem; line-height: 1.5; color: rgba(255, 255, 255, .82); }
 @media (min-width: 54rem) { .foot-grid { grid-template-columns: 1.2fr .7fr 1.1fr; gap: 3rem; } }
 
 /* ------------------------------------------------------------------ game overlay */

@@ -19,8 +19,10 @@ Ce document s'adresse à la personne du club qui s'occupe du site. Il n'y a pas 
 - **Le formulaire n'envoie rien lui-même.** Il prépare un message, puis ouvre la messagerie du visiteur
   (ou lui propose de copier le texte). C'est le visiteur qui appuie sur « Envoyer ». Le club reçoit donc un
   e-mail normal, à l'adresse indiquée dans la configuration.
-- **Aucune donnée n'est enregistrée** : pas de cookie, pas de statistiques, pas de compte, aucun service
-  extérieur. Il n'y a donc pas de bandeau de consentement à prévoir.
+- **Aucune donnée ne quitte l'appareil du visiteur** : pas de cookie, pas de statistiques, pas de compte,
+  aucun service extérieur. Le jeu garde seulement ses réglages (qualité de l'image, son, mode de jeu) dans
+  le navigateur du visiteur, sur son appareil. Il n'y a donc, en principe, pas de bandeau de consentement à
+  prévoir.
 - **Le site n'invente rien sur le club.** Ce qui n'est pas renseigné dans la configuration n'apparaît pas,
   ou la page invite simplement à poser la question au club.
 
@@ -57,9 +59,10 @@ apostrophe ou une virgule oubliée dans `js/config.js`. Reprends la dernière li
 | `contact.facebook`, `contact.helloasso`, `contact.instagram` | Liens publics du club | Le lien disparaît |
 | `form.to` | Adresse qui reçoit les messages du formulaire | On utilise `contact.email` |
 | `form.subject` | Objet des messages reçus | Objet par défaut |
-| `teamsSeen` | Liste des équipes du club | La ligne « Quelles équipes ? » disparaît |
+| `teamsSeen` | Équipes que le club a déjà engagées (la page écrit : « Le club a déjà engagé des équipes ... ») | La ligne « Quelles équipes ? » disparaît |
 | `trainings` | Horaires d'entraînement par groupe | La page invite à demander au club |
 | `fees` | Tarifs (texte libre) | La page invite à demander au club |
+| `gameTeams` | Noms des deux équipes dans le jeu (l'adversaire est imaginaire) | (à ne pas vider) |
 | `kits` | Couleurs des maillots dans le jeu | (à ne pas vider) |
 | `boardMessages` | Messages des panneaux lumineux dans le jeu | Messages par défaut |
 | `poster` | Image du jeu affichée en haut de la page | La page affiche son illustration |
@@ -106,7 +109,9 @@ e-mail ou les liens Facebook et HelloAsso**, cherche aussi l'ancienne valeur dan
 
 - tout en haut, dans les lignes `<title>` et `<meta name="description" ...>` ;
 - dans le texte de la page, entre des balises qui portent `data-club="..."` ;
-- dans les deux blocs `<noscript>` de la partie « Écris au club » et dans le pied de page.
+- dans l'étape 3 de « S'inscrire en trois étapes » (lien HelloAsso) ;
+- dans le bloc `<noscript>` de la partie « Écris au club » (Facebook, HelloAsso, e-mail) et dans le pied de page
+  (Facebook, HelloAsso).
 
 Les autres textes de la page (titres, arguments, questions fréquentes) se modifient aussi dans `index.html`.
 Ne touche qu'au texte, pas aux balises entre `<` et `>`. Les espaces écrites `&nbsp;` empêchent une coupure
@@ -173,7 +178,7 @@ Le site a été préparé à partir d'informations publiques. **Avant de le diff
 | Point | État actuel dans le site |
 |---|---|
 | Adresse e-mail de contact (`contact.email`) | `muchandball972@gmail.com`, relevée dans des sources publiques : **à confirmer**. Si elle n'est pas bonne, les messages du formulaire n'arrivent pas au club. |
-| Équipes de la saison en cours (`teamsSeen`) | Seniors féminines, seniors masculins, moins de 15 ans, moins de 13 ans, vues dans des listes publiques : **à confirmer** |
+| Équipes de la saison en cours (`teamsSeen`) | Seniors féminines, seniors masculins, moins de 15 ans, moins de 13 ans, vues dans des listes publiques : **à confirmer**. La page dit seulement que le club « a déjà engagé » ces équipes, et renvoie vers le club pour les groupes ouverts cette saison. |
 | Horaires d'entraînement (`trainings`) | **Non connus**, donc absents : la page invite à les demander |
 | Tarifs (`fees`) | **Non connus**, donc absents |
 | Téléphone (`contact.phone`) | **Non connu**, donc absent |
@@ -183,6 +188,7 @@ Le site a été préparé à partir d'informations publiques. **Avant de le diff
 | Lien vers une carte (`place.mapUrl`), compte Instagram (`contact.instagram`) | Vides : à remplir si le club le souhaite |
 | Groupes réellement ouverts (BabyHand, école de hand, loisir...) | La page présente ce qui existe au handball en France et renvoie vers le club. Si un groupe n'existe pas au club, la page reste exacte, mais tu peux retirer sa case dans `index.html`. |
 | Séance d'essai | La page dit qu'elle est possible « en accord avec le club ». À retirer de `index.html` si le club n'en propose pas. |
+| Encadré « Ta première séance » | Conseils généraux (short, tee-shirt, chaussures propres pour la salle, de l'eau, prévenir le club avant de venir) : à adapter dans `index.html` si le club a d'autres consignes. |
 
 Les informations générales sur la licence (certificat médical pour un adulte, questionnaire de santé pour
 un mineur, aide Pass'Sport) correspondent aux règles en vigueur au moment de la création du site. La page
@@ -193,16 +199,22 @@ rentrée.
 
 ## 6. Crédits et licences
 
-- Jeu et site originaux, réalisés pour le club. Les joueuses et joueurs du jeu sont imaginaires, tout comme
-  l'équipe « Visiteurs ».
-- Corps des joueurs : dérivés des modèles du projet MakeHuman, placés dans le domaine public (CC0).
-  Détails dans `assets/athletes/LICENSE-MakeHuman-CC0.md`.
-- Mouvements : base de capture de mouvement du Graphics Lab de l'université Carnegie Mellon (mocap.cs.cmu.edu,
-  créée avec un financement NSF EIA-0196217). Détails dans `assets/motion/CREDITS-CMU.md`.
-- Moteur 3D : three.js, licence MIT (`vendor/three/LICENSE`).
-- Polices : Barlow et Barlow Condensed, SIL Open Font License (`assets/fonts/OFL-Barlow.txt`).
+Le jeu et le site sont originaux, réalisés pour le club. Les joueuses et joueurs du jeu sont imaginaires,
+tout comme l'équipe « Visiteurs ». Le site utilise quatre ressources libres :
 
-Ces mentions figurent aussi en bas de la page, dans « Crédits ». Merci de les y laisser.
+| Ressource | Licence | Détails |
+|---|---|---|
+| **three.js**, le moteur 3D | Licence MIT | `vendor/three/LICENSE` |
+| **Barlow** et **Barlow Condensed**, les polices de caractères | SIL Open Font License | `assets/fonts/OFL-Barlow.txt` |
+| **Modèles de corps MakeHuman**, dont sont dérivés les corps des joueuses et des joueurs | CC0 (domaine public) | `assets/athletes/LICENSE-MakeHuman-CC0.md` |
+| **Captures de mouvement** de l'université Carnegie Mellon, dont sont tirés les mouvements | Libres d'usage, avec la mention ci-dessous | `assets/motion/CREDITS-CMU.md` |
+
+Mention demandée par l'université Carnegie Mellon, à reproduire telle quelle, en anglais :
+
+> The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+
+Ces mentions figurent aussi en bas de la page, dans « Crédits et licences ». Merci de les y laisser, et de
+garder en ligne les quatre fichiers de licence cités ci-dessus.
 
 ---
 

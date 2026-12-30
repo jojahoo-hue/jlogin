@@ -53,14 +53,15 @@ function el(tag, props = {}, children = []) {
 
 /** Runs one feature; a failure in one never blocks the others. */
 function feature(name, fn) {
-  try {
-    fn();
-  } catch (err) {
-    console.error(`[site] ${name}`, err);
-  }
+  try { fn(); } catch (err) { console.error(`[site] ${name}`, err); }
 }
 
 // ------------------------------------------------------------------ club configuration
+
+/** Writes a text, keeping hyphenated names such as Fort-de-France on one line. */
+function setText(node, text) {
+  node.replaceChildren(...text.split(/(\S+-\S{1,20})(?=\s|$)/).map((part, i) => (i % 2 ? el('span', { class: 'nw', text: part }) : part)));
+}
 
 /** Public contact channels found in the configuration, in the order they are offered. */
 function clubChannels() {
@@ -82,7 +83,7 @@ function clubChannels() {
 function applyConfig() {
   for (const node of $$('[data-club]')) {
     const v = get(node.dataset.club);
-    if (filled(v) && typeof v !== 'object') node.textContent = String(v).trim();
+    if (filled(v) && typeof v !== 'object') setText(node, String(v).trim());
   }
   for (const node of $$('[data-club-list]')) {
     const v = get(node.dataset.clubList);
@@ -328,6 +329,7 @@ function initAgeFinder() {
     const select = $('#f-group');
     if (select && found.keys.length && select.dataset.touched !== '1') {
       select.value = found.keys[0];
+      presetWho(found.keys[0]);
       select.dispatchEvent(new Event('change', { bubbles: true }));
       select.dataset.touched = '';
     }
@@ -337,6 +339,12 @@ function initAgeFinder() {
 // ------------------------------------------------------------------ message to the club
 
 const form = { result: null };
+
+/** A group for young children means a parent is writing: preselect "Pour mon enfant" unless the visitor chose. */
+function presetWho(group) {
+  const f = $('#join-form');
+  if (f && (group === 'baby' || group === 'ecole') && f.dataset.whoTouched !== '1') f.elements.who.value = 'enfant';
+}
 
 /** Normalises a game result into { us, them, outcome, penalties } or null. */
 function readResult(result) {
@@ -424,7 +432,6 @@ function updatePreview() {
   const to = formDestination();
   $('#msg-preview').textContent = msg.body;
   $('#msg-to').textContent = to ? `À${NBSP}: ${to}\nObjet${NBSP}: ${msg.subject}` : `Objet${NBSP}: ${msg.subject}`;
-  $('#msg-to').style.whiteSpace = 'pre-line';
   return msg;
 }
 
@@ -472,17 +479,11 @@ async function copyText(text) {
     const ok = document.execCommand('copy');
     area.remove();
     return ok;
-  } catch (err) {
-    return false;
-  }
+  } catch (err) { return false; }
 }
 
 function selectPreview() {
-  const range = document.createRange();
-  range.selectNodeContents($('#msg-preview'));
-  const sel = window.getSelection();
-  sel.removeAllRanges();
-  sel.addRange(range);
+  window.getSelection().selectAllChildren($('#msg-preview'));
 }
 
 function initChannels() {
@@ -531,6 +532,7 @@ function initForm() {
   });
   f.addEventListener('change', updatePreview);
   $('#f-group').addEventListener('change', (e) => { e.target.dataset.touched = '1'; });
+  for (const radio of $$('input[name="who"]', f)) radio.addEventListener('change', () => { f.dataset.whoTouched = '1'; });
 
   f.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -563,6 +565,7 @@ function initForm() {
       if (!GROUPS[link.dataset.pickGroup]) return;
       select.value = link.dataset.pickGroup;
       select.dataset.touched = '1';
+      presetWho(link.dataset.pickGroup);
       updatePreview();
     });
   }
@@ -590,10 +593,5 @@ function goJoin(result, fromGame) {
 
 // ------------------------------------------------------------------ start
 
-feature('config', applyConfig);
-feature('poster', applyPoster);
-feature('game', initGame);
-feature('age', initAgeFinder);
-feature('form', initForm);
-feature('channels', initChannels);
-feature('reveal', initReveal);
+const features = { config: applyConfig, poster: applyPoster, game: initGame, age: initAgeFinder, form: initForm, channels: initChannels, reveal: initReveal };
+for (const [name, fn] of Object.entries(features)) feature(name, fn);

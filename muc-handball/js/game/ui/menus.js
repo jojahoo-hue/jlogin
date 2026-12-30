@@ -1,7 +1,8 @@
 // Menus: main, pause, help, settings, result, loading. One layer over the game, real buttons,
 // usable with touch, mouse, keyboard (arrows, Enter, Escape) and gamepad (stick or d-pad, A, B).
 
-import { el, ensureStyles, getInputMode, loadPrefs, savePrefs } from './dom.js';
+import { el, icon, ensureStyles, getInputMode, loadPrefs, savePrefs } from './dom.js';
+import { STRINGS } from './strings.js';
 import { buildMain, buildPause, buildSettings, buildHelp, buildLoading } from './menu-screens.js';
 import { buildResult } from './menu-result.js';
 
@@ -9,7 +10,12 @@ const CHOICE_KEY = 'muc-hb-choice';
 const SETTINGS_KEY = 'muc-hb-settings';
 const DEFAULT_CHOICE = { mode: 'match', category: 'F', difficulty: 'easy', halfSeconds: 120 };
 const DEFAULT_SETTINGS = { quality: 'auto', sound: true };
-const RESULT_GUARD_MS = 900; // a player still hammering the shoot button must not trigger a choice
+// The result screen ignores every activation for a moment: a player still hammering the shoot
+// button (key, pad or the thumb on the touch button, which sits where the menu buttons appear) must
+// not leave the screen by accident. Each ignored press pushes the end back a little, up to a limit.
+const RESULT_GUARD_MS = 900;
+const RESULT_GUARD_QUIET_MS = 450;
+const RESULT_GUARD_MAX_MS = 2600;
 const DIRS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 function sanitizeChoice(c) {
@@ -47,11 +53,18 @@ export function createMenus(root, handlers = {}) {
 
   const layer = el('div', 'mh-layer mh-menus');
   root.append(layer);
+  // Portrait phones: the menus stay usable (so nobody is trapped), with a reminder to turn the phone.
+  const rotateBar = el('div', 'mh-menus-rot', [
+    icon(['M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z', 'M10.5 18.5h3'], '0 0 24 24', 'mh-icon mh-icon-line'),
+    el('span', '', STRINGS.rotate.short),
+  ]);
 
   let current = null; // { name, node, focus, back }
   let loading = null;
   let loadingTimer = 0;
   let guardUntil = 0;
+  let guardStart = 0;
+  let guardTimer = 0;
   let raf = 0;
   let lastResult = null;
   const choice = sanitizeChoice(loadPrefs(CHOICE_KEY, DEFAULT_CHOICE));
@@ -60,11 +73,39 @@ export function createMenus(root, handlers = {}) {
   settings.sound = settings.sound !== false;
   const now = () => performance.now();
 
+  // ---- guard of the result screen -----------------------------------------------------------
+  function watchGuard() {
+    clearTimeout(guardTimer);
+    guardTimer = setTimeout(() => {
+      if (now() >= guardUntil) layer.classList.remove('is-guarded'); else watchGuard();
+    }, Math.max(0, guardUntil - now()) + 8);
+  }
+  function startGuard() {
+    guardStart = now();
+    guardUntil = guardStart + RESULT_GUARD_MS;
+    layer.classList.add('is-guarded');
+    watchGuard();
+  }
+  function clearGuard() {
+    clearTimeout(guardTimer);
+    guardUntil = 0;
+    layer.classList.remove('is-guarded');
+  }
+  /** True while activations must be ignored; an ignored press extends the guard a little. */
+  function guarded() {
+    const t = now();
+    if (t >= guardUntil) return false;
+    guardUntil = Math.min(guardStart + RESULT_GUARD_MAX_MS, Math.max(guardUntil, t + RESULT_GUARD_QUIET_MS));
+    watchGuard();
+    return true;
+  }
+
   // ---- showing screens ----------------------------------------------------------------------
   function show(screen, back) {
     current = screen;
     current.back = back || null;
-    layer.replaceChildren(screen.node);
+    if (screen.name !== 'result') clearGuard();
+    layer.replaceChildren(screen.node, rotateBar);
     layer.dataset.screen = screen.name;
     layer.classList.add('is-open');
     // The HUD and the controls listen: they step aside while a menu covers the game.
@@ -82,6 +123,7 @@ export function createMenus(root, handlers = {}) {
 
   function hide() {
     stopLoadingTips();
+    clearGuard();
     cancelAnimationFrame(raf);
     raf = 0;
     if (document.activeElement && layer.contains(document.activeElement)) document.activeElement.blur();
@@ -140,12 +182,12 @@ export function createMenus(root, handlers = {}) {
 
   function showResult(result) {
     lastResult = result || { mode: 'match', score: [0, 0], won: null, stats: null, penalties: null };
-    guardUntil = now() + RESULT_GUARD_MS;
     show(buildResult(lastResult, {
       join: () => call('onJoin', lastResult),
       replay: () => call('onRestart'),
       menu: leaveMatch,
     }));
+    startGuard();
   }
 
   function showHelp() { openHelp(); }
@@ -222,7 +264,8 @@ export function createMenus(root, handlers = {}) {
     if (e.key === 'Escape' || e.key === 'Backspace') { e.preventDefault(); goBack(); return; }
     if (e.key === 'Enter' || e.key === ' ') {
       layer.dataset.nav = 'keys';
-      if (now() < guardUntil) { e.preventDefault(); return; }
+      if (!e.repeat && guarded()) { e.preventDefault(); return; }
+      if (now() < guardUntil) { e.preventDefault(); return; } // auto-repeat of a held key
       // Focus was lost (a click on the background): give it back instead of doing nothing.
       if (!current.node.contains(document.activeElement)) { e.preventDefault(); focus(current.focus || candidates()[0]); }
     }
@@ -232,7 +275,7 @@ export function createMenus(root, handlers = {}) {
   window.addEventListener('keydown', onWindowKey);
 
   const onClickCapture = (e) => {
-    if (now() < guardUntil) { e.stopPropagation(); e.preventDefault(); }
+    if (guarded()) { e.stopPropagation(); e.preventDefault(); }
   };
   layer.addEventListener('click', onClickCapture, true);
   const onPointer = () => { delete layer.dataset.nav; };
@@ -263,7 +306,7 @@ export function createMenus(root, handlers = {}) {
     const a = btn(0);
     const b = btn(1);
     const start = btn(9);
-    if (a && !padState.a && t >= guardUntil) {
+    if (a && !padState.a && !guarded()) {
       layer.dataset.nav = 'keys';
       const active = document.activeElement;
       if (active && current.node.contains(active)) active.click(); else focus(current.focus || candidates()[0]);

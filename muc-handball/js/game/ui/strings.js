@@ -24,7 +24,7 @@ export const STRINGS = Object.freeze({
   hud: Object.freeze({
     half: Object.freeze(['1re mi-temps', '2e mi-temps']),
     halfShort: Object.freeze(['MT 1', 'MT 2']),
-    shootout: 'Tirs au but',
+    shootout: 'Séance de 7 mètres',
     round: (n) => `Tir ${n}`,
     suddenDeath: 'Mort subite',
     number: (n) => `n°${NB}${n}`,
@@ -40,6 +40,9 @@ export const STRINGS = Object.freeze({
     you: 'Toi',
     yourTurnShoot: 'À toi de tirer',
     yourTurnKeep: 'À toi d’arrêter',
+    // Second line of the 7 m prompt: what to do, said once and left on screen.
+    shootHow: 'Vise un coin, dose ta force, relâche',
+    keepHow: 'Quand le tireur arme, choisis ton côté',
     watch: 'Match de démonstration',
     skip: 'Passer',
     pause: 'Pause',
@@ -74,6 +77,7 @@ export const STRINGS = Object.freeze({
     passiveWarning: Object.freeze(['Avertissement', 'Jeu passif' + NB + ': il faut tirer vite']),
     halfTime: 'Mi-temps',
     fullTime: 'Fin du match',
+    shootoutEnd: 'Fin de la séance',
     kickoff: 'C’est parti' + NB + '!',
     secondHalf: 'Reprise',
     penScored: 'Marqué' + NB + '!',
@@ -96,7 +100,7 @@ export const STRINGS = Object.freeze({
     restart: Object.freeze(['', '']),
     defence: Object.freeze(['maintiens' + NB + ': défendre', 'joueur']),
     shooter: Object.freeze(['maintiens, relâche', '']),
-    keeper: Object.freeze(['plonge', '']),
+    keeper: Object.freeze(['choisis ton côté', '']),
     none: Object.freeze(['', '']),
   }),
 
@@ -114,7 +118,7 @@ export const STRINGS = Object.freeze({
     defence: 'Maintiens {b} pour défendre face au porteur. Un appui bref' + NB + ': tu sautes au contre.',
     restart: 'À toi de relancer' + NB + ': {a} pour passer, {b} pour tirer.',
     shooter: 'Vise avec {move}, maintiens {b} pour doser, relâche pour tirer.',
-    keeper: 'Place-toi avec {move}, puis {b} pour plonger sur le ballon.',
+    keeper: 'Regarde le bras du tireur. Dès qu’il arme, indique ton côté avec {move} et appuie sur {b}' + NB + ': tu plonges quand le ballon part.',
     steps: '3 pas maximum' + NB + ': tire ou passe maintenant' + NB + '!',
   }),
   moveNames: Object.freeze({ touch: 'le stick', kbd: 'les flèches', pad: 'le stick' }),
@@ -122,6 +126,9 @@ export const STRINGS = Object.freeze({
   rotate: Object.freeze({
     title: 'Tourne ton téléphone',
     text: 'Le match se joue à l’horizontale.',
+    locked: 'L’écran ne tourne pas' + NB + '? Désactive le verrouillage de la rotation dans les réglages rapides de ton téléphone.',
+    menu: 'Pause',
+    short: 'Tourne ton téléphone pour jouer',
   }),
 
   menu: Object.freeze({
@@ -241,6 +248,7 @@ export const STRINGS = Object.freeze({
       Object.freeze(['Le dribble', 'Une fois le ballon repris en main, tu ne peux plus redribbler.']),
       Object.freeze(['Jeu passif', 'Une attaque qui ne tente rien finit par rendre le ballon.']),
       Object.freeze(['Les fautes', 'Jet franc à l’endroit de la faute. Sur une occasion nette' + NB + ': jet de 7 mètres.']),
+      Object.freeze(['Aux 7 mètres', 'Tireur, tu as 3 secondes. Dans le but, choisis ton côté dès que le tireur arme son bras.']),
     ]),
   }),
 

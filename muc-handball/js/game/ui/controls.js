@@ -38,8 +38,12 @@ export function createControls(root, opts = {}) {
   const held = new Set(); // codes of the keys currently down
   const out = { sx: 0, sy: 0, a: false, b: false };
   const pad = { sx: 0, sy: 0, a: false, b: false, pause: false, skip: false, latchA: false, latchB: false };
-  let context = 'none';
+  let context = 'none'; // what setContext() received
+  let effective = 'none'; // what the buttons show: 'none' while the HUD says nobody can act
+  let live = true;
+  let noneSince = 0;
   let prevAny = false;
+  const SKIP_DELAY_MS = 600; // a button still being hammered when the action stops is not a skip
   let disposed = false;
 
   const touch = createTouch({
@@ -49,12 +53,18 @@ export function createControls(root, opts = {}) {
   });
   root.append(touch.element);
 
-  // Portrait hint: the match is played in landscape.
+  // Portrait hint: the match is played in landscape. It covers the game and the HUD but stays
+  // under the menus, and its own button opens the pause menu: a visitor whose phone is locked in
+  // portrait can still leave.
+  const rotatePause = el('button', 'mh-rotate-b', STRINGS.rotate.menu, { type: 'button' });
+  rotatePause.addEventListener('click', (e) => { e.preventDefault(); rotatePause.blur(); fire(pauseCbs); });
   const rotate = el('div', 'mh-rotate', [
     el('div', 'mh-rotate-phone', icon(['M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z', 'M10.5 18.5h3'], '0 0 24 24', 'mh-icon mh-icon-line')),
-    el('div', 'mh-rotate-title', STRINGS.rotate.title),
+    el('div', 'mh-rotate-title', STRINGS.rotate.title, { role: 'status' }),
     el('div', 'mh-rotate-text', STRINGS.rotate.text),
-  ], { role: 'status' });
+    el('div', 'mh-rotate-lock', STRINGS.rotate.locked),
+    rotatePause,
+  ]);
   root.append(rotate);
 
   const initial = opts.forceTouch ? 'touch' : defaultInputMode();
@@ -87,9 +97,11 @@ export function createControls(root, opts = {}) {
   function onMenu(e) {
     releaseAll();
     pad.latchA = true; pad.latchB = true; pad.pause = true; pad.skip = true;
-    touch.element.classList.toggle('is-covered', !!(e && e.detail && e.detail.open));
+    const open = !!(e && e.detail && e.detail.open);
+    touch.element.classList.toggle('is-covered', open);
+    rotate.classList.toggle('is-covered', open);
   }
-  if (inMenu()) touch.element.classList.add('is-covered');
+  if (inMenu()) { touch.element.classList.add('is-covered'); rotate.classList.add('is-covered'); }
   root.addEventListener('mh-menu', onMenu);
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
@@ -181,18 +193,30 @@ export function createControls(root, opts = {}) {
 
     // With nobody to control (intro, replay), any action button asks to skip.
     const any = out.a || out.b;
-    if (any && !prevAny && context === 'none') fire(skipCbs);
+    if (any && !prevAny && effective === 'none' && performance.now() - noneSince > SKIP_DELAY_MS) fire(skipCbs);
     prevAny = any;
     return out;
   }
 
-  /** @param {string} c UserSnap.context: attack | defence | restart | shooter | keeper | none */
-  function setContext(c) {
-    const next = c || 'none';
-    if (next === context) return;
-    context = next;
-    touch.setContext(context);
+  function applyContext() {
+    const next = live ? context : 'none';
+    if (next === effective) return;
+    effective = next;
+    if (next === 'none') noneSince = performance.now();
+    touch.setContext(next);
   }
+
+  /**
+   * Tells the controls what the buttons do now. Pass UserSnap.context as it is: when a HUD shares
+   * the root, the intro, the goal celebrations and the breaks count as 'none' by themselves.
+   * @param {string} c UserSnap.context: attack | defence | restart | shooter | keeper | none
+   */
+  function setContext(c) {
+    context = c || 'none';
+    applyContext();
+  }
+  const onLive = (e) => { live = !(e && e.detail && e.detail.live === false); applyContext(); };
+  root.addEventListener('mh-live', onLive);
 
   function dispose() {
     if (disposed) return;
@@ -204,6 +228,7 @@ export function createControls(root, opts = {}) {
     root.removeEventListener('pointerdown', onRootPointer, true);
     root.removeEventListener('mh-input', syncMode);
     root.removeEventListener('mh-menu', onMenu);
+    root.removeEventListener('mh-live', onLive);
     if (mq && mq.removeEventListener) mq.removeEventListener('change', onOrientation);
     touch.dispose();
     rotate.remove();

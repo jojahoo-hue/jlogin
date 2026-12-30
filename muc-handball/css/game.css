@@ -71,9 +71,14 @@
 .mh-pen.is-out { border-color: #ff5a6e; background: linear-gradient(45deg, transparent 42%, #ff5a6e 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, #ff5a6e 42% 58%, transparent 58%); }
 .mh-pen.is-now { border-color: #fff; animation: mh-pulse .9s ease-in-out infinite; }
 
-.mh-prompt { position: absolute; top: var(--mh-st); left: 50%; transform: translateX(-50%) skewX(-9deg); display: none; padding: .28em 1em; background: var(--mh-sun); color: var(--mh-ink); font: italic 800 1.15em var(--mh-cond); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; box-shadow: 0 .2em .6em rgba(4, 12, 28, .4); }
-.mh-prompt.is-on { display: block; }
-.mh-prompt.is-keeper { background: #fff; }
+.mh-prompt { position: absolute; top: var(--mh-st); left: 50%; transform: translateX(-50%); display: none; flex-direction: column; align-items: center; gap: .3em; white-space: nowrap; }
+.mh-prompt.is-on { display: flex; }
+.mh-prompt-t { padding: .28em 1em; background: var(--mh-sun); color: var(--mh-ink); font: italic 800 1.15em var(--mh-cond); letter-spacing: .06em; text-transform: uppercase; transform: skewX(-9deg); box-shadow: 0 .2em .6em rgba(4, 12, 28, .4); }
+.mh-prompt.is-keeper .mh-prompt-t { background: #fff; }
+.mh-prompt-h { padding: .22em .8em .26em; background: var(--mh-glass); border-bottom: .16em solid var(--mh-sun); font-weight: 600; font-size: .9em; line-height: 1.2; opacity: 0; transform: translateY(-.3em); transition: opacity .25s, transform .25s; }
+.mh-prompt.has-how .mh-prompt-h { opacity: 1; transform: none; }
+/* 7 m mode: the referee messages sit under the two-line prompt. */
+.mh-hud.is-pens .mh-msg { top: calc(var(--mh-st) + 5em); }
 
 /* ---------------------------------------------------------------- HUD: referee messages */
 .mh-msgs { position: absolute; inset: 0; }
@@ -98,7 +103,8 @@
 
 .mh-goal { position: absolute; left: 0; right: 0; top: 17%; display: flex; flex-direction: column; align-items: center; opacity: 0; }
 .mh-goal.is-on { animation: mh-goal 2.9s both; }
-.mh-goal-word { position: relative; padding: 0 .35em; font: italic 800 6.6em/.92 var(--mh-cond); letter-spacing: .02em; text-transform: uppercase; color: #fff; text-shadow: .05em .05em 0 var(--tm), 0 .12em .45em rgba(4, 12, 28, .55); }
+.mh-goal.is-out { animation: mh-goal-out .22s both; }
+.mh-goal-word { position: relative; padding: 0 .35em; word-spacing: -.1em; font: italic 800 6.6em/.92 var(--mh-cond); letter-spacing: .02em; text-transform: uppercase; color: #fff; text-shadow: .05em .05em 0 var(--tm), 0 .12em .45em rgba(4, 12, 28, .55); }
 .mh-goal.is-ours .mh-goal-word { color: var(--mh-sun); text-shadow: .05em .05em 0 var(--mh-navy), 0 .12em .45em rgba(4, 12, 28, .55); }
 .mh-goal.is-theirs .mh-goal-word { font-size: 4.4em; }
 .mh-goal-info { position: relative; display: flex; margin-top: .45em; font: 700 1.3em var(--mh-cond); letter-spacing: .04em; text-transform: uppercase; transform: skewX(-9deg); box-shadow: 0 .2em .7em rgba(4, 12, 28, .45); }
@@ -183,7 +189,7 @@
 .mh-btn-a .mh-btn-face { background: radial-gradient(circle at 38% 28%, #3f8fde 0%, #0b5cad 60%, #084a8c 100%); }
 .mh-btn-l { position: relative; font-weight: 800; font-style: italic; font-size: calc(var(--mh-bb) * .27); line-height: 1; letter-spacing: .03em; }
 .mh-btn-a .mh-btn-l { font-size: calc(var(--mh-bb) * .2); }
-.mh-btn-h { position: relative; max-width: 86%; margin-top: 2px; font-family: 'Barlow', sans-serif; font-weight: 600; font-size: calc(var(--mh-bb) * .105); line-height: 1.05; text-transform: none; text-align: center; opacity: .82; }
+.mh-btn-h { position: relative; max-width: 86%; margin-top: 2px; font-family: 'Barlow', sans-serif; font-weight: 600; font-size: calc(var(--mh-bb) * .098); line-height: 1.05; text-transform: none; text-align: center; opacity: .82; }
 .mh-btn-h:empty { display: none; }
 .mh-btn.is-down { transform: scale(.92); }
 .mh-btn.is-down .mh-btn-face { filter: brightness(1.18); box-shadow: 0 1px 4px rgba(4, 12, 28, .5), inset 0 0 0 4px #fff; }
@@ -196,13 +202,17 @@
 .mh-controls.can-skip .mh-skip { display: flex; }
 .mh-pause:focus-visible, .mh-skip:focus-visible { outline: 3px solid var(--mh-sun); outline-offset: 2px; }
 
-.mh-rotate { z-index: 60; display: none; flex-direction: column; align-items: center; justify-content: center; gap: .5em; padding: 2em; font-size: 16px; text-align: center; background: radial-gradient(circle at 50% 38%, #123a70 0%, var(--mh-navy) 70%); pointer-events: auto; }
+.mh-rotate { z-index: 25; display: none; flex-direction: column; align-items: center; justify-content: center; gap: .5em; padding: 2em; font-size: 16px; text-align: center; background: radial-gradient(circle at 50% 38%, #123a70 0%, var(--mh-navy) 70%); pointer-events: auto; }
 .mh-rotate-phone { color: var(--mh-sun); animation: mh-rotate 2.6s ease-in-out infinite; }
 .mh-rotate-phone .mh-icon { width: 5.5em; height: 5.5em; stroke-width: 1.4; }
 .mh-rotate-title { font: italic 800 2em/1.05 var(--mh-cond); letter-spacing: .03em; text-transform: uppercase; }
 .mh-rotate-text { max-width: 18em; opacity: .85; }
+.mh-rotate-lock { max-width: 20em; margin-top: 1.2em; font-size: .86em; line-height: 1.35; opacity: .7; }
+.mh-rotate-b { min-width: 9em; min-height: 48px; margin-top: 1.4em; padding: 0 1.4em; border: 0; background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .5); color: #fff; font: 700 1.05em var(--mh-cond); letter-spacing: .08em; text-transform: uppercase; cursor: pointer; touch-action: manipulation; transform: skewX(-9deg); }
+.mh-rotate-b:focus-visible { outline: 3px solid var(--mh-sun); outline-offset: 3px; }
 @media (orientation: portrait) and (pointer: coarse), (orientation: portrait) and (max-width: 540px) {
   .mh-rotate { display: flex; }
+  .mh-rotate.is-covered { visibility: hidden; }
 }
 
 /* ---------------------------------------------------------------- menus: common */
@@ -215,13 +225,15 @@
 .mh-menus button { font-family: inherit; color: inherit; -webkit-appearance: none; appearance: none; touch-action: manipulation; }
 .mh-menus button:focus { outline: none; }
 .mh-menus button:focus-visible, .mh-menus[data-nav='keys'] button:focus { outline: 3px solid var(--mh-sun); outline-offset: 3px; }
+.mh-menus-rot { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: none; align-items: center; justify-content: center; gap: .6em; padding: .6em 1em calc(.6em + env(safe-area-inset-bottom, 0px)); background: var(--mh-sun); color: var(--mh-ink); font: 700 1.05em var(--mh-cond); letter-spacing: .06em; text-transform: uppercase; }
+.mh-menus.is-guarded .mh-b-ghost { opacity: .5; }
 .mh-panel { background: rgba(10, 27, 51, .86); border-top: .28em solid var(--mh-sun); box-shadow: 0 .8em 2.6em rgba(0, 0, 0, .38), inset 0 0 0 1px rgba(255, 255, 255, .09); }
 .mh-box { display: flex; flex-direction: column; gap: .8em; width: min(100%, 31em); max-height: 100%; padding: 1.1em 1.4em 1.2em; }
 .mh-box-foot { display: flex; justify-content: flex-end; flex: none; }
 .mh-title { margin: 0; font: italic 800 2.3em/1 var(--mh-cond); letter-spacing: .03em; text-transform: uppercase; }
 .mh-scroll { overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .4) transparent; }
 
-.mh-b { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: .5em; min-height: 44px; padding: .45em 1.3em; border: 0; background: transparent; font: 700 1.08em var(--mh-cond); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; cursor: pointer; transform: skewX(-9deg); transition: transform .08s, background .15s, filter .15s; }
+.mh-b { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: .5em; min-height: 44px; padding: .45em 1.3em; border: 0; background: transparent; font: 700 1.08em var(--mh-cond); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; cursor: pointer; transform: skewX(-9deg); transition: transform .08s, background .15s, filter .15s, opacity .25s; }
 .mh-b > * { transform: skewX(9deg); }
 .mh-b:active { transform: skewX(-9deg) scale(.97); }
 .mh-b-primary { background: var(--mh-sun); color: var(--mh-ink) !important; font-weight: 800; }
@@ -362,6 +374,7 @@
 @keyframes mh-flash { 0% { filter: brightness(2.2); } 100% { filter: none; } }
 @keyframes mh-msg-in { 0% { opacity: 0; transform: translate(-50%, -.9em) scaleX(.86); } 100% { opacity: 1; transform: translate(-50%, 0) scaleX(1); } }
 @keyframes mh-goal { 0% { opacity: 0; transform: scale(1.7); } 9% { opacity: 1; transform: scale(.96); } 14% { transform: scale(1); } 86% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1.04) translateY(-.6em); } }
+@keyframes mh-goal-out { from { opacity: 1; } to { opacity: 0; transform: translateY(-.6em); } }
 @keyframes mh-screen-in { from { opacity: 0; transform: translateY(.5em); } to { opacity: 1; transform: none; } }
 @keyframes mh-rotate { 0%, 18% { transform: rotate(0); } 55%, 82% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
 
@@ -383,6 +396,15 @@
   .mh-cta-t { font-size: 2.3em; }
   .mh-b-join { min-height: 50px; font-size: 1.14em; letter-spacing: .03em; }
 }
+/* Small phones: the help header wraps, so the unused device row gives its line to the rules. */
+@media (max-width: 760px) {
+  .mh-help-head.is-rules .mh-help-dev { display: none; }
+  .mh-rules { gap: .4em 1.2em; }
+}
+/* Phones: the 7 m prompt is centred in the free space between the scoreboard and the pause button. */
+@media (max-width: 900px) {
+  .mh-prompt { left: calc(var(--mh-sl) + 19em); right: calc(var(--mh-sr) + 44px + .5em); transform: none; }
+}
 /* Narrow windows (a desktop browser resized, a small tablet in portrait). */
 @media (max-width: 620px) {
   .mh-main, .mh-result { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1.1em; overflow-y: auto; touch-action: pan-y; }
@@ -390,6 +412,19 @@
   .mh-help-art { grid-column: 1 / -1; }
   .mh-rules { grid-template-columns: 1fr; }
   .mh-help-dev { width: 100%; }
+}
+/* Portrait: there is height to spare, labels go above their choices. */
+@media (max-width: 620px) and (orientation: portrait) {
+  .mh-helpbox { height: auto; max-height: 100%; }
+  .mh-setbox .mh-opt { grid-template-columns: minmax(0, 1fr); gap: .3em; }
+  .mh-setbox .mh-opt-hint { margin-left: .3em; }
+  .mh-setbox .mh-seg-b { font-size: .92em !important; letter-spacing: .02em; }
+}
+/* Portrait phones: the menus stay usable under a reminder to turn the phone (not on the result). */
+@media (orientation: portrait) and (pointer: coarse), (orientation: portrait) and (max-width: 540px) {
+  .mh-menus-rot { display: flex; }
+  .mh-menus[data-screen='result'] .mh-menus-rot { display: none; }
+  .mh-menus:not([data-screen='result']) .mh-screen { padding-bottom: calc(max(var(--mh-sb), 1em) + 3.2em); }
 }
 @media (prefers-reduced-motion: reduce) {
   .mh-layer *, .mh-rotate * { animation-duration: .01s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; }

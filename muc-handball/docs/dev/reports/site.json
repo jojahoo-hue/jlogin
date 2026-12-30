@@ -1,0 +1,54 @@
+{
+ "status": "done",
+ "summary": "The SITE module is finished: landing page, styles, script, club configuration and README are complete, and the page behaves correctly without the game module, which had still not been delivered (js/game/main.js absent) when I stopped. The colleague's work was sound, so I continued from it and did not rebuild.\n\nWhat I changed after reviewing at 360, 768 and 1440 px:\n- **Order of the \"why\" section**: the three visitor cards (parent, teenager or student, adult) now come directly under the section heading, before the four numbers. On a phone the parent card was about three screens further down.\n- **Teams sentence**: \"Équipes relevées dans les listes publiques\" read like a third-party disclaimer. It now says \"Le club a déjà engagé des équipes ...\", followed by the invitation to ask which groups are open this season.\n- **Data wording**: the FAQ and README said nothing is stored, but the game UI keeps its settings in localStorage. Both now say the game keeps its settings in the browser and nothing leaves the device.\n- **Form**: choosing BabyHand or école de hand (by age or by \"Demander ce groupe\") preselects \"Pour mon enfant\", unless the visitor already chose.\n- **Credits**: the footer block is now a list titled \"Crédits et licences\". The README section has a table of the four sources and the CMU sentence verbatim (it was only paraphrased before).\n- **README**: `gameTeams` row added, `teamsSeen` row corrected, the places where index.html holds static copies of club links listed accurately, and the \"Ta première séance\" advice added to the list of things the club should confirm.\n- **Small fixes**: unit symbols in lower case (km/h, s), the FAQ venue sentence no longer depends on the gender of the venue name, \"Fort-de-France\" stays on one line, the fifth group card spans the row on tablets, and the no-JS hero button is the yellow primary.\n\nFinal images and NOTES.md are in /tmp/claude-0/s/147725518373/scratchpad/work/site/ (final-desktop-top.png, final-phone-top.png, final-tablet-top.png, final-desktop-full.png, final-phone-full.png, final-form.png, final-form-phone.png).",
+ "files": [
+  "/home/user/jlogin/muc-handball/index.html",
+  "/home/user/jlogin/muc-handball/css/site.css",
+  "/home/user/jlogin/muc-handball/js/site.js",
+  "/home/user/jlogin/muc-handball/js/config.js",
+  "/home/user/jlogin/muc-handball/README.md",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/test.mjs",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/NOTES.md",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/final-desktop-top.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/final-phone-top.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/final-desktop-full.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/final-phone-full.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/final-form.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/final-form-phone.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/final-tablet-top.png"
+ ],
+ "numbers": "test.mjs: 153 checks, 0 failures on the last run; the real-game check was skipped because js/game/main.js does not exist. The first load makes 11 requests, all same-origin (the page, one stylesheet, two scripts, seven fonts) and none under js/game, vendor or assets/athletes|motion. File sizes: index.html 55 KB (528 lines, about half is the inline hero SVG), site.css 32 KB (412 lines), site.js 26 KB (597 lines), config.js 119 lines, README.md 234 lines. Full page height: 8,128 px at 1440 wide and 13,004 px at 360 wide, both measured before the last edits.",
+ "verified": [
+  "Looked at the page myself (Read tool) at 360x720, 768x1024 and 1440x900: top and full page cut into slices, plus the reworked sections, the open credits block, the no-JS hero and form section, keyboard focus rings on the hero and form, the game failure panel on a phone, and the final form images on desktop and phone.",
+  "node /tmp/claude-0/s/147725518373/scratchpad/work/site/test.mjs: 153 ok, 0 FAIL on the last run. It covers the colleague's checks (no console error on load, no engine code before the click, missing game gives the French failure panel with retry/close/join, onJoin with six result shapes brings the visitor to the form with a result line and a PS in the message, onExit, back button, age finder, form validation, mailto content, clipboard, config variants, no-JS, reduced motion, keyboard, no overflow from 320 to 1920 px).",
+  "Checks I added to test.mjs: six broken-game variants (module throws at import, syntax error, no launchGame export, launchGame throws, launchGame rejects, module imports a missing file) all end on the failure panel with no uncaught exception; a slow game closed during start-up is destroyed when it finally resolves; preparing and copying the message makes zero network requests and the form has no action or method.",
+  "More added checks: poster present, absent and configured-but-missing; credits text with and without JavaScript and in the README (CMU sentence compared verbatim); every licence file and configuration key the README names exists; no em or en dash in index.html, site.js, config.js, site.css or README.md; relative URLs only; the only absolute addresses in index.html are the club's Facebook and HelloAsso links; site.js has no fetch, storage, cookie or alert.",
+  "Also added: clipboard-refused fallback selects the message and says so; no request to another host across the whole run; a real-game section that runs automatically once js/game/main.js exists.",
+  "Fact check against SPEC 1.7 and 5.7 by reading every visible string (text dump with all details open): club name, federation, venue, postcode, contact channels and teams come from config.js; training times, fees, phone, colours, logo and names are absent or phrased as 'demande au club'; the licence, trial session, Pass'Sport and age-group statements match the verified list; the page gives no amount and no date.",
+  "The numbers in the 'why' section agree with SPEC 4.4: amateur adult shots 17.4 to 23 m/s is above 60 km/h, and a 9 m shot arrives in under 0.43 s.",
+  "No ordinary space before : ; ! ? and no straight apostrophe in the visible text (test.mjs).",
+  "Keyboard-only walk by script: the Tab order starts with the skip link, the form can be filled and submitted with the keyboard, and a failed validation puts focus on the first missing field.",
+  "Checked that css/game.css has no unscoped selector that could restyle the page after a game (only a :root custom property)."
+ ],
+ "weaknesses": [
+  "Never tested against the real game: js/game/main.js did not exist when I finished. All overlay behaviour is proven with stub modules only. test.mjs section 16c will exercise the real module on its next run.",
+  "The poster is not picked up automatically. Dropping assets/site/poster.jpg is not enough: `poster: 'assets/site/poster.jpg'` must also be set in js/config.js. This is deliberate, because probing for a missing file would log a 404 in the console. The image is shown with object-fit cover anchored at 70% horizontally, and on phones only a band about 2.4:1 is visible, so the subject should sit in the right half and the vertical middle.",
+  "The hero illustration without the poster shows a court, a goal and a ball but no people. It looks finished, but it does not answer the client's 'joueurs réalistes' demand until the poster is in.",
+  "The contact e-mail and the team list are public-source facts still marked 'à confirmer' in config.js. If the address is wrong, the mailto goes nowhere and the visitor gets no feedback. The page offers Facebook and HelloAsso as alternatives.",
+  "The sentence 'Le club a déjà engagé des équipes ...' is my reading of 'teams seen in public listings'. It makes no claim about the current season, but it is still unconfirmed by the club.",
+  "The form relies on mailto:. On a device with no mail application nothing opens. The status line says so and points to 'Copier le message', but that is weaker than a real send (by design, per the spec).",
+  "The 'Ta première séance' box gives generic advice (short, tee-shirt, clean indoor shoes, water) that is not a verified club instruction. I listed it in the README among the points to confirm.",
+  "The README says 'en principe, pas de bandeau de consentement à prévoir' given that only game settings are kept locally. That is my reading, not legal advice.",
+  "Opening index.html by double-click (file://) shows the page but the buttons and the form do nothing, because module scripts are blocked there. The README explains this and gives the local server command.",
+  "At widths around 1024 px the end of the hero title comes close to the ball trail of the illustration. It stays legible.",
+  "I did not run the whole project test suite (long simulation soak on shared cores). No file under tests/ imports anything I own.",
+  "The em/en dash check on source files covers only the five SITE files, not the game UI strings."
+ ],
+ "requests": [
+  "Lead: when you drop assets/site/poster.jpg, also set `poster: 'assets/site/poster.jpg'` in js/config.js (or tell me to switch to auto-detection and accept one 404 in the console while the file is absent). Compose it with the subject in the right half.",
+  "Integration: once js/game/main.js exists, run `node /tmp/claude-0/s/147725518373/scratchpad/work/site/test.mjs`. The page calls `launchGame(mount, { club: CLUB, onExit, onJoin })` and passes no autostart or quality. It expects a returned `{ destroy() }`, and a rejection (not a hang) when WebGL or assets fail, so the French failure panel can show.",
+  "Integration: while launchGame is pending, the page shows only a small close cross over your loading screen. Once it resolves, Escape belongs to the game, and the visitor leaves through your menus (onExit / onJoin) or the browser back button.",
+  "Integration/UI: `onJoin(result)` should pass `{ mode, score: [club, visitors], won }`. The page writes the result line and the PS from score, won and mode ('penalties' gives the 7 m wording).",
+  "UI: the page FAQ now says the game keeps only its settings (image quality, sound, game mode) in the browser. If js/game/ui stores anything else in localStorage, tell the SITE owner so the sentence stays true."
+ ]
+}

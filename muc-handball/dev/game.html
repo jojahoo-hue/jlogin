@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>MUC Handball : le jeu (page de développement)</title>
+<link rel="stylesheet" href="../css/game.css" data-mh-css>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0a1b33; }
+  #game { position: fixed; inset: 0; overflow: hidden; }
+  #fail { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; padding: 2em; color: #fff; font: 16px/1.5 system-ui, sans-serif; text-align: center; }
+</style>
+<script type="importmap">{"imports":{"three":"../vendor/three/three.module.js","three/addons/":"../vendor/three/addons/"}}</script>
+</head>
+<body>
+<div id="game"></div>
+<div id="fail" role="alert">Le jeu n’a pas pu démarrer sur ce navigateur.</div>
+<script type="module">
+// Standalone runner of the game.
+//   ?auto=1            start at once, without the main menu
+//   &mode=match|penalties  &cat=F|M  &difficulty=easy|normal|hard  &half=<seconds per half>
+//   &demo=1            both teams played by the computer
+//   &bot=casual|alwaysShoot|alwaysPass|random|idle (7 m: reader|sensible|mash|idle)  a script plays the user
+//   &seed=<n>  &quality=low|medium|high|ultra  &athletes=standin
+//   &t=<seconds simulated before the first frame>  &freeze=1 (nothing moves until __game.stepFrames)
+//   &cam=<venue anchor>  &intro=0  &touch=1  &governor=0  &rcam=<n> (shifts the choice of replay seat)
+import { CLUB } from '../js/config.js';
+import { launchGame } from '../js/game/main.js';
+
+const q = new URLSearchParams(location.search);
+const num = (k) => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : undefined);
+const options = {
+  club: CLUB,
+  onExit: () => { if (window.__game) window.__game.menu(); },
+  onJoin: (result) => { window.__joined = result; },
+  debug: {
+    seed: num('seed'), t: num('t') || 0, freeze: q.get('freeze') === '1', cam: q.get('cam') || '',
+    athletes: q.get('athletes') === 'standin' ? 'standin' : 'real', bot: q.get('bot') || '',
+    governor: q.get('governor') !== '0', intro: q.get('intro') !== '0', touch: q.get('touch') === '1', rcam: num('rcam') || 0,
+  },
+};
+if (q.get('quality')) options.quality = q.get('quality');
+if (q.get('auto') === '1') {
+  options.autostart = {
+    mode: q.get('mode') || 'match', category: q.get('cat') || 'F', difficulty: q.get('difficulty') || 'easy',
+    halfSeconds: num('half') || 120, demo: q.get('demo') === '1',
+  };
+}
+launchGame(document.getElementById('game'), options).then((game) => {
+  window.__handle = game;
+}).catch((e) => {
+  console.error(e);
+  document.getElementById('fail').style.display = 'flex';
+  window.__failed = String(e && e.message || e);
+});
+</script>
+</body>
+</html>

@@ -17,7 +17,7 @@
 <!-- The import map is needed by the game engine, which is only downloaded when the visitor clicks "Jouer". -->
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
 <script type="module" src="js/site.js"></script>
-<noscript><style>[data-play],.needs-js{display:none!important}</style></noscript>
+<noscript><style>[data-play],.needs-js{display:none!important}.hero .btn-glass{background:#ffc93c;border-color:transparent;color:#0a1b33}</style></noscript>
 </head>
 <body>
 <a class="skip" href="#contenu">Aller au contenu</a>
@@ -89,7 +89,7 @@
   <div class="wrap hero-in">
     <p class="kicker kicker-sun"><span data-club="name">Martinique Université Club Handball</span> <span class="dot" aria-hidden="true"></span> <span data-club="place.city">Schoelcher</span></p>
     <h1 id="hero-title">Prends le ballon. <em>Rejoins l’équipe.</em></h1>
-    <p class="hero-lead">Joue un match de handball tout de suite, sur ton écran. Puis viens le vivre en vrai avec le <span data-club="short">MUC</span>, à <span data-club="place.city">Schoelcher</span><span data-club-if="place.near">, <span data-club="place.near">à quelques minutes de Fort-de-France</span></span>.</p>
+    <p class="hero-lead">Joue un match de handball tout de suite, sur ton écran. Puis viens le vivre en vrai avec le <span data-club="short">MUC</span>, à <span data-club="place.city">Schoelcher</span><span data-club-if="place.near">, <span data-club="place.near">à quelques minutes de <span class="nw">Fort-de-France</span></span></span>.</p>
     <div class="hero-actions">
       <button type="button" class="btn btn-big btn-sun" data-play>
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 4.5v15l13-7.5z" fill="currentColor"/></svg>
@@ -132,41 +132,17 @@
       <p class="lead">Au hand, tout le monde court, tout le monde attaque, tout le monde défend. Tu touches le ballon dès la première séance, et tu rentres chez toi les jambes lourdes et le sourire aux lèvres.</p>
     </header>
 
-    <ul class="stats">
-      <li class="stat reveal">
-        <p class="stat-num">7</p>
-        <h3>Sept sur le terrain</h3>
-        <p>Six joueurs de champ et un gardien par équipe. Assez peu pour que chacun compte, assez pour former une vraie bande.</p>
-      </li>
-      <li class="stat reveal">
-        <p class="stat-num">3 <small>pas</small></p>
-        <h3>Trois pas, pas un de plus</h3>
-        <p>Avec le ballon en main, tu as trois pas et trois secondes. Ensuite il faut passer, dribbler ou tirer. Résultat&nbsp;: ça circule tout le temps.</p>
-      </li>
-      <li class="stat reveal">
-        <p class="stat-num">60 <small>km/h</small></p>
-        <h3>Ça part vite</h3>
-        <p>Chez les adultes amateurs, un tir quitte la main à plus de 60&nbsp;km/h. Tu apprendras à lancer fort, et à viser juste.</p>
-      </li>
-      <li class="stat reveal">
-        <p class="stat-num">0,5 <small>s</small></p>
-        <h3>Le réflexe du gardien</h3>
-        <p>Sur un tir puissant à 9&nbsp;mètres, le gardien a moins d’une demi-seconde pour réagir. Un arrêt, et toute l’équipe se lève.</p>
-      </li>
-    </ul>
-
-    <h3 class="sub-title reveal">Et pour toi, précisément&nbsp;?</h3>
     <div class="who">
       <article class="who-card reveal">
         <p class="who-tag">Parent</p>
-        <h4>Tu cherches une activité pour ton enfant</h4>
+        <h3>Tu cherches une activité pour ton enfant</h3>
         <p>Au hand, un enfant apprend à courir, lancer, attraper, et surtout à jouer avec les autres&nbsp;: on se passe le ballon, on défend ensemble, on écoute l’arbitre. Ça se joue en salle, à l’abri de la pluie comme du soleil.</p>
         <p>Viens d’abord voir&nbsp;: une séance d’essai est possible, en accord avec le club. Sur place, pose toutes tes questions&nbsp;: horaires, encadrement, tarif.</p>
         <a class="link-arrow" href="#groupes">Trouver son groupe</a>
       </article>
       <article class="who-card reveal">
         <p class="who-tag">Ado, étudiante, étudiant</p>
-        <h4>Tu veux une équipe et de l’adrénaline</h4>
+        <h3>Tu veux une équipe et de l’adrénaline</h3>
         <p>Du contact, de la vitesse, des buts tout le temps, et des coéquipiers qui comptent sur toi. Le hand se joue à fond, puis on en reparle ensemble après le match.</p>
         <p>Le club joue sur le campus universitaire de <span data-club="place.city">Schoelcher</span>. Teste d’abord tes tirs dans le jeu, puis viens les essayer contre un vrai gardien.</p>
         <button type="button" class="link-arrow" data-play>Lancer un match</button>
@@ -174,12 +150,36 @@
       </article>
       <article class="who-card reveal">
         <p class="who-tag">Adulte</p>
-        <h4>Tu te dis que c’est trop tard pour commencer</h4>
+        <h3>Tu te dis que c’est trop tard pour commencer</h3>
         <p>Ça ne l’est pas. Le handball se pratique aussi en loisir, entre adultes, pour le plaisir de jouer et de transpirer ensemble.</p>
         <p>Que tu n’aies jamais joué ou que tu reprennes après des années, écris au club&nbsp;: il te dira quel groupe te correspond cette saison.</p>
         <a class="link-arrow" href="#inscription" data-pick-group="loisir">Écrire au club</a>
       </article>
     </div>
+
+    <h3 class="sub-title reveal">Le hand en quatre chiffres</h3>
+    <ul class="stats">
+      <li class="stat reveal">
+        <p class="stat-num">7</p>
+        <h4>Sept sur le terrain</h4>
+        <p>Six joueurs de champ et un gardien par équipe. Assez peu pour que chacun compte, assez pour former une vraie bande.</p>
+      </li>
+      <li class="stat reveal">
+        <p class="stat-num">3 <small>pas</small></p>
+        <h4>Trois pas, pas un de plus</h4>
+        <p>Avec le ballon en main, tu as trois pas et trois secondes. Ensuite il faut passer, dribbler ou tirer. Résultat&nbsp;: ça circule tout le temps.</p>
+      </li>
+      <li class="stat reveal">
+        <p class="stat-num">60 <small>km/h</small></p>
+        <h4>Ça part vite</h4>
+        <p>Chez les adultes amateurs, un tir quitte la main à plus de 60&nbsp;km/h. Tu apprendras à lancer fort, et à viser juste.</p>
+      </li>
+      <li class="stat reveal">
+        <p class="stat-num">0,5 <small>s</small></p>
+        <h4>Le réflexe du gardien</h4>
+        <p>Sur un tir puissant à 9&nbsp;mètres, le gardien a moins d’une demi-seconde pour réagir. Un arrêt, et toute l’équipe se lève.</p>
+      </li>
+    </ul>
   </div>
 </section>
 
@@ -197,7 +197,7 @@
     <div class="reveal">
       <p class="kicker kicker-sun">Le club</p>
       <h2 id="club-title">Un vrai club, à <span data-club="place.city">Schoelcher</span></h2>
-      <p class="lead">Le <strong data-club="name">Martinique Université Club Handball</strong> est un club amateur<span data-club-if="federation">, affilié à la <span data-club="federation">Fédération Française de Handball</span></span>. On s’y entraîne et on y joue <span data-club-if="place.near"><span data-club="place.near">à quelques minutes de Fort-de-France</span>, </span>sur le campus universitaire.</p>
+      <p class="lead">Le <strong data-club="name">Martinique Université Club Handball</strong> est un club amateur<span data-club-if="federation">, affilié à la <span data-club="federation">Fédération Française de Handball</span></span>. On s’y entraîne et on y joue <span data-club-if="place.near"><span data-club="place.near">à quelques minutes de <span class="nw">Fort-de-France</span></span>, </span>sur le campus universitaire.</p>
       <dl class="facts">
         <div class="fact" data-club-if="place.venue">
           <dt>Où&nbsp;?</dt>
@@ -206,7 +206,7 @@
         </div>
         <div class="fact" data-club-if="teamsSeen">
           <dt>Quelles équipes&nbsp;?</dt>
-          <dd>Équipes relevées dans les listes publiques&nbsp;: <span data-club-list="teamsSeen">seniors féminines, seniors masculins, moins de 15 ans et moins de 13 ans</span>. Les groupes changent d’une saison à l’autre&nbsp;: demande au club ceux qui sont ouverts cette année.</dd>
+          <dd>Le club a déjà engagé des équipes <span data-club-list="teamsSeen">seniors féminines, seniors masculins, moins de 15 ans et moins de 13 ans</span>. Les groupes changent d’une saison à l’autre&nbsp;: demande au club ceux qui sont ouverts cette année.</dd>
         </div>
         <div class="fact">
           <dt>Quand&nbsp;?</dt>
@@ -441,7 +441,7 @@
       </details>
       <details class="reveal">
         <summary>Où et quand ont lieu les entraînements&nbsp;?</summary>
-        <p>Au <span data-club="place.venue">Hall des sports du campus universitaire de Schoelcher</span>. <span data-club-unless="trainings">Pour les jours et les heures, demande au club&nbsp;: ils dépendent du groupe et changent d’une saison à l’autre.</span><span data-club-if="trainings" hidden>Les horaires sont dans la partie «&nbsp;Le club&nbsp;» de cette page.</span></p>
+        <p>Les entraînements ont lieu ici&nbsp;: <span data-club="place.venue">Hall des sports du campus universitaire de Schoelcher</span>. <span data-club-unless="trainings">Pour les jours et les heures, demande au club&nbsp;: ils dépendent du groupe et changent d’une saison à l’autre.</span><span data-club-if="trainings" hidden>Les horaires sont dans la partie «&nbsp;Le club&nbsp;» de cette page.</span></p>
       </details>
       <details class="reveal">
         <summary>Qu’est-ce qu’il faut apporter à la première séance&nbsp;?</summary>
@@ -453,7 +453,7 @@
       </details>
       <details class="reveal">
         <summary>Ce site garde-t-il mes données&nbsp;?</summary>
-        <p>Non. Il n’y a ni cookie, ni traceur, ni compte. Le formulaire n’envoie rien tout seul&nbsp;: il prépare un message que tu envoies toi-même depuis ta messagerie.</p>
+        <p>Non. Il n’y a ni cookie, ni traceur, ni compte, et rien ne part vers un serveur. Le jeu retient seulement tes réglages (qualité de l’image, son, mode de jeu) dans ton navigateur, sur ton appareil. Le formulaire n’envoie rien tout seul&nbsp;: il prépare un message que tu envoies toi-même depuis ta messagerie.</p>
       </details>
     </div>
   </div>
@@ -491,8 +491,14 @@
       <p class="foot-title">Ce site</p>
       <p>Ni cookie, ni traceur, ni publicité. Les joueuses et joueurs du jeu sont imaginaires.</p>
       <details class="credits">
-        <summary>Crédits</summary>
-        <p>Jeu et site originaux, réalisés pour le club. Corps des joueurs dérivés des modèles du projet MakeHuman, placés dans le domaine public (CC0). Mouvements issus de la base de capture de mouvement du Graphics Lab de l’université Carnegie Mellon&nbsp;: <span lang="en">The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.</span> Moteur 3D three.js (licence MIT). Polices Barlow et Barlow Condensed (SIL Open Font License).</p>
+        <summary>Crédits et licences</summary>
+        <ul>
+          <li>Jeu et site originaux, réalisés pour le club.</li>
+          <li>Moteur 3D&nbsp;: three.js, sous licence MIT.</li>
+          <li>Polices&nbsp;: Barlow et Barlow Condensed, sous licence SIL Open Font License.</li>
+          <li>Corps des joueuses et des joueurs&nbsp;: dérivés des modèles du projet MakeHuman, placés dans le domaine public (CC0).</li>
+          <li>Mouvements&nbsp;: tirés de la base de capture de mouvement de l’université Carnegie Mellon. <span lang="en">The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.</span></li>
+        </ul>
       </details>
     </div>
   </div>

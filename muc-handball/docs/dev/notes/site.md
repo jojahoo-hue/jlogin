@@ -26,3 +26,28 @@
 - Phone hero: band of the scene on top, then title and both buttons inside 360x720.
 - TODO: test.mjs (overlay failure + stubbed game, form, age finder, no-JS, keyboard, reduced motion, network log),
   README.md, final-*.png, copy review (no dash, nbsp).
+
+## Takeover (second engineer)
+- State found: page, css, js, config, README, test.mjs, final-*.png all exist. NOTES above was stale (README and test.mjs are done).
+- Plan: fresh-eyes review at 360/768/1440 (shots in r/), fact check vs SPEC 5.7, run test.mjs and extend it,
+  README credits (CMU sentence verbatim was missing there), regenerate final-*.png.
+- [done] index.html: "who" cards moved above the four numbers (visitors find themselves within one scroll); card titles are h3,
+  stat titles h4 (css adjusted); teams sentence now "Le club a déjà engagé des équipes ..."; FAQ venue sentence no longer
+  depends on the gender of the venue name; credits are a list titled "Crédits et licences"; Fort-de-France kept on one line (.nw).
+- [done] test.mjs extended (sections 10 to 17: broken game modules, slow game, form sends nothing, poster, credits, README vs
+  files, dashes in sources, no-JS contact, no foreign request). Run: `node test.mjs` (about 2 min). sec.mjs captures one element.
+- [done] README: credits table + CMU sentence verbatim, teamsSeen/gameTeams rows, where static copies live in index.html.
+- Left: final re-read of copy, no-JS/reduced/keyboard look, final-*.png regeneration, check with real js/game/main.js if it appears.
+- [done] FAQ + README now say the game keeps its settings in the browser (js/game/ui uses localStorage); unit symbols in the
+  numbers are lower case (km/h, s); a child group (baby, ecole) preselects "Pour mon enfant" unless the visitor chose;
+  no-JS hero button is the yellow primary; 5th group card spans the row on tablets. site.js is 597 lines.
+- [done] test.mjs: 16b (copy refused), 16c (real js/game/main.js when present, else skipped). Last full run: ALL OK.
+- Left: regenerate final-*.png (sec.mjs for top/full, final-form.mjs for the form), last test run, report.
+- For the lead: poster needs `poster: 'assets/site/poster.jpg'` in js/config.js once the file is there (no probing, to keep
+  the console free of a 404).
+
+## Final state (second engineer)
+- final-*.png regenerated (desktop/phone/tablet top, desktop/phone full, form desktop/phone). test.mjs: 153 checks, ALL OK,
+  real-game check skipped (js/game/main.js still absent at the end). Nothing left to do in the SITE module itself.
+- When main.js lands: run `node test.mjs` again (section 16c exercises the real module), and look at r/../t-real-game.png.
+- When poster.jpg lands: set `poster: 'assets/site/poster.jpg'` in js/config.js; check hero at 360 and 1440 (subject on the right half).

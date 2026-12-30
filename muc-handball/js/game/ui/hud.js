@@ -93,7 +93,9 @@ export function createHud(root, opts = {}) {
   const corner = el('div', 'mh-corner', [sb, under]);
 
   // ---- persistent prompt (7 m role, demo match) ---------------------------------------------
-  const prompt = el('div', 'mh-prompt');
+  const promptTitle = el('span', 'mh-prompt-t', '');
+  const promptHow = el('span', 'mh-prompt-h', '');
+  const prompt = el('div', 'mh-prompt', [promptTitle, promptHow]);
 
   // ---- the user's situation -------------------------------------------------------------------
   const userNum = el('span', 'mh-user-num', '');
@@ -143,6 +145,8 @@ export function createHud(root, opts = {}) {
   let lastPenKey = '';
   let lastSuspKey = '';
   let lastPrompt = '';
+  let lastHow = '';
+  let lastLive = null;
   let lastCharge = -1;
   let lastRing = -1;
   let tipTimer = 0;
@@ -275,22 +279,37 @@ export function createHud(root, opts = {}) {
     setFlag(passive, 'is-on', !!m.passiveWarning && m.phase !== PHASE.FULL_TIME && m.phase !== PHASE.HALF_TIME);
     if (m.passiveWarning) setText(passiveN, m.passesLeft === null || m.passesLeft === undefined ? '' : STRINGS.hud.passesLeft(m.passesLeft));
 
-    // Persistent prompt.
+    // Persistent prompt: whose turn it is in the 7 m mode, with what to do while the throw is
+    // being prepared (the keeper must pick a side during the shooter's wind-up, not after).
     let p = '';
+    let how = '';
     if (m.userTeam < 0) p = STRINGS.hud.watch;
     else if (m.penalties && m.phase !== PHASE.FULL_TIME) {
-      p = m.penalties.userRole === 'shooter' ? STRINGS.hud.yourTurnShoot : m.penalties.userRole === 'keeper' ? STRINGS.hud.yourTurnKeep : '';
+      const role = m.penalties.userRole;
+      p = role === 'shooter' ? STRINGS.hud.yourTurnShoot : role === 'keeper' ? STRINGS.hud.yourTurnKeep : '';
+      if (p && m.phase === PHASE.RESTART) how = role === 'shooter' ? STRINGS.hud.shootHow : STRINGS.hud.keepHow;
     }
     if (p !== lastPrompt) {
       lastPrompt = p;
-      prompt.textContent = p;
+      promptTitle.textContent = p;
       prompt.classList.toggle('is-on', !!p);
       prompt.classList.toggle('is-keeper', !!m.penalties && m.penalties.userRole === 'keeper');
+    }
+    if (how !== lastHow) {
+      lastHow = how;
+      if (how) promptHow.textContent = how; // the old text stays while the line fades out
+      prompt.classList.toggle('has-how', !!how);
     }
 
     // The user's own situation.
     const me = u.id >= 0 ? s.players[u.id] : null;
     const live = m.phase === PHASE.PLAY || m.phase === PHASE.RESTART;
+    if (live !== lastLive) {
+      // The simulation keeps a context during the intro, goals and breaks; the controls must not
+      // offer buttons then (they listen to this and treat those moments as "nobody to control").
+      lastLive = live;
+      root.dispatchEvent(new CustomEvent('mh-live', { detail: { live } }));
+    }
     const context = live && me ? u.context : 'none';
     if (context !== lastContext) {
       lastContext = context;
@@ -382,6 +401,7 @@ export function createHud(root, opts = {}) {
   function dispose() {
     clearTimeout(tipTimer);
     messages.dispose();
+    if (lastLive === false) root.dispatchEvent(new CustomEvent('mh-live', { detail: { live: true } }));
     root.removeEventListener('mh-input', onInput);
     root.removeEventListener('mh-menu', onMenu);
     layer.remove();

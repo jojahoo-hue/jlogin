@@ -1,0 +1,61 @@
+{
+ "status": "done",
+ "summary": "The VENUE module (SPEC 5.5) is complete and renders with an empty console on all four tiers. pipeline.js gives the HDR chain (half-float output, MSAA, AgX-based grade shared by every tier and applied per material on low, subtle bloom, depth of field on high and ultra, vignette and grain, planar floor reflection on medium and above, contact-shadow pre-pass, detectQuality, setRenderScale, setLook, precompile, info, dispose). createVenue builds an original open-sided covered court on the bay shore at golden hour: regulation markings drawn analytically in the floor shader, glossy parquet with real reflection, regulation goals with banded posts and CPU-deformed nets that react to netImpact, benches, scorer's table, scrolling LED boards (self-hosted Barlow Condensed, French messages with accents), grandstand with instanced animated crowd, lawn, sea wall, wind-driven coconut palms, wave-shaded sea with sun glitter, yoles rondes, anchored boats, pennants, far-shore hills, cumulus sky, fitted soft sun shadow and captured environment. createBall gives an original pinwheel ball with spin and motion stretch. dev/venue.html shows every camera with 16 grey dummy figures. The five requested 1280x720 images are in /tmp/claude-0/s/147725518373/scratchpad/work/venue/ (final-broadcast.png, final-low-sea.png, final-goal-net.png, final-scenic.png, final-low-tier-broadcast.png), and NOTES.md there is current. Nothing from memory was used for this step. I stayed inside my own files, used no git, and left no process running (only two defunct headless-browser zombies remain in the process table, which cannot be killed).",
+ "verified": [
+  "Screenshots through tools/browser.mjs (software GL) of cameras tv, tvLow, sea, net, corner, goalLeft, penalty, penaltyLeft, fly, scenic, reverse, sun and a panned tv view, on low, medium, high and ultra; I looked at each image and tuned from them. Every run: zero console messages (no three.js warning, no error), gl.getError() = 0.",
+  "Exposure statistics computed by the dev harness on the final frames: mean luma 0.45 to 0.57 on the court look, 0 % clipped white and 0 % crushed black on every final image.",
+  "Functional check script (check.mjs) on low and high: setRenderScale(0.6) changes the drawing buffer (480x270 to 288x162) with no new program; setDepthOfField and setLook('silhouette') add no program; setSize(640,300,2) gives 1280x600 on high and 960x450 on low (pixel-ratio cap 1.5); netImpact, setCrowd, setContacts with count 0, ball.update run without error; after venue.dispose() + ball.dispose() only harness and pipeline resources remain; after pipeline.dispose() renderer.info.memory is geometries 0, textures 0.",
+  "Goal close-up with hit=1 shows the banded posts, the net mesh and the ball in the net; palm-frond and roof shadows on the floor are about 3.3 body heights long and fall towards the near left, with a warm sun patch on the far strip of the floor, as specified.",
+  "Whole test suite once: node --test tests/*.test.mjs gives 114 pass, 0 fail (none of these tests are mine; I added none).",
+  "node --check on every file I own; scan for em and en dashes, alert/confirm/prompt, three/webgpu, three/tsl and absolute URLs in my files: none; unused named imports: none; longest file 393 lines."
+ ],
+ "weaknesses": [
+  "Never run on a real GPU: every frame was rendered by software GL (2 to 3 s per 1280x720 frame), so I have no real frame time for any tier and the claim that low suits a 2019 entry-level phone is unproven. detectQuality() returns 'low' here and its benchmark thresholds are guesses that need calibration on real devices.",
+  "The scenic establishing view reads like a clean architectural model, not a big-budget console game: flat uniform lawn, simple sea wall, capsule spectators, smooth hills. It is the weakest of the five images.",
+  "Spectators and promenade people are capsule figures (trunk, head, limbs), acceptable at broadcast distance but visibly schematic in the reverse and scenic views.",
+  "Shots that look straight into the sun (penalty at the goal x = +20, corner views towards the west, the goal close-up) have strong floor glare and a hazy veil even after clamping; I added penaltyShooterLeft and penaltyKeeperLeft anchors (sun behind the camera) as the cleaner option. The 'silhouette' look helps but is only an exposure and bloom change.",
+  "The broadcast view is rather cool and pink on the horizon side it faces (south); the golden feel is strong only in views turned towards the west. The sky gradient is computed for a sun at 8.5 degrees while the light comes from 17 degrees, a deliberate cheat that a careful viewer could notice.",
+  "Net bulge on impact is modest and was judged from a single still after 5 steps, not from a sequence; the nets are not real cloth (weighted displacement with up to 4 decaying impacts).",
+  "Lawn shadows of the palms and of the roof are static decals (they do not sway with the palms); the fitted shadow map covers only the court box.",
+  "Low tier has no floor reflection and no bloom, DoF, vignette or grain by design; its floor looks more matte than the other tiers, although colour and exposure match.",
+  "Depth of field was only checked for not adding programs or errors and by one small still, not judged carefully in a replay framing.",
+  "Board text was checked for the default messages only; a very long boardMessages list is squeezed horizontally rather than paginated.",
+  "No automated test covers this module (nothing under tests/ for the venue)."
+ ],
+ "files": [
+  "/home/user/jlogin/muc-handball/js/game/render/pipeline.js",
+  "/home/user/jlogin/muc-handball/js/game/render/venue/index.js",
+  "/home/user/jlogin/muc-handball/js/game/render/venue/shared.js",
+  "/home/user/jlogin/muc-handball/js/game/render/venue/sky.js",
+  "/home/user/jlogin/muc-handball/js/game/render/venue/court.js",
+  "/home/user/jlogin/muc-handball/js/game/render/venue/structure.js",
+  "/home/user/jlogin/muc-handball/js/game/render/venue/goals.js",
+  "/home/user/jlogin/muc-handball/js/game/render/venue/landscape.js",
+  "/home/user/jlogin/muc-handball/js/game/render/venue/palms.js",
+  "/home/user/jlogin/muc-handball/js/game/render/venue/boats.js",
+  "/home/user/jlogin/muc-handball/js/game/render/venue/crowd.js",
+  "/home/user/jlogin/muc-handball/js/game/render/venue/boards.js",
+  "/home/user/jlogin/muc-handball/js/game/render/venue/flags.js",
+  "/home/user/jlogin/muc-handball/js/game/render/venue/ball.js",
+  "/home/user/jlogin/muc-handball/js/game/render/venue/dev-harness.js",
+  "/home/user/jlogin/muc-handball/dev/venue.html",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/venue/NOTES.md",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/venue/final-broadcast.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/venue/final-low-sea.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/venue/final-goal-net.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/venue/final-scenic.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/venue/final-low-tier-broadcast.png"
+ ],
+ "numbers": "15 source files, 2692 lines in total, longest 393 (pipeline.js). Venue alone, tv camera, no figures: low 44 draw calls / about 45k triangles, medium 56 / 65k, high 70 / 83k, ultra 71 / 103k (my own budgets in TIERS: 70/70k, 110/130k, 120/190k, 125/230k, venue and ball only). With 16 one-mesh dummies and the ball: low 72 calls / 66k, medium 94 to 104 / 88k to 101k, high 111 to 117 / 114k to 118k, ultra 116 / 136k. Programs: 49 on low, 57 on medium, 66 on high and ultra; precompile 0.5 to 0.85 s under software GL. Textures 17 on low, about 33 on high. Sun shadow map 2048x512 on high, texel about 2.3 cm x 3.4 cm on the floor. Final images: mean luma 0.478 (broadcast high), 0.498 (low view to the sea), 0.569 (goal and net), 0.509 (scenic), 0.500 (broadcast low), all 0 % clipped and 0 % crushed. Test suite: 114 pass, 0 fail.",
+ "requests": [
+  "BODY and integration owners: an object that must appear in the floor reflection must enable LAYER_REFLECT in addition to layer 0 (mesh.layers.enable(1), not set(1)); the mirror camera renders layer 1 only. Any light added by others must also enable LAYER_REFLECT or reflected objects are unlit.",
+  "r188 trap worth adding to lab/THREE_R188_NOTES.md: the shadow pass filters casters with the layers of the camera being rendered unless shadow.camera.layers has a bit other than 0; I set sun.shadow.camera.layers.enable(31) in sky.js. Second trap: the meshphysical fragment shader does not include <packing>, so perspectiveDepthToViewZ is unavailable in onBeforeCompile patches (depth must be linearised by hand).",
+  "Integration: the canvas must be sized by CSS; pipeline.setSize(w, h, pixelRatio) sets only the drawing buffer (setSize(w, h, false)) and caps the pixel ratio per tier (low 1.5).",
+  "Integration: await venue.ready (board font) and pipeline.precompile() behind the loading screen; call venue.update(dt, time), ball.update(ballSnap, dt) and venue.setContacts each frame before pipeline.render(dt).",
+  "API beyond the frozen contract, for the lead to accept or reject: pipeline.tier, pipeline.reflection, pipeline.prePasses; venue.ready, venue.tier, venue.setReflection(amount 0..1, uniform only, for a frame-time governor); ball.spin; extra anchors cornerSE, cornerSW, seaView, scenic, reverse, result, penaltyShooterLeft, penaltyKeeperLeft. createVenue and createBall are exported from pipeline.js (re-exports) and also from venue/index.js and venue/ball.js.",
+  "Camera owner: from the tv anchor (0, 6.5, 17.5) the roof eave sits about 5.7 degrees above the horizontal, so the pitch decides how much sea and sky show; the dev view aims at (5, 1.0, -4.2) with fov 40. goalLeft and goalRight are at x = -23.5 and +23.5, y 3.5, in front of the ball-stop nets (x = +-23.85), and need a wide field of view (about 58 degrees). For 7 m throws prefer the Left pair of penalty anchors if the picture must not be back-lit.",
+  "Sim owner, for information only: benches and scorer's table stand at z 12.5 to 13.2, just outside the wall at z = 12; end boards at x = +-23.09; goal posts are drawn to match GOAL in sim/state.js (post centres x 19.96, z +-1.54, bar y 2.04).",
+  "Lead: detectQuality thresholds (benchmark ms above 55 low, above 18 medium, above 5 high, else ultra, mobile capped) need calibration on real phones and laptops; a frame-time governor using setRenderScale and venue.setReflection should be added by the integration layer.",
+  "A Notion context tool became available during the step; I did not call it because nothing in this rendering task needed workspace context."
+ ]
+}

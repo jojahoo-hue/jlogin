@@ -7,6 +7,9 @@ function patch(source, anchor, replacement, what) {
   return source.replace(anchor, replacement);
 }
 
+// Cells of the hair grain per unit of the skin atlas (about 1.8 mm and 0.7 mm on the head).
+const GRAIN = [300, 780];
+
 /** Scalp colours are stored relative to the skin colour, divided by this. */
 export const SCALP_RATIO_MAX = 4;
 
@@ -37,11 +40,25 @@ export function createSkinMaterial(map, scalpMap, eyeRect, quality) {
     f = patch(f, '#include <color_pars_fragment>', `#include <color_pars_fragment>
 uniform sampler2D uScalpMap;
 varying vec4 vScalp;
-float athleteScalp = 0.0;`, 'fragment pars');
+float athleteScalp = 0.0;
+float athleteHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float athleteNoise( vec2 p ) {
+  vec2 i = floor( p );
+  vec2 f = fract( p );
+  f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( athleteHash( i ), athleteHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( athleteHash( i + vec2( 0.0, 1.0 ) ), athleteHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+}`, 'fragment pars');
     f = patch(f, '#include <color_fragment>', `#include <color_fragment>
 #ifdef USE_MAP
-  athleteScalp = texture2D( uScalpMap, vMapUv ).r * vScalp.a;
-  diffuseColor.rgb *= mix( vec3( 1.0 ), vScalp.rgb * ${SCALP_RATIO_MAX.toFixed(1)}, athleteScalp );
+  // The mask is a smooth ramp across the hairline. Cropped hair is a field of tiny curls: noise of
+  // their size breaks up the hairline and grains the scalp. It fades out before a grain gets
+  // smaller than a pixel, so that nothing shimmers at a distance.
+  float scalpField = texture2D( uScalpMap, vMapUv ).r;
+  float scalpPx = max( fwidth( vMapUv.x ), fwidth( vMapUv.y ) );
+  float scalpGrain = ${low ? '0.0' : `( athleteNoise( vMapUv * ${GRAIN[0].toFixed(1)} ) - 0.5 ) * clamp( 1.5 - scalpPx * ${GRAIN[0].toFixed(1)}, 0.0, 1.0 )
+    + ( athleteNoise( vMapUv * ${GRAIN[1].toFixed(1)} ) - 0.5 ) * 0.7 * clamp( 1.5 - scalpPx * ${GRAIN[1].toFixed(1)}, 0.0, 1.0 )`};
+  athleteScalp = smoothstep( 0.24, 0.76, scalpField + scalpGrain * 0.30 ) * vScalp.a;
+  diffuseColor.rgb *= mix( vec3( 1.0 ), vScalp.rgb * ${SCALP_RATIO_MAX.toFixed(1)}, clamp( athleteScalp * ( 1.0 + scalpGrain * 0.30 ), 0.0, 1.0 ) );
 #endif`, 'colour');
     if (!low) {
       f = patch(f, '#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>
@@ -60,13 +77,13 @@ void RE_Direct_Skin( const in IncidentLight directLight, const in vec3 geometryP
   vec2 eyeUv = step( uEyeRect.xy, vMapUv ) * step( vMapUv, uEyeRect.zw );
   float inEye = eyeUv.x * eyeUv.y;
   // Glossy eyes; cropped hair is matt, not a shiny skull.
-  roughnessFactor = mix( mix( roughnessFactor, 0.97, athleteScalp ), 0.07, inEye );
+  roughnessFactor = mix( mix( roughnessFactor, 0.97, athleteScalp ), 0.16, inEye );
   athleteSkinMask = ( 1.0 - inEye ) * ( 1.0 - athleteScalp );
 #endif`, 'roughness');
     }
     shader.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => `athlete-skin-3-${low ? 'low' : 'std'}`;
+  mat.customProgramCacheKey = () => `athlete-skin-4-${low ? 'low' : 'std'}`;
   return mat;
 }
 

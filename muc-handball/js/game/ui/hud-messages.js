@@ -95,6 +95,7 @@ export function createMessages({ teams }) {
     goalWho.textContent = p ? `${STRINGS.hud.number(p.number)} · ${STRINGS.roles[p.role] || ''}` : '';
     goalSpeed.textContent = e.speedKmh > 0 ? STRINGS.hud.speed(e.speedKmh) : '';
     goalSpeed.classList.toggle('is-empty', !(e.speedKmh > 0));
+    goal.classList.remove('is-on', 'is-out');
     void goal.offsetWidth;
     goal.classList.add('is-on');
     clearTimeout(goalTimer);
@@ -103,6 +104,14 @@ export function createMessages({ teams }) {
     clearTimeout(msgTimer);
     msg.classList.remove('is-on');
     current = null;
+  }
+
+  /** The splash steps aside as soon as the game moves on (the next throw is being set up). */
+  function endGoal() {
+    if (!goal.classList.contains('is-on')) return;
+    clearTimeout(goalTimer);
+    goal.classList.remove('is-on');
+    goal.classList.add('is-out');
   }
 
   function showCard(text, score, ttl) {
@@ -134,6 +143,7 @@ export function createMessages({ teams }) {
     switch (e.type) {
       case EVT.RESTART: {
         const name = H.restart[e.kind] || '';
+        endGoal();
         if (!name) break;
         const chip = teamChip(e.team, H.forTeam(short(e.team)));
         if (current && current.awaitsRestart && now() - current.t0 < 1500) {
@@ -209,7 +219,7 @@ export function createMessages({ teams }) {
         showCard(H.halfTime, e.score, 4200);
         break;
       case EVT.FULL_TIME:
-        showCard(H.fullTime, e.score, 6000);
+        showCard(s && s.match && s.match.mode === 'penalties' ? H.shootoutEnd : H.fullTime, e.score, 6000);
         break;
       default:
         break;
@@ -221,7 +231,7 @@ export function createMessages({ teams }) {
     clearTimeout(goalTimer);
     clearTimeout(cardTimer);
     msg.classList.remove('is-on');
-    goal.classList.remove('is-on');
+    goal.classList.remove('is-on', 'is-out');
     card.classList.remove('is-on');
     current = null;
   }

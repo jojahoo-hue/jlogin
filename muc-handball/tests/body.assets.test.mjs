@@ -37,6 +37,23 @@ test('manifest: 53 game bones, valid hierarchy, tiers', () => {
   assert.deepEqual(Object.keys(manifest.categories).sort(), ['F', 'M']);
 });
 
+// Helper bones (driven by body.finalizePose) come after the 53 game bones in the skin indices.
+const HELPERS = manifest.helpers || [];
+const SKIN_BONES = 53 + HELPERS.length;
+
+test('manifest: helper bones hang from game bones and sit on game joints', () => {
+  assert.ok(HELPERS.length >= 10 && SKIN_BONES <= 96, `${HELPERS.length} helper bones`);
+  const known = new Set(manifest.bones);
+  for (const h of HELPERS) {
+    assert.match(h.name, /^h_[a-z_]+_[lr]$/);
+    assert.ok(!known.has(h.name), `${h.name} is not one of the 53 game bones`);
+    assert.ok(known.has(h.parent), `parent of ${h.name} is defined before it`);
+    assert.ok(manifest.bones.includes(h.at), `${h.name} sits on a game joint`);
+    known.add(h.name);
+  }
+  for (const s of ['l', 'r']) for (const n of ['h_shoulder', 'h_upperarm_sw', 'h_hip', 'h_sleeve', 'h_short']) assert.ok(known.has(`${n}_${s}`), `${n}_${s}`);
+});
+
 /** Triangles of the heaviest athlete a level can produce. */
 function athleteTriangles(parts, hairNames) {
   const t = (n) => (parts[n] ? parts[n].tris : 0);
@@ -98,7 +115,7 @@ for (const [cat, entry] of Object.entries(manifest.categories)) {
         for (let i = 0; i < p.nv; i++) {
           const o = i * 4;
           assert.equal(d.sw[o] + d.sw[o + 1] + d.sw[o + 2] + d.sw[o + 3], 255, `${name} weights of vertex ${i} sum to 1`);
-          for (let k = 0; k < 4; k++) assert.ok(d.si[o + k] < 53);
+          for (let k = 0; k < 4; k++) assert.ok(d.si[o + k] < SKIN_BONES);
           assert.ok(d.weld[i] < p.nv && d.weld[d.weld[i]] === d.weld[i], `${name} weld`);
         }
         let used = 0;

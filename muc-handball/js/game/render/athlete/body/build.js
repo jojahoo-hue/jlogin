@@ -127,9 +127,11 @@ export function buildGeometry(items, xf, colorScale = 1) {
 /**
  * Bones in the rest pose. Every bone has an identity rest rotation: its local axes are the model
  * axes, so a rotation expressed in model space applies directly.
- * @returns {{bones: Object<string, THREE.Bone>, list: THREE.Bone[], rest: object, skeleton: THREE.Skeleton, root: THREE.Bone}}
+ * @param {Function} [addHelpers] (bones, rest) -> { list: THREE.Bone[], heads: THREE.Vector3[] }: extra bones
+ *   appended to the skeleton after the game bones (see helpers.js)
+ * @returns {{bones: Object<string, THREE.Bone>, list: THREE.Bone[], rest: object, skeleton: THREE.Skeleton, root: THREE.Bone, helpers: object|null}}
  */
-export function buildSkeleton(names, parents, joints, xf) {
+export function buildSkeleton(names, parents, joints, xf, addHelpers) {
   const heads = [];
   const tails = [];
   for (let i = 0; i < names.length; i++) {
@@ -158,6 +160,15 @@ export function buildSkeleton(names, parents, joints, xf) {
     rest[names[i]] = { head: heads[i], tail: tails[i], parent: p >= 0 ? names[p] : null };
     inverses.push(new THREE.Matrix4().makeTranslation(-heads[i].x, -heads[i].y, -heads[i].z));
   }
-  const skeleton = new THREE.Skeleton(list, inverses);
-  return { bones, list, rest, skeleton, root: list[0] };
+  const helpers = addHelpers ? addHelpers(bones, rest) : null;
+  const all = list.slice();
+  if (helpers) {
+    helpers.list.forEach((bone, i) => {
+      const h = helpers.heads[i];
+      all.push(bone);
+      inverses.push(new THREE.Matrix4().makeTranslation(-h.x, -h.y, -h.z));
+    });
+  }
+  const skeleton = new THREE.Skeleton(all, inverses);
+  return { bones, list, rest, skeleton, root: list[0], helpers };
 }

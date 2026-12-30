@@ -20,6 +20,7 @@ class Part:
         self.uv = None  # (nv, 2) in [0, 1], v up
         self.weld = None  # (nv,) canonical id for smooth normals
         self.bone_w = None  # (nv, 53)
+        self.bone_wx = None  # optional (nv, 53 + helpers): weights with the helper bones (helpers.py)
         self.zone = None  # optional (nv,) uint8
         self.importance = None  # (nv,) relative importance for decimation
         self.evaluate = None  # base (N, 3) dm -> (nv, 3) dm
@@ -33,7 +34,7 @@ class Part:
 EYE_RECT = (0.28, 0.40, 0.50, 0.62)  # u0, v0, u1, v1
 
 
-def skin_visibility(reg):
+def skin_visibility(reg, shorts_hem=rg.SHORTS_HEM):
     """For each base vertex: 0 = always visible (head, neck, hands), 1 = visible on court players only
     (arms, legs), 2 = never visible (under every outfit). Margins keep some skin under the hems."""
     r = reg.rig
@@ -50,17 +51,17 @@ def skin_visibility(reg):
         arm = reg.arm_w[s] > 0.5
         leg = reg.leg_w[s] > 0.5
         sa, sl = reg.s_arm[s], reg.s_leg[s]
-        vis[arm & (sa > rg.SLEEVE_SHORT - 0.16)] = 1
+        vis[arm & (sa > rg.SLEEVE_SKIN)] = 1
         vis[arm & (sa > rg.SLEEVE_LONG - 0.10)] = 0
-        vis[leg & (sl > rg.SHORTS_HEM - 0.20) & (sl < rg.SOCK_TOP + 0.10)] = 1
+        vis[leg & (sl > shorts_hem - rg.SHORTS_SKIN) & (sl < rg.SOCK_TOP + 0.10)] = 1
     return vis
 
 
-def build_skin(src, rig, reg):
+def build_skin(src, rig, reg, shorts_hem=rg.SHORTS_HEM):
     """Skin = the visible faces of the body group, split at texture seams."""
     quads, fuvs = src.group_faces('body')
     base = src.base
-    vis = skin_visibility(reg)
+    vis = skin_visibility(reg, shorts_hem)
     fvis = vis[quads].min(axis=1)
     keep = fvis < 2
     quads, fuvs, fvis = quads[keep], fuvs[keep], fvis[keep]
@@ -84,7 +85,29 @@ def build_skin(src, rig, reg):
     part.weld = vsrc.copy()
     part.bone_w = rig.weights[vsrc]
     part.src = vsrc
-    part.evaluate = lambda b: b[vsrc]
+    # Skin that stays under a short sleeve or the shorts ends in an open edge. That end is drawn in
+    # towards the limb axis, so that cloth sliding over it never lets it through.
+    tuck = []
+    for s in ('l', 'r'):
+        for limb_w, coord, joints, lo, hi in (
+                (reg.arm_w[s], reg.s_arm[s], (f'upperarm_{s}', f'lowerarm_{s}'), rg.SLEEVE_SKIN, rg.SLEEVE_SKIN + 0.13),
+                (reg.leg_w[s], reg.s_leg[s], (f'thigh_{s}', f'calf_{s}'), shorts_hem - rg.SHORTS_SKIN, shorts_hem - rg.SHORTS_SKIN + 0.12)):
+            sel = np.where((limb_w[vsrc] > 0.5) & (coord[vsrc] < hi))[0]
+            t = 1 - np.clip((coord[vsrc][sel] - lo) / (hi - lo), 0, 1)
+            tuck.append((sel, 0.5 * t * t * (3 - 2 * t), BONE_NAMES.index(joints[0]), BONE_NAMES.index(joints[1])))
+
+    def evaluate(b):
+        p = b[vsrc]
+        bp = rig.bone_points(b)
+        for sel, k, j0, j1 in tuck:
+            a, e = bp[j0, 0], bp[j1, 0]
+            ax = (e - a) / np.linalg.norm(e - a)
+            rel = p[sel] - a
+            foot = a + (rel @ ax)[:, None] * ax[None, :]
+            p[sel] = foot + (p[sel] - foot) * (1 - k)[:, None]
+        return p
+
+    part.evaluate = evaluate
     names = BONE_NAMES
     head_w = rig.weights[vsrc, names.index('head')]
     part.importance = 1.0 + 2.5 * head_w

@@ -11,6 +11,7 @@ import { describeLook } from './look.js';
 import { buildGeometry, buildSkeleton, modelTransform } from './build.js';
 import { createKitAtlas, loadKitFont } from './kit.js';
 import { createHairMaterial, createKitMaterial, createSkinMaterial } from './materials.js';
+import { createHelpers } from './helpers.js';
 
 const SKIN_TINT_MAX = 16;
 const HAIR_TINT_MAX = 4;
@@ -85,10 +86,23 @@ export async function createBodyFactory({ category = 'F', quality = 'medium', ki
       morphPositions(best.parts[kitName], look.weights, new Float32Array(best.parts[kitName].nv * 3)),
       joints, ankles, height,
     );
-    const sk = buildSkeleton(names, parents, joints, xf);
     const object3d = new THREE.Group();
     object3d.name = `athlete-${entry.id ?? ''}`;
+    const helperDefs = manifest.helpers || [];
+    const sk = buildSkeleton(names, parents, joints, xf,
+      helperDefs.length ? (bones, rest) => createHelpers(helperDefs, bones, rest, object3d, height / 1.8) : null);
     object3d.add(sk.root);
+    // Helper bones follow the game bones. They are refreshed whenever the world matrices of the body
+    // are updated (every render does it), unless finalizePose() was called since the last refresh.
+    let helpersFresh = false;
+    if (sk.helpers) {
+      const updateMatrixWorld = object3d.updateMatrixWorld;
+      object3d.updateMatrixWorld = function refreshHelpers(force) {
+        if (!helpersFresh) sk.helpers.update();
+        helpersFresh = false;
+        updateMatrixWorld.call(this, force);
+      };
+    }
     const slot = atlases[team].slotFor(entry.number ?? 0, gk);
     const sphere = new THREE.Sphere(new THREE.Vector3(0, height * 0.55, 0), height * 1.35);
     const box = new THREE.Box3(new THREE.Vector3(-height, -0.6, -height), new THREE.Vector3(height, height * 1.9, height));
@@ -176,6 +190,16 @@ export async function createBodyFactory({ category = 'F', quality = 'medium', ki
       rest: sk.rest,
       metrics,
       look,
+      /**
+       * Poses the helper bones (half-way shoulder and hip bones, twist bones, hanging cloth) from the
+       * 53 game bones. Call it once per frame after writing the bones; cheap. If it is not called,
+       * the next update of the world matrices does it.
+       */
+      finalizePose() {
+        if (!sk.helpers) return;
+        sk.helpers.update();
+        helpersFresh = true;
+      },
       /** 0 = close-up (replays, intro), 1 = gameplay, 2 = far / low tier. */
       setDetail(n) {
         const d = Math.max(0, Math.min(2, n | 0));

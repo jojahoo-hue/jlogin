@@ -174,6 +174,7 @@ export function buildHelp(device, act) {
     for (const k of Object.keys(tabs)) { tabs[k].classList.toggle('is-on', k === tab); tabs[k].setAttribute('aria-selected', k === tab ? 'true' : 'false'); }
     for (const k of Object.keys(devs)) { devs[k].classList.toggle('is-on', k === dev); devs[k].setAttribute('aria-pressed', k === dev ? 'true' : 'false'); }
     devRow.classList.toggle('is-off', tab !== 'controls');
+    head.classList.toggle('is-rules', tab !== 'controls');
     body.textContent = '';
     body.scrollTop = 0;
     if (tab === 'controls') {
@@ -199,13 +200,14 @@ export function buildHelp(device, act) {
   }
   const devRow = el('div', 'mh-seg mh-help-dev', Object.values(devs));
   const back = button(STRINGS.menu.back, 'mh-b-primary', act.back);
+  const head = el('div', 'mh-help-head', [
+    el('h2', 'mh-title', H.title),
+    el('div', 'mh-tabs', Object.values(tabs), { role: 'tablist' }),
+    devRow,
+  ]);
   const node = el('div', 'mh-screen mh-center', [
     el('div', 'mh-panel mh-box mh-helpbox', [
-      el('div', 'mh-help-head', [
-        el('h2', 'mh-title', H.title),
-        el('div', 'mh-tabs', Object.values(tabs), { role: 'tablist' }),
-        devRow,
-      ]),
+      head,
       body,
       el('div', 'mh-box-foot', back),
     ]),

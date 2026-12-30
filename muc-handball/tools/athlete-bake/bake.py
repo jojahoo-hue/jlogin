@@ -11,6 +11,7 @@ import os
 import sys
 import time
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import numpy as np  # noqa: E402
@@ -18,6 +19,7 @@ import numpy as np  # noqa: E402
 import decimate  # noqa: E402
 import garments  # noqa: E402
 import hairstyles  # noqa: E402
+import helpers  # noqa: E402
 import meshops  # noqa: E402
 import mh  # noqa: E402
 import pack  # noqa: E402
@@ -121,6 +123,10 @@ def scalp_mask(src, cat, skin, eyes, rig, ref):
     return out
 
 
+def rg_hem(cat):
+    return regions.SHORTS_HEM_F if cat == 'F' else regions.SHORTS_HEM_M
+
+
 def build_category(src, cat, log):
     model = shapes.category_model(src, cat)
     ref = model['ref']
@@ -136,7 +142,8 @@ def build_category(src, cat, log):
     reg = regions.Regions(rig, ref)
 
     plist = []
-    skin = parts.build_skin(src, rig, reg)
+    skin = parts.build_skin(src, rig, reg, rg_hem(cat))
+    skin.bone_wx = helpers.expand(skin.bone_w, skin.evaluate(ref), reg)
     plist.append(skin)
     plist.append(parts.build_eyes(src, rig))
     shoe = parts.build_bound(src, rig, f'clothes/{SHOES}', SHOES, 'shoes', face_filter=shoe_filter)
@@ -229,7 +236,7 @@ def bake_category(src, cat, out_dir, log, with_textures=True):
             # The canonical vertex of each weld class is its first vertex.
             first = np.zeros(weld.max() + 1, dtype=np.int64)
             first[weld[::-1]] = np.arange(len(weld))[::-1]
-            si, sw = rigmod.top4(p.bone_w[used])
+            si, sw = rigmod.top4((p.bone_wx if p.bone_wx is not None else helpers.pad(p.bone_w))[used])
             pe = {
                 'nv': int(len(used)),
                 'tris': int(len(tri)),
@@ -277,13 +284,13 @@ def bake_category(src, cat, out_dir, log, with_textures=True):
         src.used_files.append(('eyes/materials/brown_eye.png', 'repo'))
         eye_img = textures.prepare_eye(eye_png, eye_up_dirs([p for p in plist if p.name == 'eyes'][0], eyes_ref))
         dark_png, cand, skin_lum = skin.scalp_source
-        field = textures.scalp_field(dark_png, skin.uv, skin.tris, ref_pos['skin'] / mh.DM, cand, skin_lum)
+        field, clean = textures.scalp_field(dark_png, skin.uv, skin.tris, ref_pos['skin'] / mh.DM, cand, skin_lum)
         cat_entry['scalpMask'] = textures.write_scalp_mask(field, os.path.join(out_dir, f'scalp-{c}.png'))
         cat_entry['skin'] = []
         for vname, fname in variants:
             src.used_files.append((f'skins/textures/{fname}', 'dist'))
             files, mean = textures.bake_skin(os.path.join(tex_dir, fname), eye_img, skin.uv, skin.tris, wsum > 0.6, field,
-                                             os.path.join(out_dir, f'skin-{c}-{vname}'))
+                                             os.path.join(out_dir, f'skin-{c}-{vname}'), clean=clean)
             cat_entry['skin'].append({'name': vname, 'files': files, 'mean': mean})
             log(f'[{cat}] skin {vname}: mean {np.round(mean, 4).tolist()}')
     return cat_entry
@@ -305,7 +312,7 @@ def main():
     src = shapes.Source(args.repo_data, args.dist_data)
     manifest_path = os.path.join(args.out, 'manifest.json')
     manifest = {}
-    if args.only and os.path.exists(manifest_path):
+    if (args.only or args.no_textures) and os.path.exists(manifest_path):
         with open(manifest_path, 'r', encoding='utf-8') as f:
             manifest = json.load(f)
     manifest.update({
@@ -314,6 +321,7 @@ def main():
         'units': 'metres, Y up, the character faces +Z, left side towards +X',
         'bones': rigmod.BONE_NAMES,
         'parents': [-1 if p is None else p for p in rigmod.BONE_PARENTS],
+        'helpers': helpers.manifest_entry(),
         'tiers': TIERS,
         'skinSize': SKIN_SIZE,
         'eyeRect': list(parts.EYE_RECT),
@@ -324,6 +332,10 @@ def main():
     hair_used = {}
     for cat in ([args.only] if args.only else ['F', 'M']):
         entry = bake_category(src, cat, args.out, log, with_textures=not args.no_textures)
+        if args.no_textures:  # geometry-only rebake: keep the texture entries of the previous bake
+            for key in ('scalpMask', 'skin'):
+                if key in manifest['categories'].get(cat, {}):
+                    entry[key] = manifest['categories'][cat][key]
         hair_used.update(entry.pop('hairSrc'))
         manifest['categories'][cat] = entry
     if not args.no_textures:

@@ -9,11 +9,13 @@ import numpy as np
 from rig import BONE_NAMES
 
 # Hem positions (limb coordinates) and other garment landmarks.
-SLEEVE_SHORT = 0.60
+SLEEVE_SHORT = 0.56
+SLEEVE_SKIN = 0.26  # arm skin is kept from here: a short sleeve slides up to the shoulder when the arm is raised
 SLEEVE_LONG = 1.92
 SHORTS_HEM_F = 0.58
 SHORTS_HEM_M = 0.70
-SHORTS_HEM = SHORTS_HEM_F  # the shortest one: skin is kept from a little above it
+SHORTS_HEM = SHORTS_HEM_F  # the shortest one
+SHORTS_SKIN = 0.19  # thigh skin is kept from this far above the hem (the shorts ride up when the thigh is raised)
 TROUSERS_HEM = 1.93
 SOCK_TOP = 1.50
 SOCK_BOTTOM = 2.02

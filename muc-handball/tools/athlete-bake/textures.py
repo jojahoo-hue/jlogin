@@ -12,6 +12,7 @@ HAIR_TILE = 512
 HAIR_TILES = {'afro01': (0, 0), 'proc': (1, 0), 'ponytail01': (0, 1), 'short04': (1, 1)}
 STRIP_SLOTS = {'brow0': 0, 'brow1': 1, 'brow2': 2, 'lashes': 3}  # 256 x 128 slots under the tiles
 PAD = 4
+BROW_GROW = 5  # pixels of the atlas slot by which eyebrow strokes are thickened, each way
 
 
 def hair_rect(name):
@@ -93,16 +94,20 @@ def prepare_eye(eye_png, up_dirs=None):
         rim = 1 - 0.55 * np.clip((d - 0.78) / 0.25, 0, 1)
         brown = brown * rim[..., None]
         # Sclera: a little darker and warmer, shaded towards the lids.
-        shade = 0.80 - 0.34 * np.clip((d - 1.15) / 1.0, 0, 1)
-        sclera = lin * shade[..., None] * np.array([1.0, 0.95, 0.90])[None, None, :]
+        shade = 0.74 - 0.34 * np.clip((d - 1.10) / 1.0, 0, 1)
+        sclera = lin * shade[..., None] * np.array([1.0, 0.93, 0.86])[None, None, :]
         mixed = sclera * (1 - iris[..., None]) + brown * iris[..., None]
+        if up_dirs is not None and up_dirs[i] is not None:
+            # The upper lid shades the top of the eyeball: without it the eyes stare.
+            du, dv = up_dirs[i]
+            up = ((xx - cx * k) * du - (yy - cy * k) * dv) / (IRIS_RADIUS * k)
+            mixed = mixed * (1 - 0.38 * np.clip((up - 0.15) / 1.0, 0, 1))[..., None]
         out = np.where(near[..., None], mixed, out)
         if up_dirs is not None and up_dirs[i] is not None:
-            du, dv = up_dirs[i]
-            px = cx * k + du * IRIS_RADIUS * k * 0.48
-            py = cy * k - dv * IRIS_RADIUS * k * 0.48
-            spot = np.exp(-0.5 * (np.hypot(xx - px, yy - py) / (IRIS_RADIUS * k * 0.13)) ** 2)
-            out = out + (np.array([0.9, 0.92, 0.95])[None, None, :] - out) * (spot * 0.85)[..., None]
+            px = cx * k + du * IRIS_RADIUS * k * 0.42
+            py = cy * k - dv * IRIS_RADIUS * k * 0.42
+            spot = np.exp(-0.5 * (np.hypot(xx - px, yy - py) / (IRIS_RADIUS * k * 0.09)) ** 2)
+            out = out + (np.array([0.9, 0.92, 0.95])[None, None, :] - out) * (spot * 0.6)[..., None]
     return Image.fromarray((linear_to_srgb(out) * 255 + 0.5).astype(np.uint8))
 
 
@@ -118,7 +123,7 @@ def sample_texture(png, uv, size=512):
 def scalp_field(dark_png, uv, tris, pos, allowed, skin_lum, grow=0.08):
     """Where the scalp is, in texture space (0..1 image at the size of the source texture): the painted
     hair of the dark skin texture, inside the head area (allowed: per-vertex mask), with the hairline
-    brought down by `grow` decimetres."""
+    brought down by `grow` decimetres. -> (field, texels of painted hair outside it to clean to skin)."""
     img = Image.open(dark_png).convert('RGB')
     size = img.size[0]
     lum = srgb_to_linear(np.asarray(img).astype(np.float64) / 255.0) @ np.array([0.2126, 0.7152, 0.0722])
@@ -136,8 +141,24 @@ def scalp_field(dark_png, uv, tris, pos, allowed, skin_lum, grow=0.08):
     k = int(round(grow * px_per_dm))
     if k > 0:
         im = im.filter(ImageFilter.MaxFilter(2 * k + 1))
-    im = im.filter(ImageFilter.GaussianBlur(size / 500))
-    return np.clip(np.asarray(im).astype(np.float64) / 255.0 * 1.25, 0, 1) * inside
+    # A smooth ramp across the hairline, about 6 texels of the runtime mask wide: the shader puts the
+    # hairline on its middle and breaks it up with fine noise (no stair steps in close-ups).
+    im = im.filter(ImageFilter.GaussianBlur(size / 180))
+    # The limit of the head area is a polygon: soft where it crosses skin (ears, temples), untouched
+    # along the borders of the texture islands.
+    unused = ~_uv_mask(size, uv, tris, 0)
+    soft = np.asarray(Image.fromarray(((inside | unused) * 255).astype(np.uint8))
+                      .filter(ImageFilter.GaussianBlur(size / 220))).astype(np.float64) / 255.0
+    field = np.clip(np.asarray(im).astype(np.float64) / 255.0, 0, 1) * soft
+    # Painted hair left just outside the head area (around the ears) is cleaned to plain skin.
+    small = size // 4
+    k = 2 * int(round(0.13 * px_per_dm / 4)) + 1
+    ring = np.asarray(Image.fromarray((inside * 255).astype(np.uint8)).resize((small, small), Image.BILINEAR)
+                      .filter(ImageFilter.MaxFilter(k)).resize((size, size), Image.BILINEAR)).astype(np.float64) / 255.0
+    dark = np.clip((0.92 - lum / skin_lum) / 0.12, 0, 1)
+    clean = np.asarray(Image.fromarray((np.clip(ring * dark, 0, 1) * 255).astype(np.uint8))
+                       .filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(size / 500))).astype(np.float64) / 255.0
+    return field, np.clip(clean * 1.5, 0, 1)
 
 
 def write_scalp_mask(field, path, size=512):
@@ -147,7 +168,7 @@ def write_scalp_mask(field, path, size=512):
     return os.path.basename(path)
 
 
-def bake_skin(src_png, eye_img, uv, tris, face_vertices, field, out_base, sizes=(2048, 1024), quality=88):
+def bake_skin(src_png, eye_img, uv, tris, face_vertices, field, out_base, sizes=(2048, 1024), quality=88, clean=None):
     """Writes <out_base>-<size>.jpg. Unused areas are flattened to the mean skin colour (smaller files,
     no dark bleeding in the mipmaps, no stray marks); the eye texture goes into EYE_RECT.
     face_vertices: mask of the vertices used to measure the mean skin colour; field: scalp_field().
@@ -160,6 +181,9 @@ def bake_skin(src_png, eye_img, uv, tris, face_vertices, field, out_base, sizes=
     wide = np.asarray(Image.fromarray((field * 255).astype(np.uint8)).resize((size, size), Image.BILINEAR)
                       .filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(3))).astype(np.float64) / 255.0
     wide = np.clip(wide * 2.0, 0, 1)
+    if clean is not None:  # clean: more texels to turn into plain skin (scalp_field)
+        extra = np.asarray(Image.fromarray((clean * 255).astype(np.uint8)).resize((size, size), Image.BILINEAR)).astype(np.float64) / 255.0
+        wide = np.maximum(wide, extra)
     measure = _uv_mask(size, uv, tris[face_vertices[tris].all(axis=1)], 0) & (wide < 0.02)
     lin = srgb_to_linear(rgb)
     lum = lin @ np.array([0.2126, 0.7152, 0.0722])
@@ -187,7 +211,11 @@ def bake_skin(src_png, eye_img, uv, tris, face_vertices, field, out_base, sizes=
     return files, [float(x) for x in mean_lin]
 
 
-def _grey_alpha(path, size, used=None):
+# Tiles whose source reads as wire at game sizes: flatter luminance, denser alpha (gamma, alpha gain).
+HAIR_TONE = {'afro01': (0.28, 2.6)}
+
+
+def _grey_alpha(path, size, used=None, tone=(0.62, 1.0)):
     im = Image.open(path).convert('RGBA')
     a = np.asarray(im).astype(np.float64) / 255.0
     if used is not None:
@@ -198,7 +226,8 @@ def _grey_alpha(path, size, used=None):
     wsum = alpha.sum()
     mean = (lum * alpha).sum() / max(wsum, 1e-9)
     lum = lum / max(mean, 1e-6)
-    lum = np.clip(0.2 * lum ** 0.62, 0, 1)  # normalised around 0.2, baked highlights compressed
+    lum = np.clip(0.2 * lum ** tone[0], 0, 1)  # normalised around 0.2, baked highlights compressed
+    alpha = np.clip(alpha * tone[1], 0, 1)
     # Bleed the luminance of opaque pixels into transparent ones (no dark fringes when filtered).
     g = linear_to_srgb(lum)
     g = np.where(alpha > 0.02, g, linear_to_srgb(0.2))
@@ -276,7 +305,7 @@ def bake_hair_atlas(dist, hair_names, strip_sources, out_path, used=None, proc_s
         tex = [f for f in os.listdir(folder) if f.endswith('_diffuse.png')][0]
         col, row = HAIR_TILES[name]
         inner = HAIR_TILE - 2 * PAD
-        im = _grey_alpha(os.path.join(folder, tex), (inner, inner), (used or {}).get(name))
+        im = _grey_alpha(os.path.join(folder, tex), (inner, inner), (used or {}).get(name), HAIR_TONE.get(name, (0.62, 1.0)))
         atlas.paste(im, (col * HAIR_TILE + PAD, row * HAIR_TILE + PAD))
     if proc_strips:
         col, row = HAIR_TILES['proc']
@@ -293,9 +322,15 @@ def bake_hair_atlas(dist, hair_names, strip_sources, out_path, used=None, proc_s
         i = STRIP_SLOTS[slot]
         crop = crop.resize((256 - 2 * PAD, 128 - 2 * PAD), Image.LANCZOS)
         if slot.startswith('brow'):
-            # Fuller, softer eyebrows: the source strokes are very thin once reduced.
-            alpha = crop.getchannel('A').filter(ImageFilter.GaussianBlur(0.9))
-            alpha = alpha.point(lambda v: min(255, int(v * 1.3)))
-            crop.putalpha(alpha)
+            # A full, soft eyebrow: the source strokes are a few thin wisps, which read as a pencil
+            # line once alpha tested. Grow them across the brow, then blur.
+            a = np.asarray(crop.getchannel('A')).astype(np.float64) / 255.0
+            grown = a.copy()
+            for dy in range(1, BROW_GROW + 1):
+                f = 1 - 0.5 * dy / BROW_GROW
+                grown[dy:] = np.maximum(grown[dy:], a[:-dy] * f)
+                grown[:-dy] = np.maximum(grown[:-dy], a[dy:] * f)
+            alpha = Image.fromarray((np.clip(grown * 1.5, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.6))
+            crop.putalpha(alpha.point(lambda v: min(255, int(v * 1.35))))
         atlas.paste(crop, (i * 256 + PAD, 2 * HAIR_TILE + PAD))
     atlas.save(out_path, 'WEBP', quality=quality, method=6)

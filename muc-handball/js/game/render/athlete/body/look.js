@@ -81,7 +81,8 @@ export function describeLook(entry, category, cat, manifest) {
   // Colour of the scalp relative to the skin (the scalp of the textures is plain skin).
   const scalpRatio = [0, 1, 2].map((k) => clamp(((1 - cover) * skin[k] + cover * (hair[k] * 1.3 + 0.003)) / Math.max(skin[k], 1e-4), 0.01, 4));
   const brows = cat.brows || [];
-  const pick = category === 'F' ? [1, 0, 1, 1] : [2, 0, 2, 0];
+  // The arched variant (1) reads as a frown on these faces: it is not used.
+  const pick = category === 'F' ? [0, 0, 0, 0] : [2, 0, 2, 0];
   const browPart = brows.length ? brows[Math.min(pick[Math.floor(rng() * pick.length)], brows.length - 1)] : null;
   // Eyebrows: the hair colour, softened towards the skin on light faces.
   const browTint = hairTint.map((c, k) => c * 0.8 + 0.25 * skin[k] / hm);

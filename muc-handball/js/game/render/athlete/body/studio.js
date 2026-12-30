@@ -1,9 +1,10 @@
 // Studio viewer logic behind dev/body.html: neutral three-point light, grey backdrop, fixed views.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { makeRoster } from '../../../sim/contracts.js';
+import { BALLS, makeRoster } from '../../../sim/contracts.js';
 import { createBodyFactory } from './index.js';
 import { applyPose } from './poses.js';
+import { handFrame } from './hands.js';
 
 const FOV = 22;
 
@@ -75,7 +76,9 @@ export async function runStudio({ canvas, info, params }) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 50);
   const roster = makeRoster(cat, seed);
-  const factory = await createBodyFactory({ category: cat, quality });
+  // &assets=<url of another assets/athletes/ folder, relative to the page> (work-in-progress bakes).
+  const assetsBase = params.get('assets') || undefined;
+  const factory = await createBodyFactory({ category: cat, quality, assetsBase });
   const bodies = [];
   let target = new THREE.Vector3();
   let extent = 2;
@@ -103,9 +106,19 @@ export async function runStudio({ canvas, info, params }) {
     const entry = roster[id];
     const body = factory.create(entry);
     body.setDetail(detail);
-    applyPose(body, pose, entry.hand === 'L');
+    const posed = applyPose(body, pose, entry.hand === 'L');
     scene.add(body.object3d);
     bodies.push(body);
+    if (posed.ballHand && params.get('ball') !== '0') {
+      // A ball in the gripping hand (hand-posing check; the game ball belongs to the venue module).
+      const radius = parseFloat(params.get('ball') || '') || BALLS[cat].radius;
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 20), new THREE.MeshStandardMaterial({ color: 0xd9d2c0, roughness: 0.7 }));
+      ball.position.copy(handFrame(body, posed.ballHand).grip(radius));
+      ball.castShadow = true;
+      body.bones[`hand_${posed.ballHand}`].add(ball);
+      ball.position.sub(body.rest[`hand_${posed.ballHand}`].head);
+      body.object3d.updateMatrixWorld(true);
+    }
     buildStage(scene, renderer, { half: 2.2, top: 2.6, bottom: -2.2, ys: [0], width: 30, depth: 30 });
     const m = body.metrics;
     const h = m.height;
@@ -115,16 +128,36 @@ export async function runStudio({ canvas, info, params }) {
       side: [[0, h * 0.5 + lifted * 0.5, 0], h * 1.12 + lifted, 90, 3],
       back: [[0, h * 0.5 + lifted * 0.5, 0], h * 1.12 + lifted, 180, 3],
       three: [[0, h * 0.5 + lifted * 0.5, 0], h * 1.14 + lifted, 35, 6],
+      top: [[0, h * 0.5, 0], h * 1.0, 0, 89],
       face: [[0, m.eyeHeight - 0.025 + lifted, 0.02], 0.34, 14, 0],
       hands: [null, 0.36, 60, 10],
       feet: [[0, 0.11, 0.06], 0.62, 28, 14],
     };
     const v = views[view] || views.front;
     if (v[0]) target.set(v[0][0], v[0][1], v[0][2]);
-    else body.bones.middle_01_l.getWorldPosition(target);
+    else body.bones[`middle_01_${posed.ballHand || 'l'}`].getWorldPosition(target);
     extent = v[1];
     yaw = deg('yaw', v[2]);
     pitch = deg('pitch', v[3]);
+    // Posed bodies and partial framings (region=all|upper|lower|head) are framed on their bones.
+    const region = params.get('region') || (pose !== 'rest' && pose !== 'a' && ['front', 'side', 'back', 'three'].includes(view) ? 'all' : '');
+    if (region && v[0]) {
+      const pick = {
+        all: () => true,
+        upper: (n) => !/^(thigh|calf|foot|ball|Root)/.test(n),
+        lower: (n) => /^(pelvis|thigh|calf|foot|ball)/.test(n),
+        head: (n) => /^(head|neck)/.test(n),
+      }[region] || (() => true);
+      const box = new THREE.Box3();
+      const p = new THREE.Vector3();
+      for (const [n, bone] of Object.entries(body.bones)) if (pick(n)) box.expandByPoint(bone.getWorldPosition(p));
+      if (region === 'all') box.expandByPoint(p.set(0, lifted, 0));
+      if (region !== 'lower') box.max.y += h * 0.09;
+      const size = box.getSize(new THREE.Vector3());
+      box.getCenter(target);
+      const aspect = (canvas.clientWidth || 640) / (canvas.clientHeight || 720);
+      extent = Math.max(size.y + h * 0.12, (Math.hypot(size.x, size.z) + h * 0.12) / aspect);
+    }
   }
 
   function draw() {

@@ -7,6 +7,7 @@ surface underneath, so cloth and skin move together."""
 
 import numpy as np
 
+import helpers
 import mh
 import meshops
 import regions as rg
@@ -287,7 +288,7 @@ class Kit:
             if o.long:
                 d_arm = 0.10 + 0.09 * smoothstep(0.1, 0.6, sa) - 0.10 * smoothstep(1.5, o.sleeve_hem, sa)
             else:
-                d_arm = 0.085 + 0.16 * smoothstep(0.12, o.sleeve_hem, sa)
+                d_arm = 0.085 + 0.065 * smoothstep(0.08, 0.26, sa)
             side = np.where(p[:, 0] > 0, 0, 1)
             dir_arm = np.where((side == 0)[:, None],
                                _limb_radial(n, sa, reg.arm_axis['l'], smoothstep(0.1, 0.35, sa)),
@@ -328,6 +329,7 @@ class Kit:
         reg = self.ref_reg
         rigw = self.rig.weights
         all_tris, all_group, all_uv, all_zone, all_weld, all_w, all_imp = [], [], [], [], [], [], []
+        all_wx = []
         self.layout = []  # (piece, stencil, fine vertex index per part vertex)
         offset = 0
         weld_offset = 0
@@ -462,7 +464,9 @@ class Kit:
                     moved = w[:, i] * JERSEY_THIGH_RELEASE
                     w[:, i] -= moved
                     w[:, pelvis] += moved
+            cloth = name if name in ('jersey', 'shorts') and not self.outfit.long else None
             all_w.append(w)
+            all_wx.append(helpers.expand(w, p[vsrc], reg, cloth))
             all_imp.append(np.full(len(vsrc), 1.0))
             self.layout.append((name, vsrc))
             offset += len(vsrc)
@@ -476,6 +480,7 @@ class Kit:
         all_zone.append(np.full(sp.nv, ZONE_MISC, dtype=np.int64))
         all_weld.append(sp.weld + weld_offset)
         all_w.append(sp.bone_w)
+        all_wx.append(helpers.pad(sp.bone_w))
         all_imp.append(np.full(sp.nv, 1.0))
 
         part = Part('kit_' + self.outfit.name)
@@ -485,6 +490,7 @@ class Kit:
         part.zone = np.concatenate(all_zone).astype(np.uint8)
         part.weld = np.concatenate(all_weld)
         part.bone_w = np.concatenate(all_w)
+        part.bone_wx = np.concatenate(all_wx)
         part.importance = np.concatenate(all_imp)
         part.evaluate = self.evaluate
         return part

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Animation des joueurs (outil de développement)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #8d9094; overflow: hidden; font: 12px/1.3 system-ui, sans-serif; color: #111; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #info { position: absolute; left: 8px; top: 6px; background: rgba(255, 255, 255, 0.78); padding: 3px 7px; border-radius: 3px; max-width: 96%; }
+  .tag { position: absolute; transform: translate(-50%, 0); white-space: nowrap; background: rgba(255, 255, 255, 0.78); padding: 1px 4px; border-radius: 3px; }
+</style>
+<script type="importmap">{"imports":{"three":"../vendor/three/three.module.js","three/addons/":"../vendor/three/addons/"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="labels"></div>
+<div id="info"></div>
+<script type="module">
+// Studio viewer of the animated athletes (every picture is simulated from t = 0, so it is deterministic).
+//   ?demo=<name>&t=<seconds>&cat=F|M          one athlete with the ball at that time of a demo of sim/demo.js
+//   ?sheet=<name>&n=10&from=..&to=..          contact sheet: n athletes at successive times of the demo
+//                                             (&travel=1 keeps the real positions, &dx= spacing in metres)
+//   ?lineup=1                                 the 14 players of a roster
+//   ?match=1&seed=1&t=12&span=8&focus=<id>    a seeded AI match played up to t on the 14 athletes
+//   ?clip=<name>&t=..  ?clipsheet=<name>&n=.. a raw clip of the motion library on the body (no control layer)
+// Common: &view=side|front|back|three|rear|top|low  &yaw=deg &pitch=deg &zoom=k  &hand=L|R  &quality=..  &detail=0|1|2  &ui=0
+// window.__ready is true once the picture is drawn.
+import { runStudio } from '../js/game/render/athlete/anim/studio.js';
+
+runStudio({ canvas: document.getElementById('c'), info: document.getElementById('info'), labels: document.getElementById('labels'), params: new URLSearchParams(location.search) })
+  .catch((e) => { document.getElementById('info').textContent = `Erreur : ${e.message}`; throw e; });
+</script>
+</body>
+</html>
