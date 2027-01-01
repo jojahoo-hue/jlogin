@@ -192,15 +192,19 @@ class Builder:
 
     def __init__(self):
         self.pos, self.huv, self.tris, self.weld, self.ext = [], [], [], [], []
+        self.level_tris = [[] for _ in range(LEVELS)]  # geometry built for one level of detail only
         self.n = 0
         self.nw = 0
 
-    def add(self, pos, huv, quads=None, tris=None, weld=None, ext=None):
+    def add(self, pos, huv, quads=None, tris=None, weld=None, ext=None, level=None):
+        """level: None = ordinary geometry (the decimator makes its levels of detail); 0..LEVELS-1 =
+        geometry of that level only (tubes are rebuilt with fewer sides rather than decimated)."""
+        dst = self.tris if level is None else self.level_tris[level]
         if quads is not None and len(quads):
             t, _ = meshops.triangulate(np.asarray(quads) + self.n)
-            self.tris.append(t)
+            dst.append(t)
         if tris is not None and len(tris):
-            self.tris.append(np.asarray(tris) + self.n)
+            dst.append(np.asarray(tris) + self.n)
         weld = np.arange(len(pos)) if weld is None else np.asarray(weld)
         self.weld.append(weld + self.nw)
         self.nw += int(weld.max()) + 1
@@ -211,7 +215,8 @@ class Builder:
 
     def part(self, name, head, mode, lag=True):
         pos = np.concatenate(self.pos)
-        tris = np.concatenate(self.tris)
+        explicit = any(len(t) for t in self.level_tris)
+        tris = np.concatenate(self.level_tris[0] if explicit else self.tris)
         # Bind every vertex to the three nearest head vertices: the hair follows the head shape.
         body = head.ref[:mh.BODY_END]
         idx, dist = meshops.knn(pos, body[head.ids], k=3)
@@ -237,6 +242,11 @@ class Builder:
         part.importance = np.ones(len(pos))
         part.evaluate = lambda b: (b[vid] * w[..., None]).sum(axis=1) + offset
         part.hair = {'mode': MODE[mode]}
+        if explicit:
+            part.lods = []
+            for lt in self.level_tris:
+                t = np.concatenate(lt) if lt else np.zeros((0, 3), dtype=np.int64)
+                part.lods.append((t, np.zeros(len(t), dtype=np.int64)))
         return part
 
 
@@ -288,52 +298,74 @@ def build_braids(head, name):
     return b.part(name, head, 'plait')
 
 
+# Locks: (share of the locks kept, points of the path used, sides, thickness) for each level of detail.
+LOCK_LEVELS = [(1.0, (0, 1, 2, 3, 4, 5, 6), 5, 1.0), (0.5, (0, 2, 4, 6), 3, 1.45), (0.29, (0, 3, 6), 3, 1.9), (0.17, (0, 3, 6), 3, 2.3)]
+
+
 def build_locks(head, name, seed=7):
-    """Short locks: each leaves the scalp, lies over the head and hangs. Those of the top cross the
-    crown in any direction (they cover each other's roots); those of the front are swept back."""
+    """Short locks. Each one leaves the scalp, lies on the head and falls the way gravity takes it:
+    away from the crown, down the sides and the back; those of the forehead are swept to the temples.
+    Lower levels of detail are fewer, thicker locks with fewer sides (built, not decimated)."""
     rng = np.random.default_rng(seed)
     b = Builder()
-    n = 150
+    n = 152
     golden = np.pi * (3 - np.sqrt(5))
-    segs, sides = 4, 5
+    up = np.array([0.0, 1.0, 0.0])
+    segs = 6
+    kept = 0
     for i in range(n):
         el = np.arcsin(1 - 1.42 * (i + 0.5) / n)  # from the crown down to 25 deg below the equator
         az = i * golden
         d = np.array([np.cos(el) * np.sin(az), np.sin(el), np.cos(el) * np.cos(az)])
         if head.scalp(d[None, :])[0] < 0.55:
             continue
+        noise = rng.normal(size=(segs + 1, 3))
+        u = rng.random(4)
         front = max(0.0, d[2]) * max(0.0, 1 - abs(d[0]) * 1.1)
-        length = (1.0 - 0.35 * front) * (0.75 + 0.5 * rng.random())
-        layer = 0.03 + 0.08 * rng.random()  # how far above the skull this lock lies
+        length = (0.98 - 0.22 * front) * (0.8 + 0.45 * u[0])
+        lay = 0.015 + 0.075 * u[1]  # how far above the skull this lock lies
+        side = np.sign(d[0]) if abs(d[0]) > 0.12 else (1.0 if u[2] < 0.5 else -1.0)
+        radial = _unit(np.array([d[0], 0.0, d[2]]) + 1e-6)
+        # The forehead is swept to the temples and backwards, the crown falls backwards: every root is
+        # covered by the locks that start in front of it.
+        sweep = np.array([1.1 * side, 0.0, -0.9]) * front + np.array([0.0, 0.0, -0.6]) * max(0.0, d[1]) ** 2
         p = head.point(d[None, :], -0.03)[0]
-        a2 = rng.random() * 2 * np.pi
-        side = np.array([d[0], 0.0, d[2]])
-        away = _unit(side * 1.2 + np.array([np.sin(a2), 0.0, np.cos(a2)]) * max(0.0, 1.1 - 1.5 * np.linalg.norm(side))
-                     + np.array([0.3 * np.sign(d[0]), 0.0, -1.3]) * front)
-        t = _unit(d + 0.25 * rng.normal(size=3))
         path = [p]
+        t = _unit(d + 0.5 * radial)
         step = length / segs
         for k in range(segs):
             out = _unit(path[-1] - head.centre)
-            want = np.array([0.0, -1.0, 0.0]) + 0.6 * away + 0.2 * rng.normal(size=3)
-            want = want - (want @ out) * out * 0.85  # along the head
-            t = _unit(0.4 * t + _unit(want) * (0.6 + 0.3 * k))
+            want = -up + 0.32 * radial + sweep + 0.16 * noise[k]
+            if out[1] > -0.2:  # on the skull: along its surface
+                want = want - (want @ out) * out
+            else:  # past it: hanging, a little outwards
+                want = -up + 0.25 * radial + 0.12 * noise[k]
+            t = _unit(0.45 * t + _unit(want))
             q = path[-1] + t * step
             rel = q - head.centre
             dist = np.linalg.norm(rel)
             out = rel / dist
-            if out[1] > -0.55:  # below that there is no skull to lie on
-                keep = float(head.radius(out[None, :])[0]) + layer * min(1.0, (k + 1) / 2)
+            if out[1] > -0.6:  # below that there is no skull to lie on
+                keep = float(head.radius(out[None, :])[0]) + lay * (0.35 + 0.65 * (k + 1) / segs)
                 if dist < keep:
                     q = head.centre + out * keep
+                elif out[1] > -0.15:
+                    q = head.centre + out * (keep + 0.35 * (dist - keep))
             path.append(q)
-        radius = 0.043 + 0.014 * rng.random()
-        tp, tq, tt, tc, tw = _tube(path, radius, sides=sides, taper=0.82)
+        path = np.array(path)
+        radius = 0.05 + 0.016 * u[3]
+        along = np.linspace(0, 1, segs + 1)
+        profile = (0.8 + 0.2 * smoothstep(0, 0.3, along)) * (1 - 0.3 * smoothstep(0.75, 1.0, along)) * (1 + 0.07 * noise[:, 0])
         v0 = rng.random() * 8
-        b.add(tp, np.stack([tc[:, 1], v0 + tc[:, 0] * length * 1.5], axis=1), quads=tq, tris=tt, weld=tw)
-    part = b.part(name, head, 'lock')
-    part.budget = [len(part.tris), 1000, 420, 260]
-    return part
+        rank = (kept * 0.61803398875) % 1.0  # evenly spread order in which locks are dropped
+        kept += 1
+        for level, (share, pick, sides, thick) in enumerate(LOCK_LEVELS):
+            if rank >= share:
+                continue
+            pick = list(pick)
+            tp, tq, tt, tc, tw = _tube(path[pick], radius * thick * profile[pick], sides=sides, taper=1.0)
+            b.add(tp, np.stack([tc[:, 1], v0 + tc[:, 0] * length * 1.5], axis=1), quads=tq, tris=tt, weld=tw, level=level)
+    return b.part(name, head, 'lock')
 
 
 def _volume(b, centre, radii, nu, nv, thickness, axis=None):

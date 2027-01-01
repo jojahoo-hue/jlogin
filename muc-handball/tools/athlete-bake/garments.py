@@ -22,6 +22,8 @@ MISC_RECTS = {
     'shoe': (0.76, 0.52, 0.98, 0.98),
 }
 ZONE_FRONT, ZONE_BACK, ZONE_MISC = 0, 1, 2
+COLLAR_V = 0.985  # row of a jersey panel that holds the neckline
+HEM_RETURN_DEPTH = 0.15  # dm: how far inside the thigh the lining ends
 HEM_RETURN_UP = 0.32  # dm: how far above the hem the lining of a shorts leg meets the thigh
 JERSEY_THIGH_RELEASE = 0.5  # share of the thigh weights of the jersey given back to the pelvis
 PIECES = ('jersey', 'shorts', 'socks', 'shoes')
@@ -131,6 +133,24 @@ class Cage:
         self.snaps = []  # (kind, vertex mask, args)
 
 
+def _smooth_field(f, quads, iterations):
+    """A per-vertex field averaged over the edges of a quad mesh, `iterations` times."""
+    e = np.concatenate([np.stack([quads[:, i], quads[:, (i + 1) % 4]], axis=1) for i in range(4)])
+    e = np.unique(np.sort(e, axis=1), axis=0)
+    e = e[e[:, 0] != e[:, 1]]
+    a, b = e[:, 0], e[:, 1]
+    f = f.copy()
+    for _ in range(iterations):
+        acc = f.copy()
+        cnt = np.ones(len(f))
+        np.add.at(acc, a, f[b])
+        np.add.at(acc, b, f[a])
+        np.add.at(cnt, a, 1)
+        np.add.at(cnt, b, 1)
+        f = acc / cnt[:, None]
+    return f
+
+
 def _unwrap(u):
     """Angular coordinates (0..1) of the corners of one face, made continuous across the 0/1 seam."""
     uu = u.copy()
@@ -193,6 +213,14 @@ class Kit:
         cage = Cage(quads, np.unique(quads))
         v = cage.verts
         cage.out_neck = reg.neck_height(base)[v] > 0
+        # Each vertex above the neckline is brought back along its edges to the vertices below it:
+        # the neckline then lies on the body (moved straight down, it ended inside the shoulders
+        # and the collar cut the skin in a ragged line).
+        q = cage.quads
+        e = np.concatenate([np.stack([q[:, i], q[:, (i + 1) % 4]], axis=1) for i in range(4)])
+        e = np.concatenate([e, e[:, ::-1]])
+        e = e[cage.out_neck[e[:, 0]] & ~cage.out_neck[e[:, 1]]]
+        cage.neck_edges = np.unique(e, axis=0)  # (vertex above, neighbour below)
         cage.out_hem = (~any_arm[v]) & (y[v] < reg.jersey_hem_y)
         cage.out_sleeve = {s: arm[s][v] & (reg.s_arm[s][v] > o.sleeve_hem) for s in 'lr'}
         cage.arm = {s: arm[s][v] for s in 'lr'}
@@ -295,7 +323,17 @@ class Kit:
         if name == 'jersey':
             h = (p - reg.neck_point) @ reg.neck_normal
             m = cage.out_neck
-            p[m] -= h[m][:, None] * reg.neck_normal[None, :]
+            flat = p[m] - h[m][:, None] * reg.neck_normal[None, :]
+            up, down = cage.neck_edges[:, 0], cage.neck_edges[:, 1]
+            t = np.clip(-h[down] / np.maximum(h[up] - h[down], 1e-6), 0, 1)
+            cut = p[down] + t[:, None] * (p[up] - p[down])
+            acc = np.zeros_like(p)
+            cnt = np.zeros(len(p))
+            np.add.at(acc, up, cut)
+            np.add.at(cnt, up, 1)
+            p[m] = flat
+            has = cnt > 0
+            p[has] = acc[has] / cnt[has][:, None]
             p[cage.out_hem, 1] = reg.jersey_hem_y
             for s in 'lr':
                 self._snap_chain(p, cage.out_sleeve[s], *reg.arm_axis[s], o.sleeve_hem)
@@ -335,7 +373,13 @@ class Kit:
             k = smoothstep(0.25, 0.75, armf)
             # Torso: follows the body above the chest, drapes below.
             g = 1 - smoothstep(reg.chest_y, reg.chest_y + 0.5, p[:, 1])
-            p_torso = (p + n * 0.085) * (1 - g)[:, None] + drape(p, 1 - armf, reg, o) * g[:, None]
+            # Around the neckline the cloth stands off along smoothed normals (those of the faces of
+            # the edge differ from one to the next, and the collar would wave) and a little further:
+            # a ribbed collar does not cling, and the skin never comes through its edge.
+            kn = 1 - smoothstep(0.0, 0.8, -reg.neck_height(p))
+            n_off = n * (1 - kn)[:, None] + _smooth_field(n, fq, 8) * kn[:, None]
+            n_off /= np.maximum(np.linalg.norm(n_off, axis=1), 1e-9)[:, None]
+            p_torso = (p + n_off * (0.085 + 0.045 * kn)[:, None]) * (1 - g)[:, None] + drape(p, 1 - armf, reg, o) * g[:, None]
             # Sleeves: pushed away from the arm axis, so that the cuff stays in one plane.
             if o.long:
                 d_arm = 0.10 + 0.09 * smoothstep(0.1, 0.6, sa) - 0.10 * smoothstep(1.5, o.sleeve_hem, sa)
@@ -369,7 +413,10 @@ class Kit:
             p[cross, 0] = side[cross] * 0.01
             if self.hem_return is not None:
                 n0, src, _nq = self.hem_return
-                p[n0:] = surface[src] - n[src] * 0.03  # the inner edge ends just under the skin of the thigh
+                # The inner edge ends well inside the thigh: the lining crosses the skin at a clear angle
+                # (just under the skin, the two nearly parallel surfaces cut each other in a ragged line
+                # as soon as the leg moved).
+                p[n0:] = surface[src] - n[src] * HEM_RETURN_DEPTH
             info.update(leg=legf, s_leg=sl)
         else:
             sl = np.where(p[:, 0] > 0, rg.chain_param(p, *reg.leg_axis['l']), rg.chain_param(p, *reg.leg_axis['r']))
@@ -402,9 +449,10 @@ class Kit:
             if name == 'jersey':
                 top = reg.neck_point[1] + 0.25
                 v_all = 0.04 + 0.92 * (py - reg.jersey_hem_y) / (top - reg.jersey_hem_y)
-                # Near the neckline the height in the texture is the true distance to the neckline:
-                # a collar band painted there keeps one width (the flat projection smeared it over
-                # the shoulders, where the cloth is nearly level).
+                # Near the neckline the height in the texture is the true distance to the neckline,
+                # counted down from one row of the panel (COLLAR_V): the collar is then a level band
+                # at the top of the panel, of one width all around the neck and without a step where
+                # the front panel meets the back one.
                 be = meshops.boundary_edges(fq)
                 surf0 = st.apply(self._cage_positions(name, reg))
                 be = be[(np.abs(reg.neck_height(surf0[be])) < 0.05).all(axis=1)]
@@ -416,9 +464,8 @@ class Kit:
                 k = d_seg.argmin(axis=1)
                 rows = np.arange(len(near))
                 dist = d_seg[rows, k]
-                v_neck = v_all[be[k, 0]] * (1 - t[rows, k]) + v_all[be[k, 1]] * t[rows, k]
                 w_n = 1 - smoothstep(0.3, 1.1, dist)
-                v_all[near] = w_n * (v_neck - 0.92 * dist / (top - reg.jersey_hem_y)) + (1 - w_n) * v_all[near]
+                v_all[near] = w_n * (COLLAR_V - 0.92 * dist / (top - reg.jersey_hem_y)) + (1 - w_n) * v_all[near]
                 th_f = np.arctan2(px, pz - zc)  # 0 at the front centre
                 th_b = np.arctan2(-px, -(pz - zc))  # 0 at the back centre
                 u_f = 0.5 + 0.44 * th_f / (np.pi / 2)
@@ -518,7 +565,7 @@ class Kit:
                 at_neck[edge] = np.abs(reg.neck_height(surf[edge])) < 0.05
                 sel = at_neck[vsrc]
                 zone_first, uv_first = flat_zone[first], flat_uv[first]
-                self.guides = {'neck': []}
+                self.guides = {'neck': [], 'collarV': COLLAR_V}
                 for z in (ZONE_FRONT, ZONE_BACK):
                     pts = uv_first[sel & (zone_first == z)]
                     pts = pts[np.argsort(pts[:, 0])]

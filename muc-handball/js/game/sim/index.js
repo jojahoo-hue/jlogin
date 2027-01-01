@@ -106,7 +106,7 @@ function fetchControl(M, p) {
   moveTo(p, gx, gz, 4.2, 0.15);
   const d0 = hyp(b.x - p.x, b.z - p.z);
   if (d0 < 3) facePoint(p, b.x, b.z);
-  if (d0 < 1.1 && b.y < 1.6) raiseCatch(M, p);
+  if (d0 < 1.1 + 0.1 * hyp(p.vx, p.vz) && b.y < 1.6) raiseCatch(M, p);
 }
 
 function restartOthers(M, p, dt) {

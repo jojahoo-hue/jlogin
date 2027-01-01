@@ -35,8 +35,8 @@ export function layersOf(part) {
 /**
  * Builds one draw call from several parts.
  * @param {object[]} items { part, weights, tris?: number (triangle limit), color?: number[3],
- *   scalp?: { ratio: number[3], fade?: [y0, y1] } (scalp colour relative to the skin; with fade the
- *   hair thins out below y1 down to y0, model space), fade?: [y0, y1] (hair parts: same thinning),
+ *   scalp?: { ratio: number[3], alpha?: number, fade?: [y0, y1] } (scalp colour relative to the skin,
+ *   applied at strength alpha; with fade the hair thins out below y1 down to y0, model space), fade?: [y0, y1] (hair parts: same thinning),
  *   thin?: number (cards: 0..1, narrows the painted shape), uvFn? }
  * @param {object} xf model transform
  * @param {number} [colorScale] vertex colours are stored divided by this (the material colour multiplies it back)
@@ -145,11 +145,12 @@ export function buildGeometry(items, xf, colorScale = 1, hair = false) {
     if (scalp && it.scalp) {
       const c = it.scalp.ratio.map((x) => Math.round(Math.min(1, Math.max(0, x / SCALP_RATIO_MAX)) * 65535));
       const fade = it.scalp.fade;
+      const strength = it.scalp.alpha ?? 1;
       for (let i = 0; i < n; i++) {
-        let a = 1;
+        let a = strength;
         if (fade) {
           const t = Math.min(1, Math.max(0, (pos[i * 3 + 1] - fade[0]) / (fade[1] - fade[0])));
-          a = 0.2 + 0.8 * t * t * (3 - 2 * t);
+          a = strength * (0.2 + 0.8 * t * t * (3 - 2 * t));
         }
         scalp.set(c, (vo + i) * 4);
         scalp[(vo + i) * 4 + 3] = Math.round(a * 65535);

@@ -83,8 +83,10 @@ for (const [cat, entry] of Object.entries(manifest.categories)) {
       for (const name of [].concat(entry.hair[style] || [])) {
         const part = entry.levels[0].parts[name];
         assert.ok(part, `part ${name} of ${style}`);
-        assert.ok(part.hair && part.hair.mode >= 1 && part.hair.mode <= 6 && part.hair.layers >= 1, `hair settings of ${name}`);
-        if (part.hair.layers > 1) assert.ok(part.ext, `${name} has the extrusion of its layers`);
+        // Tubes (plaits, locks) have no layers; shells and curl volumes are extruded by the runtime.
+        const layers = part.hair ? part.hair.layers ?? 1 : 0;
+        assert.ok(part.hair && part.hair.mode >= 1 && part.hair.mode <= 6 && layers >= 1 && layers <= 10, `hair settings of ${name}`);
+        if (layers > 1) assert.ok(part.ext, `${name} has the extrusion of its layers`);
       }
     }
     assert.equal(size(entry.rig.file), entry.rig.bytes);
@@ -159,6 +161,14 @@ for (const [cat, entry] of Object.entries(manifest.categories)) {
     assert.ok(close >= 20000, `close-up level has ${close} triangles`);
     const play = athleteTriangles(entry.levels[manifest.tiers.high[1]].parts, hairNames);
     assert.ok(play >= 6000, `gameplay level has ${play} triangles`);
+  });
+
+  test(`${cat}: every level keeps the eyebrows (medium and low show levels 2 and 3 in close-ups)`, () => {
+    entry.levels.forEach((level, lv) => {
+      const brows = Object.keys(level.parts).filter((n) => n.startsWith('brows_'));
+      assert.equal(brows.length, entry.brows.length, `level ${lv} has every eyebrow shape`);
+      for (const n of brows) assert.ok(level.parts[n].tris >= 16, `level ${lv}: ${n} has ${level.parts[n].tris} triangles`);
+    });
   });
 
   test(`${cat}: every roster entry gives a finite, individual athlete`, () => {

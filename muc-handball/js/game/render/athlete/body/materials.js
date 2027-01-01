@@ -1,6 +1,7 @@
 // Materials of the athletes. Shader patches depend on exact r188 chunk names: they are applied in
 // one place and fail loudly if an anchor is missing.
 import * as THREE from 'three';
+import { CURL_CELLS, CURL_SLOPE, HAIR_PATTERN_SIZE } from './hairtex.js';
 
 function patch(source, anchor, replacement, what) {
   if (!source.includes(anchor)) throw new Error(`athlete material: shader anchor not found (${what})`);
@@ -64,6 +65,7 @@ float athleteNoise( vec2 p ) {
       f = patch(f, '#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>
 uniform vec4 uEyeRect;
 float athleteSkinMask = 1.0;
+float athleteEye = 0.0;
 void RE_Direct_Skin( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
   RE_Direct_Physical( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
   float ndl = dot( geometryNormal, directLight.direction );
@@ -79,11 +81,18 @@ void RE_Direct_Skin( const in IncidentLight directLight, const in vec3 geometryP
   // Glossy eyes; cropped hair is matt, not a shiny skull.
   roughnessFactor = mix( mix( roughnessFactor, 0.97, athleteScalp ), 0.16, inEye );
   athleteSkinMask = ( 1.0 - inEye ) * ( 1.0 - athleteScalp );
+  athleteEye = inEye;
 #endif`, 'roughness');
+      // An eyeball sits in its socket, under the lid and the lashes: it gets a good half of the light
+      // of the sky and reflects little of it. Without this the white of the eye stays bright and cold
+      // on a face in the shade, and the eyes stare.
+      f = patch(f, '#include <aomap_fragment>', `#include <aomap_fragment>
+  reflectedLight.indirectDiffuse *= 1.0 - 0.42 * athleteEye;
+  reflectedLight.indirectSpecular *= 1.0 - 0.7 * athleteEye;`, 'eye occlusion');
     }
     shader.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => `athlete-skin-4-${low ? 'low' : 'std'}`;
+  mat.customProgramCacheKey = () => `athlete-skin-5-${low ? 'low' : 'std'}`;
   return mat;
 }
 
@@ -104,6 +113,8 @@ export function createKitMaterial(map, quality) {
 //   mode 5  plait (cornrows, braids); mode 6 lock
 // `hairUv` holds pattern coordinates (strands run along v). Curls need none: the pattern is
 // projected from the rest position, along the main axis of the rest normal.
+// The curl pattern stores the slope of its height: every clump gets its own lit and shaded side
+// (a bump), which is what gives curls their volume under a low sun.
 // ---------------------------------------------------------------------------------------------
 
 const HAIR_VERT_PARS = /* glsl */`
@@ -120,8 +131,17 @@ const hairVert = (huvRange) => /* glsl */`
   vHairP = position;
   vHairN = normal;`;
 
+// Pattern tiles per unit of the pattern coordinates of a lock (around, along).
+const LOCK_TILES = [0.4, 1.7];
+// Height of the relief, metres: a curl clump as a fraction of its size; the bumps of a plait; a lock.
+const CURL_RELIEF = 0.34;
+const PLAIT_RELIEF = 0.0016;
+const LOCK_RELIEF = 0.0022;
+const STRAND_RELIEF = 0.0007;
+
 const hairFragPars = (mean) => /* glsl */`
 uniform sampler2D uHairPattern;
+uniform sampler2D uHairLines;
 uniform sampler2D uScalpMap;
 varying vec4 vHairFx;
 varying vec2 vHairUv;
@@ -129,40 +149,77 @@ varying vec3 vHairP;
 varying vec3 vHairN;
 float athleteHairKind = 0.0;
 float athleteHairShift = 0.0;
+// Strength of the strand highlights at this pixel (combed hair shines in streaks).
+float athleteHairStreak = 1.0;
+// Half width of the coverage ramp around the cut (0 = a cut one pixel wide): combed hair thins out
+// along its hairline.
+float athleteHairSoft = 0.0;
+// Height difference (metres) from this pixel to the next one, rightwards and upwards.
+vec2 athleteHairBump = vec2( 0.0 );
 float hairHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
 // Coverage of a hair fragment (the cut is at 0.5) and its tone. texel: the atlas at uv.
 float athleteHair( in vec4 texel, in vec2 uv, out vec3 tone ) {
   int mode = int( vHairFx.z * 7.96875 + 0.5 );
   athleteHairKind = float( mode );
   float h = vHairFx.x;
-  // Every lookup happens before any branch (derivatives are undefined inside them).
+  // Every lookup and derivative happens before any return (they are undefined after one).
   float scalp = texture2D( uScalpMap, uv ).r;
-  vec4 lined = texture2D( uHairPattern, vHairUv );
+  vec4 lined = texture2D( uHairLines, vHairUv );
+  vec2 plaitSlope = vec2( dFdx( lined.b ), dFdy( lined.b ) );
+  vec2 strandSlope = vec2( dFdx( lined.g ), dFdy( lined.g ) );
   float s = mix( 9.0, 36.0, vHairFx.w );
-  vec3 p = vHairP * s;
+  // Turned a little about each axis: the pattern follows none of the planes of the head.
+  vec3 r0 = vec3( 0.914, 0.362, - 0.183 );
+  vec3 r1 = vec3( - 0.298, 0.901, 0.315 );
+  vec3 r2 = vec3( 0.279, - 0.234, 0.931 );
+  vec3 p = vec3( dot( r0, vHairP ), dot( r1, vHairP ), dot( r2, vHairP ) ) * s;
   vec3 dpx = dFdx( p );
   vec3 dpy = dFdy( p );
-  vec3 an = abs( normalize( vHairN ) );
-  an += ( hairHash( floor( vHairP.xy * 300.0 ) + floor( vHairP.z * 300.0 ) * 7.3 ) - 0.5 ) * 0.22;
-  vec4 curl;
-  if ( an.x > an.y && an.x > an.z ) curl = textureGrad( uHairPattern, p.zy, dpx.zy, dpy.zy );
-  else if ( an.y > an.z ) curl = textureGrad( uHairPattern, p.xz, dpx.xz, dpy.xz );
-  else curl = textureGrad( uHairPattern, p.xy, dpx.xy, dpy.xy );
+  vec2 lockTiles = vec2( ${LOCK_TILES[0].toFixed(2)}, ${LOCK_TILES[1].toFixed(2)} );
+  vec2 dhx = dFdx( vHairUv ) * lockTiles;
+  vec2 dhy = dFdy( vHairUv ) * lockTiles;
+  vec3 hn = normalize( vHairN );
+  vec3 an = abs( vec3( dot( r0, hn ), dot( r1, hn ), dot( r2, hn ) ) );
+  an += ( hairHash( floor( vHairP.xy * 90.0 ) + floor( vHairP.z * 90.0 ) * 7.3 ) - 0.5 ) * 0.16;
+  vec2 cu;
+  vec2 cdx;
+  vec2 cdy;
+  if ( mode == 6 ) { cu = vHairUv * lockTiles; cdx = dhx; cdy = dhy; }
+  else if ( an.x > an.y && an.x > an.z ) { cu = p.zy; cdx = dpx.zy; cdy = dpy.zy; }
+  else if ( an.y > an.z ) { cu = p.xz; cdx = dpx.xz; cdy = dpy.xz; }
+  else { cu = p.xy; cdx = dpx.xy; cdy = dpy.xy; }
+  vec4 curl = textureGrad( uHairPattern, cu, cdx, cdy );
+  // Slope of the clumps, per unit of the pattern coordinates, then per pixel.
+  vec2 slope = ( curl.ba - 0.5 ) * ${(HAIR_PATTERN_SIZE / CURL_SLOPE).toFixed(2)};
+  vec2 curlBump = vec2( dot( slope, cdx ), dot( slope, cdy ) );
   // Cards: the thinning narrows the painted shape (thinner eyebrows for some athletes).
   if ( mode == 0 ) { tone = texel.rgb; return texel.a - vHairFx.y * 0.8; }
   float thin = vHairFx.y + ( mode == 1 || mode == 3 ? ( 1.0 - scalp ) * 1.3 : 0.0 );
   if ( mode <= 2 ) {
-    tone = vec3( ${mean.toFixed(3)} * ( 0.45 + 0.55 * h ) * ( 0.8 + 0.4 * curl.g ) );
-    // The lowest layer is whole (no hole down to what lies under the hair); the tips are sparse.
-    return clamp( 0.5 + ( curl.r - ( h - 0.14 ) * 1.1 - thin ) * 3.0, 0.0, 1.0 );
+    // Dark between the clumps, lighter on their tops. The lowest layer is whole (no hole down to
+    // what lies under the hair); the upper ones keep the tops of the clumps only.
+    athleteHairBump = curlBump * ( ${(CURL_RELIEF / CURL_CELLS).toFixed(4)} / s );
+    tone = vec3( ${mean.toFixed(3)} * ( 0.6 + 0.5 * curl.r ) * ( 0.88 + 0.24 * curl.g ) );
+    return clamp( 0.5 + ( curl.r * 0.94 + 0.17 - h - thin ) * 4.0, 0.0, 1.0 );
   }
   if ( mode <= 4 ) {
-    athleteHairShift = ( lined.b - 0.5 ) * 0.18;
-    tone = vec3( ${mean.toFixed(3)} * ( 0.8 + 0.4 * lined.b ) );
-    return clamp( 0.5 + ( lined.b + 0.3 - h * 0.9 - thin ) * 3.0, 0.0, 1.0 );
+    athleteHairShift = ( lined.g - 0.5 ) * 0.11;
+    athleteHairStreak = 0.3 + 1.4 * lined.r;
+    athleteHairBump = strandSlope * ${STRAND_RELIEF.toFixed(4)};
+    tone = vec3( ${mean.toFixed(3)} * ( 0.74 + 0.22 * lined.g + 0.3 * lined.r ) );
+    // Every layer ends on the same line: the hairline follows the scalp mask, with short wisps where
+    // whole locks of strands end. Outside it the skin carries the thin hair of the edge.
+    athleteHairSoft = mode == 3 ? 0.45 : 0.0;
+    return clamp( 0.5 + ( lined.g * 0.16 + 0.6 - thin ) * 1.6, 0.0, 1.0 );
   }
-  athleteHairShift = ( lined.a - 0.5 ) * 0.2;
-  tone = vec3( ${mean.toFixed(3)} ) * ( mode == 5 ? 0.30 + 1.0 * lined.a : ( 0.72 + 0.36 * lined.a ) * ( 0.8 + 0.4 * lined.g ) );
+  if ( mode == 5 ) {
+    athleteHairShift = ( lined.b - 0.5 ) * 0.2;
+    athleteHairBump = plaitSlope * ${PLAIT_RELIEF.toFixed(4)};
+    tone = vec3( ${mean.toFixed(3)} * ( 0.46 + 0.8 * lined.b ) * ( 0.92 + 0.16 * lined.a ) );
+    return 1.0;
+  }
+  athleteHairBump = curlBump * ${LOCK_RELIEF.toFixed(4)};
+  tone = vec3( ${mean.toFixed(3)} * ( 0.6 + 0.55 * curl.r ) * ( 0.86 + 0.28 * curl.g ) );
   return 1.0;
 }`;
 
@@ -186,11 +243,24 @@ function patchHairBase(shader, uniforms, huvRange, mean) {
   shader.fragmentShader = f;
 }
 
+// The relief of the hair bends the shading normal (after the stock normal code of the material).
+const HAIR_NORMAL_FRAGMENT = /* glsl */`#include <normal_fragment_maps>
+  {
+    vec3 hq0 = dFdx( - vViewPosition );
+    vec3 hq1 = dFdy( - vViewPosition );
+    vec3 hr1 = cross( hq1, normal );
+    vec3 hr2 = cross( normal, hq0 );
+    float hdet = dot( hq0, hr1 ) * faceDirection;
+    vec3 hgrad = sign( hdet ) * ( athleteHairBump.x * hr1 + athleteHairBump.y * hr2 );
+    normal = normalize( abs( hdet ) * normal - hgrad );
+    HAIR_TANGENT
+  }`;
+
 /**
  * Hair, eyebrows, eyelashes: alpha-tested shells, cards and tubes tinted by vertex colours.
  * @param {THREE.Texture} map atlas of the eyebrow and eyelash cards
  * @param {THREE.Texture} scalpMap scalp mask (layout of the skin atlas)
- * @param {THREE.Texture} pattern tiling hair pattern (hairtex.js)
+ * @param {{curls: THREE.Texture, lines: THREE.Texture}} pattern tiling hair patterns (hairtex.js)
  * @param {string} quality
  * @param {{huvRange?: number, meanLinear?: number}} [info] `hair` entry of the manifest
  * @returns {THREE.Material} its `userData.depthMaterial` must be the customDepthMaterial of the meshes
@@ -198,30 +268,52 @@ function patchHairBase(shader, uniforms, huvRange, mean) {
 export function createHairMaterial(map, scalpMap, pattern, quality, info = {}) {
   const huvRange = info.huvRange || 64;
   const mean = info.meanLinear || 0.2;
-  const uniforms = { uHairPattern: { value: pattern }, uScalpMap: { value: scalpMap } };
+  const uniforms = { uHairPattern: { value: pattern.curls }, uHairLines: { value: pattern.lines }, uScalpMap: { value: scalpMap } };
   const common = { map, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide };
   const low = quality === 'low';
   const mat = low ? new THREE.MeshLambertMaterial(common) : new THREE.MeshStandardMaterial({ ...common, roughness: 0.7, metalness: 0 });
-  mat.alphaToCoverage = quality === 'high' || quality === 'ultra';
+  // With multisampling the cut edges are smoothed; without it this is a plain alpha test.
+  mat.alphaToCoverage = !low;
   mat.onBeforeCompile = (shader) => {
     patchHairBase(shader, uniforms, huvRange, mean);
-    if (low) return;
     let f = shader.fragmentShader;
-    // Combed and plaited hair shines along its strands: two shifted highlights (Kajiya-Kay).
+    if (low) {
+      shader.fragmentShader = patch(f, '#include <normal_fragment_maps>', HAIR_NORMAL_FRAGMENT.replace('HAIR_TANGENT', ''), 'hair relief');
+      return;
+    }
+    // With multisampling, a hairline may fade over a few pixels instead of one.
+    f = patch(f, '#include <alphatest_fragment>', `
+#ifdef ALPHA_TO_COVERAGE
+  diffuseColor.a = smoothstep( alphaTest - athleteHairSoft, alphaTest + max( fwidth( diffuseColor.a ), athleteHairSoft ), diffuseColor.a );
+  if ( diffuseColor.a == 0.0 ) discard;
+#else
+  if ( diffuseColor.a < alphaTest ) discard;
+#endif`, 'hair coverage');
+    // Hair scatters light: it stays lit a little past the terminator and glows along its outline
+    // when the sun is behind it. Combed and plaited hair also shines along its strands: two shifted
+    // highlights (Kajiya-Kay).
     f = patch(f, '#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>
 vec3 athleteHairT = vec3( 0.0 );
 void RE_Direct_Hair( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
   RE_Direct_Physical( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+  if ( athleteHairKind > 0.5 ) {
+    float ndl = dot( geometryNormal, directLight.direction );
+    float wrap = clamp( ( ndl + 0.5 ) / 1.5, 0.0, 1.0 ) - clamp( ndl, 0.0, 1.0 );
+    float edge = 1.0 - clamp( dot( geometryNormal, geometryViewDir ), 0.0, 1.0 );
+    float behind = clamp( 0.5 - 0.5 * dot( directLight.direction, geometryViewDir ), 0.0, 1.0 );
+    float rim = edge * edge * edge * behind * behind;
+    reflectedLight.directDiffuse += directLight.color * material.diffuseColor * ( ( wrap * 0.55 + rim * 1.6 ) * RECIPROCAL_PI );
+  }
   if ( athleteHairKind > 2.5 && athleteHairKind < 5.5 ) {
     vec3 hv = normalize( directLight.direction + geometryViewDir );
     vec3 t1 = normalize( athleteHairT + geometryNormal * ( athleteHairShift - 0.06 ) );
     vec3 t2 = normalize( athleteHairT + geometryNormal * ( athleteHairShift + 0.24 ) );
     float d1 = dot( t1, hv );
     float d2 = dot( t2, hv );
-    float s1 = pow( sqrt( max( 0.0, 1.0 - d1 * d1 ) ), 80.0 );
-    float s2 = pow( sqrt( max( 0.0, 1.0 - d2 * d2 ) ), 16.0 );
+    float s1 = pow( sqrt( max( 0.0, 1.0 - d1 * d1 ) ), 60.0 );
+    float s2 = pow( sqrt( max( 0.0, 1.0 - d2 * d2 ) ), 14.0 );
     float lit = clamp( dot( geometryNormal, directLight.direction ) * 0.75 + 0.25, 0.0, 1.0 );
-    reflectedLight.directSpecular += directLight.color * lit * ( vec3( 0.04 ) * s1 + material.diffuseColor * 0.8 * s2 );
+    reflectedLight.directSpecular += directLight.color * ( lit * athleteHairStreak ) * ( vec3( 0.035 ) * s1 + material.diffuseColor * 0.55 * s2 );
   }
 }
 #undef RE_Direct
@@ -231,34 +323,29 @@ void RE_Direct_Hair( const in IncidentLight directLight, const in vec3 geometryP
     // Curls and locks scatter light: little mirror-like reflection.
     f = patch(f, '#include <lights_physical_fragment>', `#include <lights_physical_fragment>
   {
-    float hairGloss = athleteHairKind < 0.5 ? 0.5 : ( athleteHairKind < 2.5 || athleteHairKind > 5.5 ? 0.3 : 0.4 );
+    float hairGloss = athleteHairKind < 0.5 ? 0.5 : ( athleteHairKind < 2.5 || athleteHairKind > 5.5 ? 0.2 : 0.4 );
     material.specularColor *= hairGloss;
     material.specularColorBlended *= hairGloss;
     material.specularF90 *= hairGloss;
   }`, 'hair gloss');
-    f = patch(f, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-  {
-    vec3 hq0 = dFdx( - vViewPosition );
-    vec3 hq1 = dFdy( - vViewPosition );
+    f = patch(f, '#include <normal_fragment_maps>', HAIR_NORMAL_FRAGMENT.replace('HAIR_TANGENT', `
+    // Direction of the strands (v of the pattern coordinates), in view space, from the unbent normal.
     vec2 hs0 = dFdx( vHairUv );
     vec2 hs1 = dFdy( vHairUv );
-    vec3 hq1p = cross( hq1, normal );
-    vec3 hq0p = cross( normal, hq0 );
-    vec3 along = hq1p * hs0.y + hq0p * hs1.y;
-    vec3 across = hq1p * hs0.x + hq0p * hs1.x;
+    vec3 along = hr1 * hs0.y + hr2 * hs1.y;
+    vec3 across = hr1 * hs0.x + hr2 * hs1.x;
     // The strands of a plait slant towards its middle.
     if ( athleteHairKind > 4.5 && athleteHairKind < 5.5 ) along = normalize( along + normal * 1e-9 ) + normalize( across + normal * 1e-9 ) * ( fract( vHairUv.x ) < 0.5 ? 0.6 : - 0.6 );
-    athleteHairT = normalize( along + normal * 1e-9 );
-  }`, 'hair tangent');
+    athleteHairT = normalize( along + normal * 1e-9 );`), 'hair relief and tangent');
     shader.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => `athlete-hair-6-${low ? 'low' : 'std'}`;
+  mat.customProgramCacheKey = () => `athlete-hair-10-${low ? 'low' : 'std'}`;
   // Shadows must be cut by the same coverage as the hair itself.
   const depth = new THREE.MeshDepthMaterial();
   depth.onBeforeCompile = (shader) => {
     patchHairBase(shader, uniforms, huvRange, mean);
   };
-  depth.customProgramCacheKey = () => 'athlete-hair-depth-3';
+  depth.customProgramCacheKey = () => 'athlete-hair-depth-7';
   mat.userData.depthMaterial = depth;
   return mat;
 }

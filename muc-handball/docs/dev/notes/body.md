@@ -1,13 +1,174 @@
 # BODY module: working notes (keep current)
 
-## PASS 3 (third engineer): HEADS + KIT FINISH - IN PROGRESS, read this block first
+## PASS 3 (third engineer): HEADS + KIT FINISH - FINISHED, read this block first
+
+### State at the end of pass 3
+- Live assets SITE/assets/athletes = ./wip8 = a COMPLETE bake of the tool as it stands (8.0 MB on disk).
+  Live runtime = ./js6. Nothing is half-deployed. Previous assets: ./wip7 (before the reduced-level
+  faces), ./wip5 (before the new locks, collar, hems). Runtime before pass 3: ./js-live-0940.
+- Tools of this folder: sheet.mjs (head sheets), shots.mjs (viewer pages), gshot.mjs (game frames),
+  alphatest.mjs (magenta page: finds canvas alpha leaks), perf.mjs, fullbake.sh <dir>, rebake8.sh
+  (geometry only), deploy.sh <dir>, deployjs.sh <dir>. JS=<dir> / WIP=<dir> in front of sheet.mjs and
+  shots.mjs render a scratch runtime / bake without touching the site.
+- Facts measured on the final state (headless Chromium, software GL):
+  creation of 14 athletes 153-162 ms (high, medium), 49-56 ms (low); finalizePose for 14: 0.06-0.07 ms;
+  3 meshes = 3 draw calls per athlete at every level; triangles per athlete: level 0 25,980-33,942,
+  level 1 5,591-7,628, level 2 2,990-4,234, level 3 1,719-2,433 (test limits 35,000 / 9,000 / 4,600 /
+  2,700); download for one match: high F 3.48, M 3.75 MB; medium 2.92 / 3.19; low 0.97 / 0.95 MB.
+  Console clean on every render of the viewer and of the game on low, medium and high.
+- Final images (this folder, all re-rendered from the final state): final-face-F.png, final-face-M.png
+  (every hairstyle, dark and light skin, front / three-quarter / profile / back, 250 px heads),
+  final-closeup.png (the 14 viewer faces, 420 px), final-face-120px.png (heads at 120 px, level 1 on
+  high then level 2 on medium), final-tiers.png (one woman and one man at levels 0, 1, 2, 3),
+  final-lineup-F.png, final-lineup-M.png, final-body-F.png, final-body-M.png, final-pose.png,
+  final-pose-F.png, final-150px.png (medium and low tiers), final-hands-feet.png. In the game:
+  g/m-all.png, g/f2-all.png (high tier close-ups and a replay), g/tiers2.png (medium), v/g-m-faces.png.
+  The pass 2 set is kept in ./final-old/.
+
+- Tests at the end (10:47): BODY 23/23 (new test per category in tests/body.assets.test.mjs: every level
+  keeps every eyebrow shape, at least 16 triangles). Whole suite at 10:45, before that test: 152/153: the red one is tests/game.camera.test.mjs
+  "broadcast camera through a whole match, desktop 1280x720" (camera jerk 0.83 m in one tick). It fails
+  alone too, imports only camera.js, session.js and sim/*: not ours (sim/keeper.js, team.js, handling.js
+  changed at 10:25-10:28). The three failures of the 10:10 run (anim.demos, anim.match, sim.soak) are
+  green again. Logs: test-all-2.log, test-all-3.log.
+- Red window caused by this pass: 10:02 to 10:04, test "textures and licence are present", because a
+  geometry-only bake had rewritten the licence with a partial source list. bake.py now keeps the licence
+  on a partial bake; only a complete bake writes it.
+
+### For the colleague who lights the players in the venue (what the heads showed in the game)
+Seen on game frames (auto=1&demo=1, high tier, fixed close-up camera 2.5 m from a player, t = 6 to 13 s):
+1. Shaded side of a face is flat and bluish: it only gets the hemisphere/ambient term, so the nose, the
+   eye sockets and the jaw have no modelling when the sun is behind the player (g/m-all.png frames 1 and
+   6, g/f2-all.png frame 4). A weak warm bounce from the floor (the court is a large bright orange
+   surface under a low sun) or a soft fill on the camera side would give the faces volume. In the viewer
+   (&light=back) the same heads keep their shape because the studio has a fill light.
+2. Dark skin in shade drops to almost black next to the bright floor and the sky (g/m-all.png frame 6):
+   the tone mapping is tuned for the court. Dark faces need more fill than light ones to stay readable.
+3. Light skin in full sun: fine in the game frames I took (v/g-m-faces.png, last face), but in the
+   viewer's sun (studio.js, &light=sun) it is close to clipping and the features wash out
+   (final-face-F.png, light columns). There is little headroom: if the key light gets stronger, check a
+   light-skinned face in full sun first.
+4. Near-black hair turns warm brown in the sun (measured afro about (49, 31, 15) sRGB): correct for that
+   light, but it means black hair never reads black in this venue. The hair shader adds a rim term
+   (x1.6) and wrap light (x0.55): if the key light gets stronger, look at afros and buns first, they
+   sparkle when the curl relief gets a hard light (I rejected relief 0.5 for that reason).
+5. Eyes: the eyeballs now take 58 % of the indirect diffuse and 30 % of the indirect specular
+   (materials.js, athleteEye). Before that the whites glowed cold in shaded faces. If the ambient level
+   changes a lot, re-check eyes in a shaded face (they must stay a little darker than light skin and
+   clearly lighter than dark skin).
+6. Hair is alpha-to-coverage on medium and up and masks the alpha channel of the target while it draws
+   (index.js, keepTargetAlpha). If the players get drawn into a render target whose alpha is used later
+   (bloom mask, depth of field), hair pixels keep the alpha that was there before: tell BODY.
+7. Against a bright background (sky, sun glare) afro and cropped hair show a dark frizzy fringe: that is
+   the intended silhouette, but with bloom it can look like a halo. The sun glare frame (g/m-all.png
+   frame 1) washes the whole head: nothing a head can fix.
+8. Shadows (not measured, only looked at): I saw no shadow cast by the nose or the brow ridge on a face
+   in the game frames; the heads rely on the lid shadow painted in the eye texture and on the wrap term
+   of the skin. If the shadow bias or resolution changes, look at the collar band (it sits about 1 cm
+   off the neck) and under the chin first.
+
+### What is left (honest list)
+- Level 2 and 3 faces are now faces (eyebrows, lids, mouth) but the men keep slightly parted lips at
+  levels 1 and 2 (v/lip-compare.png) and level 3 is a 2.4k triangle athlete: fine in play, rough in a
+  low-tier close-up. The real remedy is in the game (world.js): use detail 0 for the few athletes of a
+  close-up on medium (level 0 is already downloaded there) and detail 0 on low (level 2).
+- Afro on the low tier (hard alpha test, few layers): a few light pixels show through the shell at the
+  silhouette. Slick hair at level 2: the layer ends show as a comb pattern behind the ear.
+- Eyebrow shape 4 on women is still a fairly strong brow at 250 px; shapes 2, 3, 5 are unused for women.
+- Kit: in a deep lunge the thigh comes through the front of the shorts at the hip crease (older than
+  this pass); women keep one small kink of the neckline on the far shoulder seen from above.
+- The colour mask hook (index.js) assumes three.js restores nothing itself: it sets the mask back in
+  onAfterRender. If a future three.js caches gl.colorMask differently, check alphatest.mjs.
+
+### Log
 Brief: hair (new geometry: shells / cards / tubes), eyes (lids, shadow, whites), eyebrows (variety for
 women), kit finish (collar edge, sock tops, shorts hem). API, 53 bones, rest pose, helpers, finalizePose
-must NOT change. Bake into ./wip3 (never straight into SITE), swap with deploy.sh at the end of each
-finished step, suite green at all times.
+must NOT change. Bake into a scratch folder (never straight into SITE), swap with deploy.sh at the end of
+each finished step, suite green at all times.
 Log (latest first):
-- [p3-1] HAIR REBUILT (not deployed yet: bake in ./wip3, runtime already live and compatible with the old
-  assets). Design:
+- [p3-8] 10:37 DEPLOYED (assets = ./wip8 = complete bake of the tool as it is now; BODY tests 21/21).
+  Found in the game (world.js, not ours): detail 0 is only used on high/ultra in close-ups; MEDIUM always
+  shows detail 1 = level 2 and LOW detail 2 = level 3, close-ups included. Level 2 had no eyebrows and its
+  lids were decimated open (staring eyes, white rim, mouth ajar); level 3 the same with a gaping mouth:
+  that is what a phone shows in every close-up (v/lod-faces.png before, v/lod-faces-e.png after).
+  Fix in bake.py: BUDGET skin level 2 1700 -> 1950, brows [192, 96, 48, 24] (were [192, 96, 0, 0]),
+  FACE_FEATURES = {'orbicularis': 8, 'oris': 24}: the eyelid and lip vertices (weights of those facial
+  bones in default_weights.mhw) are dearer to the decimator. Lip gain compared on the men
+  (v/lip-compare.png, rows 0 / 8 / 24): 0 keeps levels 1-2 calmest but level 3 gapes, 24 closes level 3
+  and gives levels 1-2 slightly parted lips; women are better with protection at every level. Kept 24.
+  Also deployed in this entry: eye occlusion in materials.js (10:06), BROWS_F = [0, 4, 0, 4, 0] in look.js
+  (10:17; shapes 2, 3, 5 are off for women: block, hooked inner end, anger), README of the tool.
+  Whole suite at 10:10: 150/153, the three red ones are not ours (anim.demos elbow range, anim.match palm
+  distance, sim.soak restart) and their files were being edited at that minute (anim/*.js, sim/*.js,
+  tests/anim.demos.test.mjs).
+- [p3-7] (10:04) ASSETS wip6 + runtime js6 DEPLOYED (./deploy.sh wip6, ./deployjs.sh js6), BODY 21/21.
+  !! The suite was RED for about 2 minutes (10:02-10:04): a --no-textures bake rewrote the licence
+  file with only the sources it had read (no skins, brows, lashes). Restored from wip5; bake.py now
+  keeps the licence file on any partial bake (--only / --no-textures). A COMPLETE bake is still to
+  be run before the end (./fullbake.sh wip7) to regenerate everything from the final tool.
+  Kit (garments.py): (1) collar = level band at the top of each jersey panel (COLLAR_V 0.985, v =
+  true distance to the neckline), painted by kit.js as a rect (guides.collarV): one width all round,
+  no step at the shoulder seam; (2) neckline vertices cut along their mesh edges (they were moved
+  straight down the plane normal, into the shoulders); offset along smoothed normals + 4.5 mm more
+  at the neckline; (3) shorts lining ends 15 mm inside the thigh (HEM_RETURN_DEPTH), was 3 mm: the
+  ragged hem line is gone in every sport pose (h1/kit-f.png -> h4/kit-a.png). Collar: h4/collar-f.png.
+  LEFT: one small kink of the collar on the women's far shoulder seen from above; in a deep lunge
+  the thigh comes through the front of the shorts at the hip crease (light sliver, v/kit-a-z.png).
+- [p3-6] (09:51) RUNTIME DEPLOYED AGAIN (./deployjs.sh js6, BODY tests 21/21):
+  * FOUND: three.js r188 always creates the drawing buffer WITH alpha; a material with alphaToCoverage
+    writes its fragment alpha there, so the PAGE showed through every partially covered hair pixel
+    (2065 magenta pixels on a two-head sheet with a magenta page). That was most of the "salt" speckle
+    of the curls and the light line along hairlines. FIX in index.js: the hair mesh masks the alpha
+    channel during its draw (onBeforeRender / onAfterRender, gl.colorMask). Test: alphatest.mjs.
+  * slick hair (bun, ponytail): every layer ends on the same line (was: sparse slivers of the upper
+    layer = light scratches), hairline follows the scalp mask with a feathered coverage ramp (own
+    alphatest code, athleteHairSoft), streaked highlights (athleteHairStreak), strand relief.
+    Before/after: h3/k0.png -> h3/k4.png (v/k01.png, v/k4z.png).
+  * look.js: BROWS_F = [0,3,0,2,3,0], scalp cover 0.97 under locks.
+  REJECTED: hairline cut by the strand pattern (comb teeth / drips), hard cut at mask 0.3 (cap edge).
+- [p3-5] STEP 2 IN PROGRESS (locks) + brows. LIVE tool files edited: hairstyles.py (Builder.add(level=),
+  part.lods, build_locks rebuilt: 152 seeds on a golden spiral, 6 segments, lie on the skull then
+  hang, forehead swept to the temples, LOCK_LEVELS = share/points/sides/thickness per level), bake.py
+  (uses p.lods when a part brings its own levels), parts.py (Part.lods). Baked into ./wip6 with
+  ./rebake6.sh M (geometry only); NOT yet deployed (live assets = wip5). Locks triangles per level:
+  6695 / 1113 / 465 / 270. Renders h3/l1.png (first try: too long, parting showed the scalp),
+  h3/l2.png (kept), v/l3.png (levels 1, 2). js6/look.js (NOT yet deployed): scalp cover 0.97 under
+  locks, BROWS_F = [0,3,0,2,3,0] (shapes 4 and 5 read as anger on women), shape 2 thinned for women.
+  TO DO NEXT: kit hem/collar (garments.py), slick hair, full bake of wip6 (F too), deploy, tests.
+- [p3-4] STEP 1 DEPLOYED (runtime only: ./deployjs.sh js6; previous live runtime in ./js-prev and
+  ./js-live-0940; BODY tests 21/21). hairtex.js now makes TWO patterns: curls (R dome height of coiled
+  clumps, G tone, BA slope) and lines (R strands, G strand locks, B plait, A grain); CURL_CELLS 10 (was
+  20: clumps of 4-9 mm instead of 2-4 mm), jitter + warp so that no grid shows. materials.js: the
+  slope bends the shading normal (each clump has a lit and a shaded side), projection axes turned 20
+  degrees, wrap + rim light for hair, tone by clump height, gloss of curls 0.2, alphaToCoverage on
+  medium too, locks read the curl pattern on their own uv (mode 6). look.js/build.js/index.js: shaved
+  head = scalp at strength 0.5 (scalpAlpha), cover 0.36 (was a matt cap at 0.58).
+  Before/after: h3/F-dark-sun.png vs h3/s2-F-dark.png, h3/M-light-sun.png vs h3/s2-M-light.png.
+  REJECTED: relief 0.5 and tone range 0.52..1.12 (pixel sparkle at 250 px).
+- [p3-3] (09:40, second session of pass 3, the first one was cut at 06:14 without updating this file)
+  FOUND: suite RED for 3 hours (tests/body.assets.test.mjs already expected the new hair layout, the
+  assets were still the old ones). DONE: ./deploy.sh wip5 (the last full bake of the cut session: new
+  hair, eye/lash/brow/kit changes of p3-2) + test fixed (tubes have no `layers`). BODY tests 21/21 green.
+  LIVE NOW = wip5. Old pass-2 assets: ./deployed-prev (and a copy in ./deployed-prev-pass2).
+  Renders of the live state: h3/*.png. Next: re-rank what hurts (see p3-2 for what already exists).
+  TOOLS (new): overlay.mjs = static server on SITE with overlays from this folder: env JS=<dir> replaces
+  SITE/js/game/render/athlete/body/, env WIP=<dir> replaces SITE/assets/athletes/. Used by sheet.mjs
+  (contact sheet), shots.mjs (viewer pages, montage) and gshot.mjs (dev/game.html through __game).
+  So I work in ./js6 (copy of the live runtime) + ./wip6 (copy of wip5) and never edit the live runtime
+  until a step is validated:  JS=js6 WIP=wip6 node sheet.mjs out.png "sheet=heads&cat=F&px=250&..."
+  RANKING at 250 px under &light=sun (h3/*-sun.png, zooms in v/z-*.png):
+   1 men's locks = thin smooth sticks crossing each other, skin visible between them
+   2 curls (afro, crops, bun, tail) = one-pixel salt-and-pepper speckle: clumps of 2-4 px, top layers
+     reduced to dots (cone profile), strong tone step between layers
+   3 slick hair = dashes of highlight (1 px strands, noisy highlight shift), comb-teeth hairline
+   4 shaved head = tinted matt swim cap   5 shorts hem ragged edge (h1/kit-f.png), collar notch on the
+     shoulder   6 women's eyebrows heavy / angular on light skin   7 eyes: fine at 250 px, check at 500
+  PLAN: step 1 (JS only) new patterns + bump + rim light + shaved; step 2 locks rebuilt (bake, explicit
+  LODs); step 3 slick; step 4 kit hem/collar; step 5 brows; step 6 game checks, facts, README, finals.
+- [p3-2] (reconstructed from the code and h1/, h2/ images; done between 05:43 and 06:14)
+  eyes (h1/eyes-*), eyebrows (h1/brows-*: 6 shapes, look.js BROWS_F / BROWS_M + browThin), kit finish
+  (h1/kit-a..f: collar, sock tops, hem), LOD checks (h2/lod*). Full bake = ./wip5 (fullbake.sh wip5).
+- [p3-1] HAIR REBUILT (bake in ./wip3, later wip4/wip5; runtime compatible with the old assets). Design:
   * bake hairstyles.py: no MakeHuman hair mesh any more. Scalp shells = the scalp patch of the skin mesh
     (keeps skin uv -> the hair shader reads the same scalp mask as the skin) + per-vertex extrusion vector
     (part.ext); the RUNTIME extrudes `hair.layers` layers per level (build.js buildGeometry(..., hair=true)).

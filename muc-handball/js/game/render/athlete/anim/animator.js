@@ -93,7 +93,9 @@ export function createAnimator(rig, sampler, opts = {}) {
       out[o] = dx * world.cos - dz * world.sin; out[o + 1] = wy - world.y; out[o + 2] = dx * world.sin + dz * world.cos;
     },
     /** The wrist of hand i (0 = throwing hand, 1 = the other) must be at this model-space point. */
-    wristGoal(i, x, y, z, w) { const a = ctx.att[i]; a.goal = true; a.gw = w; a.gx = x; a.gy = y; a.gz = z; },
+    wristGoal(i, x, y, z, w) { const a = ctx.att[i]; a.goal = true; a.point = false; a.gw = w; a.gx = x; a.gy = y; a.gz = z; },
+    /** The middle of hand i must be at this model-space point (a collider of the simulation), however the hand is turned. */
+    handGoal(i, x, y, z, w) { const a = ctx.att[i]; a.goal = true; a.point = true; a.gw = w; a.gx = x; a.gy = y; a.gz = z; },
     /** The ankle of foot f (0 = left, 1 = right) must be at this model-space point. */
     footGoal(f, x, y, z, w) { const ft = feet[f]; ft.goal = true; ft.gw = w; ft.gx = x; ft.gy = y; ft.gz = z; },
   };
@@ -418,7 +420,8 @@ export function createAnimator(rig, sampler, opts = {}) {
       if (st === 'gkReady') ctx.hipDrop += still * 0.012 * k * (1 + Math.sin(ctx.time * 8.5));
       // Landing: the legs give, then push back.
       if (lastLegs !== 'gait' && lastStance === 'jump') { landT = 0; landA = clamp(-lastVy / 3.2, 0.3, 1.2) * 0.085 * k; }
-      if (landT < 0.6) { const u = landT / 0.075; ctx.hipDrop += landA * u * Math.exp(1 - u); landT += dt; }
+      // (a blocker comes down with the arms still up at full stretch: the legs give less, the hands stay on their points)
+      if (landT < 0.6) { const u = landT / 0.075; ctx.hipDrop += landA * u * Math.exp(1 - u) * (p.arm === 'block' ? 0.3 : 1); landT += dt; }
     }
     lastVy = p.vy || 0;
     fk(rig, Q, hip, P);

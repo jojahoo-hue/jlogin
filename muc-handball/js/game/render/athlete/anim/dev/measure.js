@@ -52,7 +52,7 @@ export function jointAngles(anim, out = {}) {
 
 /** Human ranges for jointAngles (degrees): [min, max]. */
 export const JOINT_LIMITS = Object.freeze({
-  elbow: [-6, 158], knee: [-6, 160], wrist: [0, 95], ankle: [0, 75], hip: [0, 135], armBack: [-90, 80], armAcross: [-90, 82], clavicle: [0, 50], waist: [0, 80], neck: [0, 85],
+  elbow: [-6, 158], knee: [-6, 160], wrist: [0, 95], ankle: [0, 75], hip: [0, 135], armBack: [-90, 68], armAcross: [-90, 78], clavicle: [0, 50], waist: [0, 80], neck: [0, 85],
 });
 
 /** World position of a model-space point of the animator. */

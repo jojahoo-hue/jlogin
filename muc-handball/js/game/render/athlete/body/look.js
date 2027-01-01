@@ -24,7 +24,7 @@ export function hexToLinear(hex) {
 const ROLE_WEIGHT = { GK: 0.1, LW: -0.14, RW: -0.14, LB: 0.02, RB: 0.02, CB: -0.02, PV: 0.2 };
 const MEAN_HEIGHT = { F: 1.73, M: 1.86 };
 // Eyebrow shapes offered to each category (indices into the manifest's brows).
-const BROWS_F = [0, 4, 0, 3, 5, 4];
+const BROWS_F = [0, 4, 0, 4, 0];
 const BROWS_M = [2, 4, 2, 4, 0, 3];
 
 /**
@@ -32,7 +32,7 @@ const BROWS_M = [2, 4, 2, 4, 0, 3];
  * @param {'F'|'M'} category
  * @param {object} cat category entry of the manifest
  * @param {object} manifest
- * @returns {{weights: Float32Array, skinTint: number[], scalpRatio: number[], scalpFade: boolean, skinVariant: number,
+ * @returns {{weights: Float32Array, skinTint: number[], scalpRatio: number[], scalpAlpha: number, scalpFade: boolean, skinVariant: number,
  *            hairTint: number[], browTint: number[], browThin: number, eyeTint: number[], hairPart: string|null, hairParts: string[], browPart: string|null,
  *            seed: number, style: string}}
  */
@@ -85,12 +85,23 @@ export function describeLook(entry, category, cat, manifest) {
   const hairPart = hairParts.length ? hairParts[0] : null;
   // Scalp: the skin under the hair takes the hair colour (stubble on shaved heads and fades).
   // How much of the scalp colour is hair: stubble on a shaved head, a dense crop without a hair mesh.
-  const cover = style === 'shaved' ? 0.58 : hairPart ? 0.9 : 0.94;
+  const shaved = style === 'shaved';
+  // Between locks the scalp is in their shade: nearly the hair colour.
+  const cover = shaved ? 0.36 : hairParts.includes('hair_locks') ? 0.97 : hairPart ? 0.9 : 0.94;
+  // A shaved scalp keeps most of the sheen of the skin: the scalp is applied at part strength
+  // (scalpAlpha), with the colour ratio pushed so that the visible tint is the same.
+  const scalpAlpha = shaved ? 0.5 : 1;
   // Colour of the scalp relative to the skin (the scalp of the textures is plain skin).
-  const scalpRatio = [0, 1, 2].map((k) => clamp(((1 - cover) * skin[k] + cover * (hair[k] * 1.3 + 0.003)) / Math.max(skin[k], 1e-4), 0.01, 4));
+  const scalpRatio = [0, 1, 2].map((k) => {
+    const ratio = ((1 - cover) * skin[k] + cover * (hair[k] * 1.3 + 0.003)) / Math.max(skin[k], 1e-4);
+    return clamp(1 + (ratio - 1) / scalpAlpha, 0.01, 4);
+  });
   const brows = cat.brows || [];
   // Eyebrow shapes (see BROWS in the bake tool): 0 thin arch, 1 straight and low, 2 thick, 3 full
-  // arch, 4 thick tapered, 5 curved. The low one (1) reads as a frown on these faces: it is not used.
+  // arch, 4 thick tapered, 5 curved with a peak. The low one (1) reads as a frown on these faces and
+  // is not used. On women the thick one (2) is a block, the full arch (3) ends in a hook and the
+  // peaked one (5) reads as anger: they get the thin arch and the tapered one (thinned), in several
+  // thicknesses.
   const pick = category === 'F' ? BROWS_F : BROWS_M;
   const r0 = rng();
   let browIndex = pick[Math.floor(r0 * pick.length)];
@@ -99,10 +110,10 @@ export function describeLook(entry, category, cat, manifest) {
   // Eyebrows: the hair colour, softened towards the skin on light faces.
   const browTint = hairTint.map((c, k) => c * 0.8 + 0.25 * skin[k] / hm);
   // New draws come after every older one: the faces of the earlier bakes stay the same.
-  const browThin = (category === 'F' ? 0.05 + rng() * 0.2 : 0.05 + rng() * 0.14);
+  const browThin = (category === 'F' ? 0.05 + rng() * 0.2 + (browIndex === 4 ? 0.1 : 0) : 0.05 + rng() * 0.14);
   // The white of the eye is never white: ivory on a light face, darker and warmer on a dark one
   // (a bright white next to dark skin is what makes eyes stare).
   const light = Math.sqrt(clamp((lum - 0.02) / 0.3, 0, 1));
   const eyeTint = [0.6 + 0.4 * light, 0.55 + 0.42 * light, 0.49 + 0.44 * light];
-  return { weights, skinTint, scalpRatio, scalpFade: style === 'fade', skinVariant: variant, hairTint, browTint, browThin, eyeTint, hairPart, hairParts, browPart, seed, style };
+  return { weights, skinTint, scalpRatio, scalpAlpha, scalpFade: style === 'fade', skinVariant: variant, hairTint, browTint, browThin, eyeTint, hairPart, hairParts, browPart, seed, style };
 }

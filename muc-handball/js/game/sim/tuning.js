@@ -12,7 +12,7 @@ export const SKILL = Object.freeze({
     stealProb: 0.1,
     iceptProb: 0.12,
     foulRate: 0.5,
-    gkDelay: 0.33, // reaction time after the release
+    gkDelay: 0.3, // reaction time after the release
     gkRead: 0.12, // probability of reading the shooter before the release
     gkNoise: 0.26, // metres of error on the predicted impact point
     gkDive: 3.6, // lateral speed of a dive, m/s
@@ -31,7 +31,7 @@ export const SKILL = Object.freeze({
     stealProb: 0.18,
     iceptProb: 0.3,
     foulRate: 0.7,
-    gkDelay: 0.29,
+    gkDelay: 0.26,
     gkRead: 0.25,
     gkNoise: 0.14,
     gkDive: 4.2,
@@ -50,7 +50,7 @@ export const SKILL = Object.freeze({
     stealProb: 0.26,
     iceptProb: 0.5,
     foulRate: 0.8,
-    gkDelay: 0.29,
+    gkDelay: 0.26,
     gkRead: 0.3,
     gkNoise: 0.12,
     gkDive: 4.6,

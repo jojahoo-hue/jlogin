@@ -57,10 +57,9 @@ test('blocking and saving limbs are where the simulation has its colliders', () 
     for (const name of ['block', 'gkSaveHigh', 'gkSaveLow', 'gkDive']) {
       let checked = 0;
       runDemo(name, body, ({ t, player, anim }) => {
-        // The limbs are checked where a ball can meet them: the simulation moves its colliders with an
-        // ease-out (most of the way in the first frames, 17 m/s at the start), the shown limb accelerates
-        // like an arm and is on the collider for the last quarter of the reach.
-        if (player.arm === 'reach' && player.armT > Math.max(0.08, 0.75 * player.armDur)) {
+        // The simulation moves its colliders the way a limb moves (ease-in-out from the ready position): the
+        // shown limb is on its collider from the first frame of the reach to the last.
+        if (player.arm === 'reach') {
           // At the very end of a dive the body is on the floor and the hand comes down with it.
           if (player.stance === 'dive' && player.stanceT > 0.75 * player.stanceDur) return;
           const ri = reachInfo(player);
@@ -68,8 +67,7 @@ test('blocking and saving limbs are where the simulation has its colliders', () 
           const d = Math.hypot(o[0] - ri.x, o[1] - ri.y, o[2] - ri.z);
           checked++;
           assert.ok(d < 0.1, `${name} ${label(body)} t=${t.toFixed(2)}: ${ri.limb} is ${(d * 100).toFixed(1)} cm from its collider`);
-        } else if (player.arm === 'block' && player.armT > 0.2) {
-          // (the colliders are up after 0.16 s, the shown arms after 0.2 s)
+        } else if (player.arm === 'block') {
           for (const s of [1, -1]) {
             const h = blockHand(player, s);
             limbPoint(anim, s > 0 ? 'handR' : 'handL', o);

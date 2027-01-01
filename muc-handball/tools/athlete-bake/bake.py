@@ -33,16 +33,20 @@ from provenance import write_licence  # noqa: E402
 # Triangle budgets per level for each part family.
 LEVELS = 4
 BUDGET = {
-    'skin': [14000, 3200, 1700, 1000],
+    'skin': [14000, 3200, 1950, 1000],
     'eyes': [688, 220, 72, 40],
     'kit': [12000, 3000, 1700, 1100],
     'hair': [4400, 900, 420, 260],
-    'brows': [192, 96, 0, 0],
+    'brows': [192, 96, 48, 24],
     'lashes': [368, 0, 0, 0],
 }
 # Morph precision per part family: (smallest displacement kept, quantisation step), metres.
 PRECISION = {'skin': (1.0e-4, 2.5e-4), 'eyes': (1.0e-4, 2.0e-4), 'kit': (2.0e-4, 4.0e-4), 'hair': (2.5e-4, 5.0e-4),
              'brows': (1.0e-4, 2.5e-4), 'lashes': (1.0e-4, 2.5e-4)}
+# Bones of the source rig that carry the eyelids and the lips, and how much dearer their vertices are
+# to the decimator (added to the importance of the skin). Level 2 is what the medium tier shows all match long: without this its lids open
+# wide (the face stares) and its mouth gapes.
+FACE_FEATURES = {'orbicularis': 8.0, 'oris': 24.0}
 # Which level each quality tier uses for body.setDetail(0 | 1 | 2).
 TIERS = {'ultra': [0, 1, 3], 'high': [0, 1, 3], 'medium': [0, 2, 3], 'low': [2, 3, 3]}
 SKIN_SIZE = {'ultra': 2048, 'high': 2048, 'medium': 1024, 'low': 1024}
@@ -171,6 +175,19 @@ def rg_hem(cat):
     return regions.SHORTS_HEM_F if cat == 'F' else regions.SHORTS_HEM_M
 
 
+def face_features(weights, count):
+    """Per base vertex: the extra decimation importance of the eyelids and of the lips (from the
+    weights of the facial bones of the source rig)."""
+    extra = np.zeros(count)
+    for prefix, gain in FACE_FEATURES.items():
+        f = np.zeros(count)
+        for bone, (idx, w) in weights.items():
+            if bone.startswith(prefix):
+                np.add.at(f, idx, w)
+        extra += gain * np.clip(f, 0.0, 1.0)
+    return extra
+
+
 def build_category(src, cat, log):
     model = shapes.category_model(src, cat)
     ref = model['ref']
@@ -188,6 +205,8 @@ def build_category(src, cat, log):
     plist = []
     skin = parts.build_skin(src, rig, reg, rg_hem(cat))
     skin.bone_wx = helpers.expand(skin.bone_w, skin.evaluate(ref), reg)
+    features = face_features(mh.read_weights(os.path.join(src.repo, 'rigs', 'default_weights.mhw')), len(ref))
+    skin.importance = skin.importance + features[skin.src]
     plist.append(skin)
     plist.append(parts.build_eyes(src, rig))
     shoe = parts.build_bound(src, rig, f'clothes/{SHOES}', SHOES, 'shoes', face_filter=shoe_filter)
@@ -227,7 +246,9 @@ def bake_category(src, cat, out_dir, log, with_textures=True):
     lods = {}
     for p in plist:
         targets = p.budget or BUDGET[family(p.name)]
-        if targets[0] >= len(p.tris) and all(t == 0 for t in targets[1:]):
+        if p.lods is not None:  # the part brings its own levels of detail
+            res = list(p.lods)
+        elif targets[0] >= len(p.tris) and all(t == 0 for t in targets[1:]):
             res = [(p.tris, p.tri_group)] + [(p.tris[:0], p.tri_group[:0])] * (LEVELS - 1)
         else:
             active = [t for t in targets if t > 0]
@@ -410,7 +431,12 @@ def main():
     manifest['hair']['huvRange'] = hairstyles.HUV_RANGE
     with open(manifest_path, 'w', encoding='utf-8') as f:
         json.dump(manifest, f, separators=(',', ':'))
-    write_licence(os.path.join(args.out, 'LICENSE-MakeHuman-CC0.md'), src)
+    licence_path = os.path.join(args.out, 'LICENSE-MakeHuman-CC0.md')
+    if args.only or args.no_textures:
+        # A partial bake has not read every source file: the list of the last complete bake stays.
+        log('partial bake: licence file kept' if os.path.exists(licence_path) else 'partial bake: NO licence file, run a complete bake')
+    else:
+        write_licence(licence_path, src)
     total = sum(os.path.getsize(os.path.join(args.out, f)) for f in os.listdir(args.out))
     log(f'done: {total / 1e6:.2f} MB in {args.out}')
 

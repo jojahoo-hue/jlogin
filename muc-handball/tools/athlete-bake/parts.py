@@ -28,6 +28,7 @@ class Part:
         self.edge = None  # hair parts: (nv,) 0..1 thinning
         self.ext = None  # shell parts: (nv, 3) extrusion vector, dm
         self.huv = None  # hair parts: (nv, 2) pattern coordinates
+        self.lods = None  # optional [(tris, tri_group)] per level, replacing the decimator (hairstyles.py)
         self.evaluate = None  # base (N, 3) dm -> (nv, 3) dm
 
     @property

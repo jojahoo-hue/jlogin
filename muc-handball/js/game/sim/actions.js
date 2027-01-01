@@ -3,7 +3,7 @@
 // updateHeldBall() then drive the two animation layers exactly as the contract describes.
 
 import { ARM, STANCE, THROW, TIMING, EVT, PHASE, BALL_STATE, COURT, goalDistance } from './contracts.js';
-import { canGather, GATHER_RATE, advanceHeldBall, isReleaseTick } from './body.js';
+import { canGather, GATHER_RATE, advanceHeldBall, isReleaseTick, gathering } from './body.js';
 import { PLAN, emit, setArm, setStance, setAim, clamp, hyp } from './state.js';
 import { JUMP } from './tuning.js';
 import { releaseBall } from './handling.js';
@@ -108,7 +108,9 @@ export function updateAction(M, p, dt) {
   if (p.arm !== ARM.DRIBBLE) p.holdT += dt;
   if (p.plan === PLAN.SHOT) p.chargeT += dt;
   if (p.arm === ARM.CARRY) {
-    if (p.armT >= 0.13) {
+    // A throw starts once the ball has come to the carry point (0.2 s after a gathered dribble or a
+    // catch, up to 0.46 s after a pick-up from the floor): a body cannot go faster.
+    if (p.armT >= 0.13 && !gathering(M.held, p)) {
       if (p.plan === PLAN.PASS) beginPass(M, p);
       else if (p.plan === PLAN.SHOT) {
         setArm(p, ARM.WINDUP, 0, p.shotV < -0.45 && grounded && !p.shotJump ? THROW.SIDE : THROW.OVER);

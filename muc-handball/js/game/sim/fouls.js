@@ -120,7 +120,7 @@ export function updateContacts(M, dt) {
     return;
   }
   // Ball in hand on the ground: the defender holds the attacker up.
-  if (c.contactT > 0.3 && c.stealT !== 3) {
+  if (c.contactT > 0.35 && c.stealT !== 3) {
     c.stealT = 3;
     if (M.rng() < sk.foulRate) defensiveFoul(M, who, c);
   } else if (c.stealT === 3 && c.contactT > 1.0) {

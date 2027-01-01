@@ -2,7 +2,7 @@
 // and what a contact between the ball and a body means (save, block, deflection).
 
 import { ARM, BALL_STATE, EVT, PHASE, THROW, COURT, inGoalArea, pointAtGoalDistance } from './contracts.js';
-import { worldToLocal, localToWorld, HOLD, BODY, handSign } from './body.js';
+import { worldToLocal, localToWorld, HOLD, BODY, handSign, catchLeadAt } from './body.js';
 import { KIND, PLAN, emit, setArm, gauss, clamp, countCause, hyp, hyp3 } from './state.js';
 import { solveLaunch, launchBall } from './ballphys.js';
 
@@ -71,6 +71,7 @@ export function takeBall(M, p) {
   p.hasBall = true;
   worldToLocal(p, b.x, b.y, b.z, M.held.local);
   M.held.valid = true;
+  M.held.arm = ''; // a new gather: advanceHeldBall brings the ball in from where it is
   setArm(p, ARM.CARRY);
   p.steps = 0; p.holdT = 0; p.dribbled = false; p.gathered = false; p.pickup = false;
   p.plan = PLAN.NONE; p.planted = false; p.release = false; p.jumpNow = false; p.chargeT = 0;
@@ -128,6 +129,23 @@ export function knockLoose(M, p, vx, vy, vz, cause) {
 }
 
 /** Lobs a dead ball to a player (the ball comes back from outside the play). */
+/** The hardest pass, as a share of the speed of a shot (a pass has to be caught by a running team-mate). */
+export const LONG_PASS_EFFORT = 0.9;
+
+/**
+ * How far (m) a player of this category passes on a flat line (under about 28 degrees, top of the flight
+ * under 7 m) at the speed of his or her hardest pass: 22.0 m for the women, 27.8 m for the men. Measured with
+ * solveLaunch and the drag of the ball; beyond it only a lob gets there.
+ */
+export function passReach(M) {
+  return 1.6 * (M.cat.shot * LONG_PASS_EFFORT) - 7.5;
+}
+
+/** Speed (m/s) a pass over d metres needs to fly under about 28 degrees (fitted on solveLaunch, drag included). */
+export function flatPassSpeed(d) {
+  return (d + 7) / 1.6;
+}
+
 /** Speed of a dead-ball lob over a distance d. */
 export function tossSpeed(d) {
   return clamp(6.5 + 0.62 * d, 7.5, 19);
@@ -201,6 +219,15 @@ export function releaseBall(M, p) {
     if (M.fetcher === p.id && M.phase !== PHASE.PLAY) { qx = 0; qz = 0; } // back to the centre spot
     qx = clamp(qx, -19.2, 19.2);
     qz = clamp(qz, -9.5, 9.5);
+    // Nobody throws further than passReach on a flat line: a pass aimed beyond it comes down short.
+    let far = hyp(qx - b.x, qz - b.z);
+    const reach = passReach(M);
+    if (far > reach) { qx = b.x + ((qx - b.x) * reach) / far; qz = b.z + ((qz - b.z) * reach) / far; far = reach; }
+    // An over-arm pass is thrown as hard as a flat line to the point it is aimed at needs (the lead of a
+    // runner included), up to LONG_PASS_EFFORT of the speed of a shot. With the drag of this ball a slower one cannot get
+    // there flat, and the launch solver then falls back on the least-energy lob: 51 degrees, 10 to 13 m up
+    // (higher than the roof of a hall) and faster than the speed asked for. flatPassSpeed is measured.
+    if (over) speed = Math.max(speed, Math.min(flatPassSpeed(far), M.cat.shot * LONG_PASS_EFFORT));
     if (!q.isGK) {
       const sd = qx > 0 ? 1 : -1;
       if (inGoalArea(qx, qz, sd)) { pointAtGoalDistance(qx, qz, sd, 6.5, _pt); qx = _pt.x; qz = _pt.z; }
@@ -275,7 +302,9 @@ export function checkCatches(M, x0, y0, z0, x1, y1, z1) {
   const dead = b.state === BALL_STATE.DEAD;
   for (let i = 0; i < 14; i++) {
     const p = M.players[i];
-    if (p.arm !== ARM.CATCH || p.armT < (b.kind === KIND.PASS && b.to === i ? 0.07 : 0.13) || p.hasBall || p.noCatchT > 0 || !p.onCourt) continue;
+    if (p.arm !== ARM.CATCH || p.hasBall || p.noCatchT > 0 || !p.onCourt) continue;
+    // The arms need a moment to get to the ball, longer when it is near the floor (the body bends down).
+    if (p.armT < catchLeadAt((y0 - p.y) / p.scale, b.kind === KIND.PASS && b.to === i ? 0.07 : 0.13)) continue;
     if (b.kind === KIND.SHOT) continue;
     if (b.kind === KIND.TOSS && b.to !== i) continue;
     if (dead && M.restart.takerId !== i && b.to !== i && M.fetcher !== i) continue;

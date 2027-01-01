@@ -4,6 +4,7 @@
 import { ARM, BALL_STATE, TIMING, COURT, goalDistance, inGoalArea } from './contracts.js';
 import { KIND, setArm, setAim, clamp, hyp } from './state.js';
 import { ballAhead } from './ballphys.js';
+import { passReach } from './handling.js';
 import { moveTo, facePoint } from './motion.js';
 
 const _a = { x: 0, y: 0, z: 0 };
@@ -158,7 +159,8 @@ export function chase(M, p) {
   _a.z = clamp(_a.z, -10.5, 10.5);
   moveTo(p, _a.x, _a.z, p.top, 0.2);
   if (d0 < 3) facePoint(p, b.x, b.z);
-  if (d0 < 1.25 && b.y < p.y + 2.2 * p.scale) raiseCatch(M, p);
+  // (a runner starts to reach a little earlier: bending down to a ball on the floor takes LOW_CATCH_LEAD)
+  if (d0 < 1.25 + 0.1 * hyp(p.vx, p.vz) && b.y < p.y + 2.2 * p.scale) raiseCatch(M, p);
 }
 
 /** Time a player needs to reach the ball (rough). */
@@ -209,7 +211,7 @@ export function bestPass(M, p, need, forward) {
     const q = M.players[i];
     if (i === p.id || !q.onCourt || q.inArea) continue;
     const d = hyp(q.x - p.x, q.z - p.z);
-    if (d < 2.2 || d > (need < -5 ? 45 : 24)) continue;
+    if (d < 2.2 || d > (need < -5 ? 45 : Math.min(24, passReach(M)))) continue; // (need < -5: anybody at all; a pass too long comes down short)
     const speed = d > 9.5 ? 15 : 12;
     const clr = laneClearance(M, p.team, p.x, p.z, q.x + q.vx * 0.25, q.z + q.vz * 0.25, speed);
     if (clr < need) continue;

@@ -63,7 +63,7 @@ export function createStances(ctx, sampler, loco) {
       const s = side.U * 3;
       // Near the place the simulation starts its reaches from, but always clearly in front of the
       // shoulders (the trunk leans in a crouch) and below them: elbows down, forearms up and out.
-      const hx = side.sx * LIMB.handReady[2] * k * 0.92;
+      const hx = side.sx * LIMB.handReady[2] * k;
       const hy = Math.min(LIMB.handReady[1] * k, P[s + 1] - 0.1 * k);
       const hz = Math.max(LIMB.handReady[0] * k, P[s + 2] + 0.2 * k);
       // The wrist sits below and a little behind the palm.
@@ -248,7 +248,8 @@ export function createStances(ctx, sampler, loco) {
   function evaluate(dt) {
     const p = ctx.p;
     const st = p.stance;
-    const lowT = st === 'defend' ? 0.52 : st === 'gkReady' ? 0.27 : 0;
+    // (a defender with the arms up to block stands tall: the hands are at full stretch above the head)
+    const lowT = st === 'defend' ? (p.arm === 'block' ? 0 : 0.52) : st === 'gkReady' ? 0.27 : 0;
     if (ctx.snap) { state.lowS[0] = lowT; state.lowS[1] = 0; }
     const low = clamp01(spring(state.lowS, 0, lowT, 0.09, dt));
     const readyT = ctx.live && st === 'free' ? 1 : 0;

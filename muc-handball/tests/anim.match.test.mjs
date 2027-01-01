@@ -116,8 +116,8 @@ test('a whole AI match: no bad pose, hands on the ball, well under 2 ms for 14 a
   assert.ok(releases > 10, 'throws happened');
   // In a match the simulation sometimes moves a held ball faster than a body can follow (a ball picked
   // up from the floor is at chest height 0.07 s later): a few frames may be off, never by much.
-  assert.ok(heldOff / heldFrames < 0.004, `palm more than 4 cm from a held ball in ${heldOff} of ${heldFrames} frames`);
-  assert.ok(worstHeld < 0.09, `palm ${(worstHeld * 100).toFixed(1)} cm from a held ball`);
+  assert.ok(heldOff / heldFrames < 0.003, `palm more than 4 cm from a held ball in ${heldOff} of ${heldFrames} frames`);
+  assert.ok(worstHeld < 0.08, `palm ${(worstHeld * 100).toFixed(1)} cm from a held ball`);
   assert.ok(worstRelease < 0.04, `palm ${(worstRelease * 100).toFixed(1)} cm from the ball at a release`);
   assert.ok(overLimit / jointChecks < 0.002, `joints outside human ranges in ${overLimit} of ${jointChecks} checks, e.g. ${worstJoint}`);
   // Generous bound (shared machine): the measured value is printed above and is usually 5 to 10 times lower.

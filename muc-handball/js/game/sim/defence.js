@@ -105,7 +105,7 @@ function tryIntercept(M, p, sk) {
   const tb = (t * len) / hs;
   const react = sk.defLag * 0.6;
   if (b.airT < react) return false;
-  if (d > 0.45 + Math.max(0, tb - 0.05) * 3.6) return false;
+  if (d > 0.45 + Math.max(0, tb - 0.05) * 5.0) return false; // (5.0: a pass is announced a little longer since the gather, defenders step in earlier)
   const cx = b.x + (b.tx - b.x) * t;
   const cz = b.z + (b.tz - b.z) * t;
   moveTo(p, cx, cz, p.top, 0.05);

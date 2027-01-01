@@ -29,6 +29,18 @@ function loadTexture(url, anisotropy, colorSpace = THREE.SRGBColorSpace) {
   });
 }
 
+// Hair is cut by alpha to coverage, which needs the alpha of each fragment; that alpha must not be
+// written into the target (a canvas would let the page show through along every edge of the hair,
+// r188 always asks for a drawing buffer with alpha). three.js only sets the colour mask when its own
+// cached value changes, so the mask set here holds for the draw of this mesh.
+function keepTargetAlpha(renderer) {
+  renderer.getContext().colorMask(true, true, true, false);
+}
+
+function restoreTargetAlpha(renderer) {
+  renderer.getContext().colorMask(true, true, true, true);
+}
+
 /**
  * @param {object} o
  * @param {'F'|'M'} o.category
@@ -121,6 +133,10 @@ export async function createBodyFactory({ category = 'F', quality = 'medium', ki
         geometry.boundingBox = box;
         const mesh = new THREE.SkinnedMesh(geometry, material);
         if (material.userData.depthMaterial) mesh.customDepthMaterial = material.userData.depthMaterial;
+        if (material.alphaToCoverage) {
+          mesh.onBeforeRender = keepTargetAlpha;
+          mesh.onAfterRender = restoreTargetAlpha;
+        }
         mesh.boundingSphere = sphere;
         mesh.boundingBox = box;
         mesh.castShadow = true;
@@ -132,7 +148,7 @@ export async function createBodyFactory({ category = 'F', quality = 'medium', ki
         geometries.push(geometry);
       };
       // Skin and eyes. The goalkeeper only shows the first triangle group (head, neck, hands).
-      const scalp = { ratio: look.scalpRatio };
+      const scalp = { ratio: look.scalpRatio, alpha: look.scalpAlpha };
       if (look.scalpFade) scalp.fade = [sk.rest.head.head.y + 0.01 * height, height - 0.06 * height];
       const skinItems = [{ part: parts.skin, weights: w, color: look.skinTint, scalp, tris: gk ? parts.skin.groups[0] : undefined }];
       if (parts.eyes) skinItems.push({ part: parts.eyes, weights: w, color: look.eyeTint });

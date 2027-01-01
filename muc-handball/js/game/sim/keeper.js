@@ -8,12 +8,13 @@ import { KIND, PLAN, GRAVITY, setArm, setStance, setAim, gauss, clamp, hyp, hyp3
 import { predictAtX } from './ballphys.js';
 import { moveTo, facePoint } from './motion.js';
 import { orderPass } from './actions.js';
+import { passReach } from './handling.js';
 import { chase, laneClearance, ballInArea } from './team.js';
 
 const _pr = { y: 0, z: 0, t: 0 };
 const _loc = [0, 0, 0];
 const DIVE_ACC = 13; // m/s2
-const LIMB_SPEED = 3.0; // nominal m/s of a reaching hand or foot (the ease-out makes the start faster)
+const LIMB_SPEED = 4.5; // mean m/s of a reaching hand or foot (ease-in-out: the peak is half as much again)
 
 function findShooter(M, p) {
   for (let i = (1 - p.team) * 7; i < (1 - p.team) * 7 + 7; i++) {
@@ -82,7 +83,7 @@ function distribute(M, p, dt) {
     const q = M.players[i];
     if (!q.onCourt || q.inArea) continue;
     const d = hyp(q.x - p.x, q.z - p.z);
-    if (d < 4 || d > 30) continue;
+    if (d < 4 || d > Math.min(30, passReach(M))) continue;
     const clr = laneClearance(M, p.team, p.x, p.z, q.x + q.vx * 0.5, q.z + q.vz * 0.5, 16);
     if (clr < 0.6) continue;
     const adv = side * q.x; // how far up the court

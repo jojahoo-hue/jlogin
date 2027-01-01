@@ -5,7 +5,7 @@ import { NB, J, fkChain } from './rig.js';
 import { solveLimb, swivelLimb } from './ik.js';
 import { qmul, qmulConjA, qmulConjB, qrot, qaxis, qalign, qnlerp, clamp, smooth, lerp, damp } from './math.js';
 
-const TMP = new Float64Array(24);
+const TMP = new Float64Array(28);
 const V = new Float64Array(16);
 // Fastest turn of an elbow about the line from shoulder to wrist (radians per second).
 const SWIVEL_RATE = 16;
@@ -168,9 +168,20 @@ export function createArms(ctx, hands) {
       } else if (a.goal) {
         if (pass === 0) { a.px = P[h]; a.py = P[h + 1]; a.pz = P[h + 2]; }
         const w = a.gw;
-        const wx = lerp(a.px, a.gx, w), wy = lerp(a.py, a.gy, w), wz = lerp(a.pz, a.gz, w);
+        let gx = a.gx, gy = a.gy, gz = a.gz;
+        const hq = side.H * 4;
+        if (a.point) {
+          // The goal is for the middle of the hand: the wrist goes where the hand, turned as it is now (its
+          // turn may still be blending), puts its middle on the point. The hand keeps that turn.
+          const m = side.handLen * 0.85;
+          qrot(Q, hq, side.fingerDir[0] * m, side.fingerDir[1] * m, side.fingerDir[2] * m, TMP, 24);
+          gx -= TMP[24]; gy -= TMP[25]; gz -= TMP[26];
+          TMP[20] = Q[hq]; TMP[21] = Q[hq + 1]; TMP[22] = Q[hq + 2]; TMP[23] = Q[hq + 3];
+        }
+        const wx = lerp(a.px, gx, w), wy = lerp(a.py, gy, w), wz = lerp(a.pz, gz, w);
         if (w > 0.5) assist(side, wx, wy, wz, pass === 0 || ctx.legs !== 'gait');
         solveLimb(Q, P, side.U, side.L, side.H, side.upperLen, side.lowerLen, side.elbowHinge, wx, wy, wz, 0.9995);
+        if (a.point) { Q[hq] = TMP[20]; Q[hq + 1] = TMP[21]; Q[hq + 2] = TMP[22]; Q[hq + 3] = TMP[23]; }
       }
       if (pass === 1) {
         if (calmElbow(side, i, a)) {

@@ -30,26 +30,41 @@ export const ARM_REACH = BODY.upperArm + BODY.forearm + BODY.palm;
 /** Hip joint to the ball of the foot, leg straight. */
 export const LEG_REACH = BODY.thigh + BODY.shin + 0.06;
 
-/** Where the centre of the ball is for each key hand position ([f, u, r], right-hander). */
+/**
+ * Where the centre of the ball is for each key hand position ([f, u, r], right-hander).
+ *
+ * Over-arm throw (the back-court shot): cocked, the ball is behind the head and outside the shoulder,
+ * elbow high and bent near a right angle; it is released in front of the head with the arm inclined
+ * outwards (not straight above the shoulder), within the reach of a short-armed body. On the way from
+ * the carry point to the cocked point the ball goes round the outside of the shoulder (`via`), never
+ * through it. Side throw (hip shot): the arm swings low and wide, the ball leaves beside the hip.
+ */
 export const HOLD = Object.freeze({
   carry: Object.freeze([0.24, 1.12, 0.14]),
+  // Added to `carry` at running speed: a runner leans, the ball is held further forward and lower.
+  carryRun: Object.freeze([0.12, -0.07, 0]),
   dribbleTop: Object.freeze([0.36, 0.95, 0.28]),
   catch: Object.freeze([0.32, 1.26, 0.04]),
   cocked: Object.freeze({
-    over: Object.freeze([-0.18, 1.86, 0.3]),
-    side: Object.freeze([-0.22, 1.18, 0.44]),
-    push: Object.freeze([0.1, 1.3, 0.22]),
+    over: Object.freeze([-0.25, 1.75, 0.42]),
+    side: Object.freeze([-0.3, 1.1, 0.5]),
+    push: Object.freeze([0.17, 1.3, 0.2]), // (in front of the chest of a runner who leans forward, not inside it)
+  }),
+  // Control point of the curve from the carry point to the cocked point (wind-up).
+  via: Object.freeze({
+    over: Object.freeze([0.05, 1.4, 0.68]),
+    side: Object.freeze([0.0, 1.06, 0.52]),
   }),
   release: Object.freeze({
-    over: Object.freeze([0.34, 2.0, 0.24]),
-    side: Object.freeze([0.4, 1.12, 0.42]),
+    over: Object.freeze([0.42, 1.92, 0.42]),
+    side: Object.freeze([0.34, 1.04, 0.54]),
     push: Object.freeze([0.44, 1.38, 0.16]),
   }),
 });
 
 /** Resting and blocking hand positions, feet resting position ([f, u, |r|]). */
 export const LIMB = Object.freeze({
-  handReady: Object.freeze([0.18, 1.22, 0.42]), // goalkeeper ready, arms out
+  handReady: Object.freeze([0.3, 1.22, 0.4]), // goalkeeper ready, arms out, hands in front of the leaning shoulders
   handBlock: Object.freeze([0.1, 2.06, 0.17]), // arms raised to block
   forearmBlock: Object.freeze([0.08, 1.8, 0.19]),
   footRest: Object.freeze([0.0, 0.07, 0.14]),
@@ -102,6 +117,35 @@ function lerp3(a, b, t, out) {
   out[0] = a[0] + (b[0] - a[0]) * t;
   out[1] = a[1] + (b[1] - a[1]) * t;
   out[2] = a[2] + (b[2] - a[2]) * t;
+  return out;
+}
+
+// Quadratic curve from a to b, bent towards the control point c.
+function curve3(a, c, b, t, out) {
+  const wa = (1 - t) * (1 - t);
+  const wc = 2 * t * (1 - t);
+  const wb = t * t;
+  out[0] = a[0] * wa + c[0] * wc + b[0] * wb;
+  out[1] = a[1] * wa + c[1] * wc + b[1] * wb;
+  out[2] = a[2] * wa + c[2] * wc + b[2] * wb;
+  return out;
+}
+
+/** Ground speed from which the carry point starts to move forward, and the speed where it is fully there. */
+const CARRY_RUN_FROM = 1.5;
+const CARRY_RUN_FULL = 6;
+
+/**
+ * Where a carried ball is held ([f, u, r], right-hander, reference units): in front of the chest when
+ * standing, further forward and lower when running (the trunk of a runner leans over it).
+ */
+export function carryPoint(p, out = [0, 0, 0]) {
+  const vx = p.vx || 0;
+  const vz = p.vz || 0;
+  const e = smooth(clamp01((Math.sqrt(vx * vx + vz * vz) - CARRY_RUN_FROM) / (CARRY_RUN_FULL - CARRY_RUN_FROM)));
+  out[0] = HOLD.carry[0] + HOLD.carryRun[0] * e;
+  out[1] = HOLD.carry[1] + HOLD.carryRun[1] * e;
+  out[2] = HOLD.carry[2] + HOLD.carryRun[2] * e;
   return out;
 }
 
@@ -159,8 +203,9 @@ export function heldBallTarget(p, ballRadius, out = [0, 0, 0]) {
       break;
     }
     case ARM.WINDUP: {
+      // From the carry point round the outside of the shoulder (or of the hip) to the cocked point.
       const u = smooth(clamp01(p.armT / TIMING.windup));
-      lerp3(HOLD.carry, HOLD.cocked[kind], u, out);
+      curve3(carryPoint(p, heldBallTarget._c), HOLD.via[kind] || HOLD.cocked[kind], HOLD.cocked[kind], u, out);
       break;
     }
     case ARM.THROW: {
@@ -169,7 +214,7 @@ export function heldBallTarget(p, ballRadius, out = [0, 0, 0]) {
       const u = clamp01(p.armT / (tim.release * dur));
       if (kind === THROW.PUSH) {
         // A push pass may start straight from the carry position.
-        if (u < 0.4) lerp3(HOLD.carry, HOLD.cocked.push, smooth(u / 0.4), out);
+        if (u < 0.4) lerp3(carryPoint(p, heldBallTarget._c), HOLD.cocked.push, smooth(u / 0.4), out);
         else lerp3(HOLD.cocked.push, HOLD.release.push, ((u - 0.4) / 0.6) ** 2, out);
         exact = u >= 0.4;
       } else {
@@ -182,17 +227,36 @@ export function heldBallTarget(p, ballRadius, out = [0, 0, 0]) {
       out[0] = HOLD.catch[0]; out[1] = HOLD.catch[1]; out[2] = HOLD.catch[2];
       break;
     default:
-      out[0] = HOLD.carry[0]; out[1] = HOLD.carry[1]; out[2] = HOLD.carry[2];
+      carryPoint(p, out);
   }
   out[2] *= handSign(p);
   return { pos: out, exact };
 }
+heldBallTarget._c = [0, 0, 0];
+
+/** Shortest and longest time (s) a ball taken in the hands needs to come to the carry point. */
+export const GATHER_MIN = 0.13;
+export const GATHER_MAX = 0.46;
 
 /**
- * Keeps the held ball continuous: moves `state.local` towards heldBallTarget at a limited speed
- * (or snaps to it while the ball must follow the hand rigidly) and writes the world position.
- * The simulation calls it every tick for the player who holds the ball.
- * @param {{local: number[], valid: boolean}} state persistent per ball, reset valid=false when the holder changes
+ * Time a body needs to bring a ball it has just taken (gathered dribble, catch, pick-up from the
+ * floor) to the carry point, from the distance to cover (reference metres): 0.16 s for a pass
+ * caught in front of the chest, 0.2 s for a gathered dribble, 0.45 s for a ball picked up from the
+ * floor.
+ */
+export function gatherTime(dist) {
+  const t = 0.1 + 0.33 * dist;
+  return t < GATHER_MIN ? GATHER_MIN : t > GATHER_MAX ? GATHER_MAX : t;
+}
+
+/**
+ * Keeps the held ball continuous: moves `state.local` towards heldBallTarget (or snaps to it while
+ * the ball must follow the hand rigidly) and writes the world position. A ball that has just been
+ * taken (arm CARRY after a dribble, a catch or a pick-up) is brought to the carry point with an
+ * ease-in-out over `state.gather` seconds, the time a body needs; otherwise the ball follows its
+ * target at a limited speed. The simulation calls it every tick for the player who holds the ball,
+ * and waits for the end of the gather (`gathering()`) before it starts a throw.
+ * @param {{local: number[], valid: boolean, gather: number}} state persistent per ball, reset valid=false when the holder changes
  * @param {object} p holder
  * @param {number} ballRadius
  * @param {number} dt
@@ -201,15 +265,28 @@ export function heldBallTarget(p, ballRadius, out = [0, 0, 0]) {
 export function advanceHeldBall(state, p, ballRadius, dt, out = { x: 0, y: 0, z: 0 }) {
   const tmp = advanceHeldBall._tmp;
   const { pos, exact } = heldBallTarget(p, ballRadius, tmp);
+  const dx = pos[0] - state.local[0];
+  const dy = pos[1] - state.local[1];
+  const dz = pos[2] - state.local[2];
+  const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  if (p.arm === ARM.CARRY) {
+    // A new carry (first tick, or another holder): how long the ball takes to come in.
+    if (state.arm !== ARM.CARRY || state.holder !== p.id || p.armT < state.armT) state.gather = state.valid ? gatherTime(d) : 0;
+  } else state.gather = 0;
+  state.arm = p.arm;
+  state.armT = p.armT;
+  state.holder = p.id;
   if (!state.valid || exact) {
     state.local[0] = pos[0]; state.local[1] = pos[1]; state.local[2] = pos[2];
     state.valid = true;
+  } else if (p.arm === ARM.CARRY && p.armT - dt < state.gather) {
+    // Gathering: the remaining way shrinks like a smoothstep of the carry clock.
+    const a = smooth(clamp01((p.armT - dt) / state.gather));
+    const b = smooth(clamp01(p.armT / state.gather));
+    const k = a >= 1 ? 1 : (b - a) / (1 - a);
+    state.local[0] += dx * k; state.local[1] += dy * k; state.local[2] += dz * k;
   } else {
     const maxStep = 7.0 * dt; // reference metres per tick
-    const dx = pos[0] - state.local[0];
-    const dy = pos[1] - state.local[1];
-    const dz = pos[2] - state.local[2];
-    const d = Math.hypot(dx, dy, dz);
     if (d <= maxStep || d < 1e-6) {
       state.local[0] = pos[0]; state.local[1] = pos[1]; state.local[2] = pos[2];
     } else {
@@ -223,6 +300,11 @@ export function advanceHeldBall(state, p, ballRadius, dt, out = { x: 0, y: 0, z:
   return out;
 }
 advanceHeldBall._tmp = [0, 0, 0];
+
+/** True while the holder is still bringing the ball to the carry point (no throw can start yet). */
+export function gathering(state, p) {
+  return p.arm === ARM.CARRY && p.armT < state.gather;
+}
 
 /**
  * Gathering the ball. A dribbling player can only take the ball back in the hand(s) while it is
@@ -239,7 +321,21 @@ export function canGather(p) {
 
 /** Makes a fresh state object for advanceHeldBall. */
 export function makeHeldState() {
-  return { local: [HOLD.carry[0], HOLD.carry[1], HOLD.carry[2]], valid: false };
+  return { local: [HOLD.carry[0], HOLD.carry[1], HOLD.carry[2]], valid: false, gather: 0, arm: '', armT: 0, holder: -1 };
+}
+
+/** Seconds the arms must have been reaching (arm CATCH) before they can take a ball near the floor. */
+export const LOW_CATCH_LEAD = 0.22;
+
+/**
+ * How long a player must have been in arm CATCH before the ball can be taken at height `y` above
+ * his or her feet (reference metres): `lead` for a ball at waist height or above, LOW_CATCH_LEAD for
+ * a ball on the floor (the body has to bend down to it), in between below the waist.
+ */
+export function catchLeadAt(y, lead) {
+  if (lead >= LOW_CATCH_LEAD) return lead;
+  const low = clamp01((0.8 - y) / 0.5);
+  return lead + (LOW_CATCH_LEAD - lead) * low;
 }
 
 /** True at the tick where a THROW action releases the ball (armT crossed the release time). */
@@ -251,13 +347,25 @@ export function isReleaseTick(p, dt) {
   return p.armT >= tRel && p.armT - dt < tRel;
 }
 
-const easeOut = (v) => 1 - (1 - v) ** 3;
+/** Seconds the arms need to rise into a block. */
+export const BLOCK_RISE = 0.16;
+/** How far forwards (reference metres) the path of a rising blocking hand bulges at mid-height. */
+export const BLOCK_ARC = 0.1;
+
+/**
+ * Progress (0..1) of a reaching or blocking limb `t` seconds into a move of `dur` seconds: an
+ * ease-in-out, because a limb has to be set in motion (the renderer shows the limb on the collider
+ * from the first frame; with an ease-out the collider left at 17 m/s and the limb trailed behind).
+ */
+export function limbEase(t, dur) {
+  return smooth(clamp01(dur > 0 ? t / dur : 1));
+}
 
 /**
  * Where the reaching limb currently is, for a player whose arm is REACH (goalkeeper save, steal).
  * The limb is chosen from the target: below 0.80 m (reference) a foot goes, otherwise a hand,
  * on the side of the target. It travels from its rest position to the target (clamped to what
- * the limb can reach from the shoulder or the hip) with an ease-out over armDur.
+ * the limb can reach from the shoulder or the hip) with an ease-in-out over armDur (limbEase).
  * @returns {{limb: string, side: number, k: number, radius: number, local: number[], x: number, y: number, z: number}}
  */
 export function reachInfo(p, out = { limb: 'handR', side: 1, k: 0, radius: 0.11, local: [0, 0, 0], x: 0, y: 0, z: 0 }) {
@@ -279,7 +387,7 @@ export function reachInfo(p, out = { limb: 'handR', side: 1, k: 0, radius: 0.11,
   const tz = oz + dz;
   if (low && ty < LIMB.footRest[1]) ty = LIMB.footRest[1];
   if (tx < -0.25) tx = -0.25; // limbs do not reach far behind the body
-  const k = easeOut(clamp01(p.armDur > 0 ? p.armT / p.armDur : 1));
+  const k = limbEase(p.armT, p.armDur);
   const l = out.local;
   l[0] = rest[0] + (tx - rest[0]) * k;
   l[1] = rest[1] + (ty - rest[1]) * k;
@@ -295,15 +403,16 @@ reachInfo._a = [0, 0, 0];
 
 /**
  * World position of a blocking hand (arm BLOCK). side: +1 right, -1 left.
- * The arms rise in about 0.16 s.
+ * The arms rise in BLOCK_RISE seconds, with an ease-in-out (limbEase).
  */
 export function blockHand(p, side, out = { x: 0, y: 0, z: 0 }) {
-  const k = easeOut(clamp01(p.armT / 0.16));
+  const k = limbEase(p.armT, BLOCK_RISE);
   const from = LIMB.handReady;
   const to = LIMB.handBlock;
   return localToWorld(
     p,
-    from[0] + (to[0] - from[0]) * k,
+    // (the hands go up in front of the shoulders, not through them: a shallow arc forwards)
+    from[0] + (to[0] - from[0]) * k + BLOCK_ARC * 4 * k * (1 - k),
     from[1] + (to[1] - from[1]) * k,
     side * (from[2] + (to[2] - from[2]) * k),
     out,
@@ -349,7 +458,7 @@ export function bodyColliders(p, out = []) {
       const h = blockHand(p, side, bodyColliders._v);
       const o = out[n] || (out[n] = { x: 0, y: 0, z: 0, r: 0, part: '' });
       o.x = h.x; o.y = h.y; o.z = h.z; o.r = LIMB.handRadius * s; o.part = 'hand'; n++;
-      const k = clamp01(p.armT / 0.16);
+      const k = limbEase(p.armT, BLOCK_RISE);
       add(LIMB.forearmBlock[0], 1.3 + (LIMB.forearmBlock[1] - 1.3) * k, side * LIMB.forearmBlock[2], 0.08, 'hand');
     }
   } else if (p.arm === ARM.REACH) {

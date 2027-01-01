@@ -47,8 +47,8 @@ function luminance(css) {
  * @param {object} o.kit { shirt, shirtAccent, shorts, socks, number, gkShirt, gkAccent, label }
  * @param {number} o.size atlas size in pixels (1024 or 2048)
  * @param {object} o.layout manifest.kit (misc rectangles)
- * @param {{neck: number[][][], metres: number[]}} o.guides neckline of the front and back panels
- *   (points [u, v] sorted by u) and the size in metres of one panel
+ * @param {{collarV: number, metres: number[]}} o.guides row of a panel that holds the neckline, and
+ *   the size in metres of one panel
  * @param {string} o.font CSS font-family list
  * @param {number} o.anisotropy
  */
@@ -153,23 +153,14 @@ export function createKitAtlas({ kit, size, layout, guides, font, anisotropy = 4
         poly([[x(0), 0], [x(0.115), 0], [x(0.115), 0.45], [x(0), 0.57]], accent);
       }
       rect(0, 0.0, 1, 0.055, shade(shirt, 0.88));
-      // Collar: a band along the real neckline of the panel.
-      const neck = guides.neck[back ? 1 : 0];
-      if (neck && neck.length > 2) {
-        ctx.beginPath();
-        ctx.moveTo(-0.05, neck[0][1]);
-        for (const [u, v] of neck) ctx.lineTo(u, v);
-        ctx.lineTo(1.05, neck[neck.length - 1][1]);
-        // A ribbed band about 1.5 cm wide (half of the stroke lies outside the cloth), with a dark
-        // seam under it: the edge reads crisp at any distance.
-        ctx.lineJoin = 'round';
-        ctx.lineWidth = 0.062;
-        ctx.strokeStyle = shade(shirt, 0.6);
-        ctx.stroke();
-        ctx.lineWidth = 0.05;
-        ctx.strokeStyle = accent;
-        ctx.stroke();
-      }
+      // Collar: the bake maps the cloth along the neckline onto the top rows of a panel (v falls
+      // with the true distance to the neckline), so a ribbed band of one width all around the neck
+      // is a level band here, with a dark seam under it.
+      const collarV = guides.collarV ?? 0.985;
+      const band = 0.014 / metres[1];
+      const seam = 0.003 / metres[1];
+      rect(0, collarV - band - seam, 1, collarV - band, shade(shirt, 0.6));
+      rect(0, collarV - band, 1, 1, accent);
       const outline = luminance(numberColor) > 0.5 ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.7)';
       if (back) {
         text(String(number), 0.5, 0.60, 0.24, numberColor, outline);

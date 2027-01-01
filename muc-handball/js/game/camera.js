@@ -188,7 +188,7 @@ export function createDirector({ camera, anchors, sun }) {
       if (ox <= 0 && oy <= 0) break;
       if (ox > 0) focus.x = clamp(lerp(focus.x, b.x, clamp(ox * 1.6, 0.15, 1)), -18.5, 18.5);
       if (oy > 0 && ndc.y > 0 && b.y > 2.4) widen = Math.min(1.5, widen * (1 + oy * 0.7));
-      else if (oy > 0) focus.z = clamp(lerp(focus.z, b.z, clamp(oy * 1.6, 0.15, 1)), -9, 8);
+      else if (oy > 0) focus.z = clamp(focus.z + clamp((b.z - focus.z) * clamp(oy * 1.6, 0.15, 1), -0.14, 0.14), -9, 8);
     }
     play.pos.x = pos.x; play.pos.y = pos.y; play.pos.z = pos.z;
     play.look.x = look.x; play.look.y = look.y; play.look.z = look.z;

@@ -1,0 +1,101 @@
+{
+ "findings": [
+  {
+   "title": "Header overflows on phones 385 to 429 px wide (iPhone 12 to 16, Pixel, most Android): the yellow \"Rejoindre\" button is cut and the page scrolls sideways",
+   "module": "site",
+   "severity": "major",
+   "evidence": "node /tmp/claude-0/s/147725518373/scratchpad/work/review/page/a2.mjs : at viewport 385, 390, 393, 400, 412 and 414 the right edge of `.top-cta a` is at 416 px and document.scrollWidth is 416 (mobile Chrome then widens the layout viewport to 416 and shrinks the whole page). Fine at <= 384 (brand text hidden) and >= 430. Screenshots: /tmp/claude-0/s/147725518373/scratchpad/work/review/page/shots/top-390x844.png (button reads \"REJOINDR\"), also visible on shots/pm1.png and shots/pm2.png. Cause: /home/user/jlogin/muc-handball/css/site.css line 141 `@media (max-width: 24rem) { .brand-text { display: none; } }` stops at 384 px while brand + two buttons need 416 px plus margins. The site report claims \"no overflow from 320 to 1920 px\"; its samples missed this range.",
+   "suggestion": "Raise the breakpoint at css/site.css:141 to 27rem (432 px), or below 27rem reduce the .top-in gap and the .btn-small padding. Re-measure at 385, 390, 393, 412, 414."
+  },
+  {
+   "title": "The link the club posts on Facebook or WhatsApp gets a text-only preview: no og:image, no og:url, no twitter:card, no touch icon",
+   "module": "site",
+   "severity": "major",
+   "evidence": "/home/user/jlogin/muc-handball/index.html lines 6 to 13 are the whole sharing set (title, description, theme-color, og:type, og:locale, og:title, og:description, SVG favicon). `grep -n \"og:\\|twitter:\\|apple-touch\\|canonical\" index.html` returns only lines 9 to 12. Missing exactly: og:image (absolute https URL, JPEG about 1200 x 630, under 300 KB) with og:image:width, og:image:height, og:image:alt; og:url (absolute); og:site_name; twitter:card=summary_large_image and twitter:image; link rel=canonical; apple-touch-icon 180 x 180 PNG and a PNG or ICO fallback icon (the only icon is assets/site/favicon.svg, ignored by the iOS home screen and older Safari). Title (61 characters) and description are good and true. README.md lines 103 to 114 (copies to update in index.html) do not mention og:title / og:description either.",
+   "suggestion": "Crop one of the real-game captures /tmp/claude-0/s/147725518373/scratchpad/work/game/final-poster-{attack,jumpshot,kickoff}.png to 1200 x 630 JPEG in assets/site/, add the tags above, and since og:image and og:url must be absolute, add one README step: \"write the final address of the site in these two lines of index.html\". The same capture fills the still empty hero poster (js/config.js:118)."
+  },
+  {
+   "title": "A typo in js/config.js (the README's own scenario) or a failed load of js/site.js leaves a normal-looking page whose \"Jouer\" buttons are dead and whose form reloads the page with the visitor's contact in the URL",
+   "module": "site",
+   "severity": "major",
+   "evidence": "node /tmp/claude-0/s/147725518373/scratchpad/work/review/page/a3.mjs (a route rewrites `fees: '',` into `fees: 'Cotisation : demande à l'accueil',`, the unescaped apostrophe README section 2 warns about; SITE untouched). Output: pageerror \"SyntaxError: Unexpected identifier 'accueil'\"; 4 [data-play] buttons visible, a click leaves #game-overlay hidden; form visible, preview empty, #channels-box (Facebook, HelloAsso) hidden; pressing \"Ouvrir ma messagerie\" performs a native GET: URL becomes `/index.html?name=Lea&who=moi&group=&contact=lea%40example.org&message=&consent=on` and the page reloads silently. Same result when js/site.js is aborted, and on file:// by README's own admission. This contradicts index.html:325 \"Rien n'est enregistré ni envoyé par cette page\" (the contact lands in the host's access log) and README.md:45, which says the symptom is only \"la page s'affiche sans les informations du club\".",
+   "suggestion": "First statement of site.js adds a class on <html> (for instance `js`); in css/site.css show `[data-play]` and `.needs-js` only under `html.js`; turn the <noscript> contact block (index.html:395-405) into a normal block hidden under `html.js`. Any script failure then degrades to the working no-JS page. Correct README.md:45."
+  },
+  {
+   "title": "The faces and bodies of every athlete come from files that are AGPL in the copy that was read; the CC0 claim printed on the page is asserted, not demonstrated, for those 20 files",
+   "module": "body",
+   "severity": "major",
+   "evidence": "/home/user/jlogin/muc-handball/assets/athletes/LICENSE-MakeHuman-CC0.md lines 23 to 30 and its last list (\"From the 1.1.1 distribution copy (dist)\"): the 4 skin textures, 6 eyebrow sets, eyelashes01 and shoes02 were read from makehuman-data_1.1.1-1_all.deb. In that package: /tmp/claude-0/s/147725518373/scratchpad/dl/mhdeb/x/usr/share/makehuman/data/clothes/shoes02/shoes02.mhclo line 11 \"# This file is licensed AGPLv3\" (same header in eyebrows/*.mhclo and skins/*/*.mhmat); x/usr/share/doc/makehuman-data/copyright lines 593 to 606: \"Files: makehuman/data/* License: GPL-3 or MH-output-exception ... Exporting characters from MH application ... the output is under the terms of CC0\". Our bake reads the data files directly, it is not an export from the MakeHuman application, so that exception does not plainly apply. The CC0 status therefore rests on upstream's later release (LICENSE.md section C of /home/user/makehumancommunity/makehuman, whose download_assets_git.py line 60 pulls these assets from github.com/makehumancommunity/makehuman-assets), and nobody compared the files: the licence file itself says \"Should a stricter record be wanted, the same files can be taken again from the upstream CC0 asset repository and the bake re-run\". Judgement on the licence file: precise and honest (commit a8bc2d5, package name, notice and gap are all stated); the gap is real, while index.html:499 and README.md:209 state CC0 without reserve. The rest is clean: three.js MIT (vendor/three/LICENSE), Barlow OFL (assets/fonts/OFL-Barlow.txt), CMU sentence verbatim in index.html:500 with lang=\"en\", in README.md:214 and assets/motion/CREDITS-CMU.md (which also credits the BVH conversion); tools/athlete-bake shares 0 long code lines with MakeHuman's AGPL python sources (verbatim comparison against 18,214 lines).",
+   "suggestion": "Fetch those 20 source files from makehumancommunity/makehuman-assets (CC0), compare checksums with the 1.1.1 copies or simply re-bake from them, and record the commit in tools/athlete-bake/provenance.py. I could not reach that repository from this sandbox (proxy answers 404), so this stays open."
+  },
+  {
+   "title": "After \"Regarder un match\" the page congratulates the visitor for a win he did not play and writes \"PS : je viens de gagner 5 à 1 dans le jeu de votre site.\" into his message to the club",
+   "module": "site",
+   "severity": "minor",
+   "evidence": "node /tmp/claude-0/s/147725518373/scratchpad/work/review/page/a6.mjs '{\"mode\":\"match\",\"halfSeconds\":60,\"demo\":true}' demo : after the call to action of the result screen, #game-result-note reads \"Victoire 5 à 1 ! Tu as le bras. Viens marquer les mêmes buts sur un vrai terrain...\" and #msg-preview ends with \"PS : je viens de gagner 5 à 1 dans le jeu de votre site.\" Screenshots shots/result-demo.png and shots/after-join-demo.png in the same folder. Cause: /home/user/jlogin/muc-handball/js/game/snapshots.js:181 sends `won: null, watched: true`; js/site.js readResult (lines 350 to 358) ignores `watched` and derives the outcome from the score. Few visitors take this path, but the sentence is false and goes to the club under the visitor's name.",
+   "suggestion": "In readResult return a 'watched' outcome when `result.watched === true || result.won == null`; resultLine: \"Tu as vu le jeu. Sur un vrai terrain, le ballon est dans ta main.\"; postScript: empty."
+  },
+  {
+   "title": "When an athlete file fails to download, the game's JOUER button loads and then drops the visitor back on the menu with no message",
+   "module": "game",
+   "severity": "minor",
+   "evidence": "node /tmp/claude-0/s/147725518373/scratchpad/work/review/page/a10.mjs f-l2.bin (the request for assets/athletes/f-l2.bin is aborted, as on a flaky mobile connection or an incomplete upload by the club): the menu appears with render.athletes \"none\"; after a tap on the game's JOUER the state is still `menu` 30 s later, no text is added, the page's failure panel is not shown (6 retries aborted). Screenshot shots/fail-tap-f-l2.bin.png. Cause: /home/user/jlogin/muc-handball/js/game/main.js:309-313 `catch (e) { ... console.error('[game] the match could not start', e); toMenu(); return; }`, console only. For the visitor it hits, the game is a dead end; a transient failure works on a second press, but nothing tells him to press again. By contrast the no-WebGL and missing-engine cases are sound: `node a8.mjs` gives the French panel \"Le jeu n'a pas pu démarrer\" with Réessayer, Rejoindre le club, Fermer (shots/fail-no-webgl.png).",
+   "suggestion": "In that catch, show a line on the menu or loading screen, for instance \"Le chargement a échoué. Vérifie ta connexion, puis réessaie.\", through a new STRINGS entry (ui module) called from main.js."
+  },
+  {
+   "title": "With the women's team, which is the default, the game's hints and its call to action are written in the masculine",
+   "module": "ui",
+   "severity": "minor",
+   "evidence": "/home/user/jlogin/muc-handball/js/game/ui/menus.js:11 `category: 'F'` is the default. /home/user/jlogin/muc-handball/js/game/ui/strings.js:187 \"ton joueur saute tout seul\", :242 \"Ton joueur saute au troisième pas\", :45 \"Quand le tireur arme\", :121 \"Regarde le bras du tireur. Dès qu'il arme\", :251 \"Tireur, tu as 3 secondes ... dès que le tireur arme son bras\", :64 \"Le défenseur a retenu l'attaquant\", :288 \"tu n'es jamais seul : six coéquipiers jouent avec toi\", :293 \"Débutant ou confirmé, tu peux demander une séance d'essai au club\" (shown after a women's match on shots/result-match.png). Site side: js/site.js:362 \"avec de vrais coéquipiers\", index.html:146 \"des coéquipiers qui comptent sur toi\". The rest of the page is carefully inclusive (joueuses et joueurs, celles et ceux, étudiante, étudiant), so these stand out.",
+   "suggestion": "Neutral rewrites: 187 \"le saut part tout seul, pour un tir en suspension\"; 242 \"Le saut part au troisième pas\"; 45 \"Dès que le bras d'en face s'arme, choisis ton côté\"; 121 \"Regarde le bras qui tire. Dès qu'il s'arme, ...\"; 251 \"Au tir, tu as 3 secondes. Dans le but, choisis ton côté dès que le bras d'en face s'arme.\"; 64 \"Accrochage en défense\"; 288 \"Sur un vrai terrain, tu as toujours six partenaires avec toi.\"; 293 \"Que tu débutes ou que tu joues déjà, tu peux demander une séance d'essai au club.\"; site.js:362 and index.html:146 \"partenaires\" (site module)."
+  },
+  {
+   "title": "Form: invalid fields never turn red, field borders are at 2.46:1, and the dimmed age cards drop to 2.6:1 while their links stay active",
+   "module": "site",
+   "severity": "minor",
+   "evidence": "(1) node /tmp/claude-0/s/147725518373/scratchpad/work/review/page/a13.mjs : after a failed submit, #f-name and #f-contact have aria-invalid=\"true\" but computed border rgb(154,166,184) and white background; /home/user/jlogin/muc-handball/css/site.css:296-298 `.field input[type='text'], .field select, .field textarea` (specificity 0,2,1) beats :301 `.field [aria-invalid='true']` (0,2,0). The red sentence under the field does appear (shots/pm2.png), and the status line says \"regarde les lignes en rouge\". (2) Borders #9aa6b8 on white (css/site.css:297 and :307) = 2.46:1; they are the only mark of the white fields on the white card (WCAG 1.4.11 asks 3:1). (3) node a4.mjs 390 : with an age typed, `.group.is-dim { opacity: .55 }` gives text 2.61:1 and the still active link \"Demander ce groupe\" 2.58:1. (4) \"On t'attend\" kicker, #ffc93c on #0b5cad = 4.34:1 at 18.4 px bold. Everything else measured passes: lowest body text 6.2:1, white on blue 6.67, error text 6.54, worst case on the gradient sections 4.67 (large yellow text) and 7.17 (white).",
+   "suggestion": "`.field :is(input, select, textarea)[aria-invalid='true']` for the red state; border colour #6f7c91 (4.23:1); `.group.is-dim` at opacity .8 or dim only border and background; kicker at 1.2rem or in white."
+  },
+  {
+   "title": "100 of the 105 three.js addon files in vendor/ are never imported, and three.js ships unminified: 2.18 MB, half of what a phone downloads to start the game",
+   "module": "other",
+   "severity": "minor",
+   "evidence": "node /tmp/claude-0/s/147725518373/scratchpad/work/review/page/closure.mjs js/site.js js/game/main.js : reached from the site = objects/Sky.js, postprocessing/Pass.js, postprocessing/UnrealBloomPass.js, shaders/CopyShader.js, shaders/LuminosityHighPassShader.js (plus environments/RoomEnvironment.js from the dev studios only). Unused: 100 files, 714,976 bytes: all of lighting/, csm/, math/, capabilities/, utils/, geometries/, and the rest of objects/, postprocessing/, shaders/, environments/. All MIT, so no licence issue, only dead weight for the club to upload. node a5.mjs 844 390 (game launched from the landing page, low tier): 107 requests, 4,465,381 bytes, of which vendor/three 2,224,127 (three.core.js 1,500,994 + three.module.js 675,006). gzip -9 gives 296 KB + 134 KB, but nothing guarantees the club's host compresses .js.",
+   "suggestion": "Delete the unused addon files; replace the two builds by the official minified ones (about 0.7 MB) and point the import maps (index.html:18 and dev pages) at them, or add a README line asking for gzip or brotli on the host."
+  },
+  {
+   "title": "FAQ and README say the game keeps \"seulement tes réglages (qualité de l'image, son, mode de jeu)\"; it also stores which hints were shown",
+   "module": "site",
+   "severity": "minor",
+   "evidence": "/home/user/jlogin/muc-handball/index.html:456 and README.md:23-24. The game writes three localStorage keys: `muc-hb-settings` (quality, sound) and `muc-hb-choice` (mode, team, level, duration) in js/game/ui/menus.js:9-10, and `muc-hb-tips` (how many times each hint was shown) in js/game/ui/hud.js:15 and :178. a5.mjs printed the stored `muc-hb-choice` value after the menu opened. Nothing leaves the device, so the privacy claim holds; only the word \"seulement\" and the list are inexact.",
+   "suggestion": "\"Le jeu retient seulement, dans ton navigateur, tes réglages, tes choix de match et les conseils déjà affichés.\" Same wording in README section 1."
+  },
+  {
+   "title": "The result screen of a watched match shows \"FIN DU MATCH\" twice, as kicker and as title",
+   "module": "ui",
+   "severity": "minor",
+   "evidence": "/tmp/claude-0/s/147725518373/scratchpad/work/review/page/shots/result-demo.png (844 x 390, demo match 5 to 1): small line \"FIN DU MATCH\" then the big title \"FIN DU MATCH\". Strings: /home/user/jlogin/muc-handball/js/game/ui/strings.js:79 (hud.fullTime) and :259 (result.over).",
+   "suggestion": "For a watched match use a different title, for instance result.over = 'Score final'."
+  }
+ ],
+ "covered": [
+  "Texts read in full: index.html, js/config.js, js/site.js, js/game/ui/strings.js, README.md. No em or en dash anywhere (python scan of these files plus css and js/game/ui, js/game/*.js); typographic apostrophes and non-breaking spaces before : ; ! ? are consistent; accents on capitals present; \"tu\" is consistent (the prepared letter correctly says \"vous\" to the club). No French UI string lives outside strings.js except in dev studios.",
+  "Handball vocabulary is used the way a French club uses it: Engagement, Remise en jeu, Renvoi, Jet franc, Jet de 7 mètres, Marcher, Reprise de dribble, Zone, Jeu passif, 2 minutes / Exclusion temporaire, Contre, Demi-centre, Pivot, tir en suspension. Remaining loanwords (stick, Start as printed on gamepads, e-mail, tee-shirt) judged acceptable. No hollow or pompous sentence found worth reporting.",
+  "Truth about the club: every statement on the page traces to js/config.js and SPEC 1.7 / 5.7. No person, schedule, price, result or quote is invented; times, fees, phone are phrased as \"demande au club\"; licence, medical certificate, health questionnaire, trial session, Pass'Sport (no amount, no date, pass.sports.gouv.fr as plain text) and age groups match the verified list. The two numbers (over 60 km/h, under half a second at 9 m) agree with SPEC 4.4. CLUB.kits, gameTeams and boardMessages really are read by the game (world.js:33-42, main.js:37 and 578), as the README promises.",
+  "The form never pretends to send when scripts run: status text \"Rien n'est parti tant que tu ne l'as pas fait\", mailto built with a French body, copy fallback; errors under each field with aria-describedby, focus to the first missing field, role=status line (shots/pm2.png).",
+  "Money path from the landing page on a phone in landscape (a6.mjs): Jouer, menu, match, result, \"Je veux essayer le handball\": overlay closed, no canvas left, nothing inert, focus on the yellow note, form in view, PS added to the letter, history length back to its value, console clean (shots/result-match.png, shots/after-join-match.png).",
+  "Access: tab order follows the page from the skip link to the credits (a1.mjs), every stop has a 3 px outline that contrasts with its background; overlay is role=dialog aria-modal with a label and the background set inert; game menu uses radiogroup / radio with aria-checked; lang=\"en\" on the English credit sentence (index.html:500); reduced motion gives 0 running animation and no reveal; desktop at 200 % zoom (640 px) and 320 px width have no horizontal overflow; no-JS page hides the play buttons and offers the contact links (shots/trio.png).",
+  "First load (a1.mjs): 11 requests, 276,720 bytes uncompressed, all same origin, no engine code; one render-blocking stylesheet of 32 KB; fonts self-hosted with font-display swap, two preloaded; no request for the absent poster. Game load: 0 request to another host, 0 non-200 response, same font files as the page.",
+  "Hosting in a sub-folder (a11.mjs, served as /muc-handball/): game reaches its menu with 14 real athletes, no failed request, no request outside the folder.",
+  "Failure panel of the page when WebGL is missing or three.js is not found: French, with Réessayer, Rejoindre le club, Fermer (a8.mjs, shots/fail-no-webgl.png).",
+  "Licences: vendor/three/LICENSE (MIT), assets/fonts/OFL-Barlow.txt (OFL 1.1, no reserved font name), assets/motion/CREDITS-CMU.md (required sentence verbatim, BVH conversion credited, clip per motion listed), CMU sentence verbatim in the footer and README; bake tool shares no code line with MakeHuman's AGPL sources; no other third-party file found under SITE.",
+  "Phone in portrait after tapping Jouer: menu usable, with the bar \"Tourne ton téléphone pour jouer\" (shots/game-menu-390.png)."
+ ],
+ "notCovered": [
+  "Real devices and real scrapers: nothing was tried on an actual phone, in the Facebook or WhatsApp in-app browsers (where mailto: links and WebGL can behave differently), or against the Facebook and WhatsApp link-preview crawlers.",
+  "The upstream CC0 repository makehumancommunity/makehuman-assets could not be reached from this sandbox (proxy 404), so the file-by-file comparison that would close the MakeHuman provenance gap was not done.",
+  "Screen-reader behaviour of the game itself (HUD, touch buttons: two role=button elements without a name are present under the menu) was only listed, not exercised; a real-time 3D match is not usable with a screen reader in any case.",
+  "Text zoom driven by the phone's system font size was not reproduced faithfully (a forced root font-size is not equivalent); only browser zoom at 200 % and the 320 px reflow were verified.",
+  "Statements already listed as known weaknesses in the site report were not re-reported (\"Le club a déjà engagé des équipes...\", the generic \"Ta première séance\" advice, the unconfirmed e-mail address, the hero without people until a poster is set)."
+ ]
+}

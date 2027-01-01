@@ -301,7 +301,7 @@ export function userControl(M, p, dt) {
     if (u.moveX === 0 && u.moveZ === 0) { if (M.brains[p.team].chaser === p.id || d < 4) chase(M, p); } else {
       p.tvx = u.moveX * p.top;
       p.tvz = u.moveZ * p.top;
-      if (d < 1.3 && b.y < p.y + 2.2 * p.scale) { facePoint(p, b.x, b.z); raiseCatch(M, p); }
+      if (d < 1.3 + 0.1 * hyp(p.vx, p.vz) && b.y < p.y + 2.2 * p.scale) { facePoint(p, b.x, b.z); raiseCatch(M, p); }
     }
     return true;
   }

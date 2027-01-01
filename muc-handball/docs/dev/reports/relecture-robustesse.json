@@ -1,0 +1,87 @@
+{
+ "findings": [
+  {
+   "title": "Game opened with the phone held in portrait: the match starts and runs behind the \"Tourne ton téléphone\" screen (intro and the first part of the match are gone before the visitor has rotated)",
+   "module": "ui",
+   "severity": "major",
+   "evidence": "Command: node /tmp/claude-0/s/147725518373/scratchpad/work/review/robustesse/t06_portrait.mjs (390x844, real index.html, tap Jouer in the portrait menu). Output: 'just after loading, still portrait: blocked:false, rotateShown:true'; 'portrait +24s: state play, tick 1200, clock 265.3'; only after one rotation does the block work ('back to portrait: blocked:true', tick frozen). Picture: /tmp/claude-0/s/147725518373/scratchpad/work/review/robustesse/shots/t06_sheet.png (menu in portrait, then the rotate hint covering a running match). Cause: /home/user/jlogin/muc-handball/js/game/ui/controls.js:114-118 reports portrait only on the media query's 'change' event and controls.js:246 onBlocked() never reports the initial state; /home/user/jlogin/muc-handball/js/game/main.js:583 therefore starts with G.blocked false. Sound is not suspended while blocked either.",
+   "suggestion": "One line in controls.js:246: onBlocked: (cb) => { if (typeof cb === 'function') { blockedCbs.push(cb); if (mq && mq.matches) cb(true); } }. Alternatively main.js initialises G.blocked from the same query. Also call audio.suspend()/resume() from the onBlocked callback."
+  },
+  {
+   "title": "A body file, the athlete manifest or even one skin/hair texture that fails to load: \"Jouer\" silently returns to the menu, with no message and no failure panel",
+   "module": "game",
+   "severity": "major",
+   "evidence": "Commands: node /tmp/claude-0/s/147725518373/scratchpad/work/review/robustesse/t03_fail.mjs body404 (also manifest404, rig404, skin404, hair404) and node .../t20_transient.mjs. launchGame resolves (menu shown), the visitor taps JOUER, loading bar, then the menu again: pictures .../robustesse/shots/t03_sheet1.png (row 1 right and row 2 left). Console: '[game] real athletes unavailable, using stand-ins: athlete asset .../f-l2.bin: HTTP 404' then '[game] the match could not start Error: ...' (main.js:309-313, catch -> toMenu()). The stand-in fallback needs the same files (standin.js:32 createBodyFactory), so it cannot help. With skin-*.jpg or hair.webp blocked the body loader rejects with a raw image Event ('the match could not start Event', fallbackReason '[object Event]'): one cosmetic texture blocks the whole match. The menu preload (main.js:255-269) already knows and only logs '[game] preload'. t20_transient: requests aborted once -> tap 1 bounces with no message, tap 2 works when the network is back. Motion library 404 or anim module 404 -> stand-ins and the match starts (as designed).",
+   "suggestion": "game: when startMatch's catch fires, leave through a path the page can show, e.g. an options.onError(e) that site.js maps to destroy + showWait('error') (the French panel with Réessayer), or at least a visible message on the menu. body: a missing skin/hair/scalp texture should degrade to a flat colour instead of rejecting, and reject with an Error naming the file."
+  },
+  {
+   "title": "A stalled download during match loading: the bar sits at 10 % for ever, with no cancel button and no message; only the browser's back button leaves",
+   "module": "game",
+   "severity": "major",
+   "evidence": "Command: node /tmp/claude-0/s/147725518373/scratchpad/work/review/robustesse/t03_fail.mjs bodyhang (or motionhang): 60 s after Jouer still state 'loading'; picture .../robustesse/shots/t03_sheet3.png third row ('CHARGEMENT 10 %', tips, no button). The page's close cross is hidden once launchGame has resolved (/home/user/jlogin/muc-handball/js/site.js:222) and Escape is left to the game (site.js:287), which ignores it outside a match. No fetch in the chain has a timeout (js/game/render/athlete/body/assets.js:102-126, js/game/render/athlete/motion/library.js:50). The bar also does not move while the files download (main.js:300 only gets progress once they are in): node .../t14_slow.mjs 1600 150 shows 10 % during 8 of the 10.6 s on a 1.6 Mbps link (22.7 s to the menu before that, without compression).",
+   "suggestion": "A 'Retour' button on the loading screen when it is a match loading (calls toMenu(), which already invalidates the token), plus an AbortController timeout (about 20 s without progress) in the two loaders, rejecting into the failure path of the previous finding."
+  },
+  {
+   "title": "The frame-time governor halves the resolution on phones whose browser caps frames at 30 fps (iOS Low Power Mode) and never gives it back; faces and shirt numbers dissolve",
+   "module": "game",
+   "severity": "major",
+   "evidence": "Command: node /tmp/claude-0/s/147725518373/scratchpad/work/review/robustesse/t07_governor.mjs (the real timing.js fed with display-locked intervals). Output: 'rAF capped at 30 fps, frame cost 6 ms at every level -> final level 6 (scale 0.5, reflection 0), 6 changes: 1.2s:L1 2.8s:L2 4.4s:L3 6.0s:L4 7.6s:L5 9.2s:L6' and it stays there (a step up needs a smoothed frame time under 18.2 ms). Same walk to the bottom for a CPU-bound phone ('CPU bound 25 ms at every level'). Cause: /home/user/jlogin/muc-handball/js/game/timing.js:100-115 steps down on frame time alone and never checks that the previous step bought anything. What the visitor gets: .../robustesse/shots/t16_sheet.png (node t16_scale.mjs, 844x390 dpr 3, medium tier: left buffer 1266x585, right 633x292 with reflection off). Not checked on a real iPhone: the 30 fps cap in Low Power Mode is WebKit's documented behaviour, the governor's response to it is deterministic. Healthy cases behave: 60 Hz/9 ms and 120 Hz/9 ms stay at level 0, a fill-bound 30 ms phone settles at level 3 with ever rarer trials.",
+   "suggestion": "In createGovernor: remember the smoothed frame time before a step down; after downAfter seconds at the new level, if it has not improved by about 1.5 ms, go back up one level and stop stepping down (the frame time is not resolution-bound). About 10 lines plus one unit test in tests/game.logic.test.mjs."
+  },
+  {
+   "title": "A second WebGL context loss while the world is being rebuilt leaves the match running on a dead canvas: blank picture, HUD and sound alive, for ever",
+   "module": "game",
+   "severity": "minor",
+   "evidence": "Command: node /tmp/claude-0/s/147725518373/scratchpad/work/review/robustesse/t04_ctxloss.mjs twice. Output: 'after: state play, lost false', '6 s later: tick 414', 'canvas ctx lost: true', gl ['lost','lost']. Picture: .../robustesse/shots/t04_sheet1.png bottom right (HUD over nothing). Cause: /home/user/jlogin/muc-handball/js/game/main.js:196 onContextLost returns when G.lost is already true, and rebuildWorld (main.js:176) sets G.lost = false without looking at the new context. A single loss in every phase recovers correctly (see covered).",
+   "suggestion": "In onContextLost, when G.lost is true set G.lostAgain = true; at the end of rebuildWorld: if (G.lostAgain || world.pipeline.renderer.getContext().isContextLost()) { G.lostAgain = false; return rebuildWorld(quality, attempt + 1); } (bounded by attempt, then onExit as today)."
+  },
+  {
+   "title": "A second quality choice made while the first is still rebuilding is dropped: the settings show \"Légère\", the game runs \"Haute\", and tapping Légère again does nothing",
+   "module": "game",
+   "severity": "minor",
+   "evidence": "Command: node /tmp/claude-0/s/147725518373/scratchpad/work/review/robustesse/t18_spam.mjs. Output: 'Haute then Légère 80 ms later -> q:\"high\", menu \"Auto|Légère*|Moyenne|Haute|Ultra...\", stored {\"quality\":\"low\"}' and 'tap Légère again -> q:\"high\"'. Cause: /home/user/jlogin/muc-handball/js/game/main.js:204 'if (!G.world || G.lost) return;' in applySettings. A visitor who tries Haute on a weak phone and taps back at once stays on the heavy tier until the next launch.",
+   "suggestion": "At the end of rebuildWorld (main.js:176) compare resolveQuality(menus.getSettings().quality, 'auto' mapped to undefined) with world.quality and rebuild again when they differ."
+  },
+  {
+   "title": "launchGame waits for the advertising-board font without a timeout: a stalled font request keeps the game on its first loading screen for ever",
+   "module": "game",
+   "severity": "minor",
+   "evidence": "Command: node /tmp/claude-0/s/147725518373/scratchpad/work/review/robustesse/t03_fail.mjs fonthang. Output: 45 s after the click 'ready:false, game:null, loadingShown:true, x:true' (launchGame still pending; the page's close cross is still there). Cause: /home/user/jlogin/muc-handball/js/game/main.js:146 'await world.venue.ready', which is /home/user/jlogin/muc-handball/js/game/render/venue/boards.js:79-91 'await fontFace.load()'. A 404 on the same font is handled (game starts).",
+   "suggestion": "main.js:146: await Promise.race([world.venue.ready, new Promise((r) => setTimeout(r, 2500))]); the boards already repaint by themselves when the font arrives."
+  },
+  {
+   "title": "css/game.css missing or stalled: the game opens on the bare court with no menu, no button and no close cross",
+   "module": "site",
+   "severity": "minor",
+   "evidence": "Commands: node /tmp/claude-0/s/147725518373/scratchpad/work/review/robustesse/t03_fail.mjs css404 and csshang. launchGame resolves, state 'menu', but the picture shows only the court: .../robustesse/shots/t03_sheet4.png (the unstyled menu layer sits behind the absolutely positioned canvas). The page's cross is hidden because the launch succeeded (/home/user/jlogin/muc-handball/js/site.js:222); only the browser's back button leaves. The stylesheet is added at the click by site.js:187-190 (ensureGameStyles) and by js/game/ui/dom.js:45-56 (ensureStyles), neither of which watches load or error.",
+   "suggestion": "site.js: ensureGameStyles() returns a promise settled on the link's load/error (reject on error or after about 10 s) and startGame awaits it before launchGame, so the existing failure panel shows. Same guard in dom.js ensureStyles for other hosts of the game."
+  }
+ ],
+ "covered": [
+  "Scripts, screenshots and the running log are in /tmp/claude-0/s/147725518373/scratchpad/work/review/robustesse/ (FINDINGS.md, t01 to t20 .mjs, shots/). Nothing under SITE was changed, no git, no process left running. Nothing in this report comes from memory.",
+  "Lifecycle from the real index.html, 10 open/close cycles alternating menu and match (t02_cycle.mjs 10 mix): after each close 0 canvas, every GL context lost, AudioContext closed, 0 pending timer or animation frame, no window/document listener left, DOM back to 579 nodes; GPU objects identical on every reopen (34 geometries / 17 textures at the menu, 77 / 38 in a match); heap after close 9.4 to 12.5 MB over 10 cycles (about 0.3 MB per cycle, not worth a finding). Same on the high tier, 4 cycles (t15_high_cycle.mjs).",
+  "destroy() by browser back at 0, 60, 300, 1200, 2500 and 4000 ms after the click, during match loading (after a triple tap on Jouer), intro, play, pause, replay and result, each followed by an immediate relaunch (t05_destroy.mjs): clean every time, console empty. Double tap on the page's play button gives one game and one canvas. Browser Forward after a close reopens nothing.",
+  "WebGL unavailable: launchGame rejects and the French failure panel shows (t03_fail.mjs nowebgl). three.js blocked: panel; Réessayer works once the network is back (three404, Chromium). A stalled engine download leaves the page's own waiting panel with its Fermer button (threehang).",
+  "One WebGL context loss in each phase, low tier: boot, menu, intro, play, pause, replay, result; high tier: play, replay, result (t04_ctxloss.mjs): rebuilt on a fresh canvas in 2 to 4 s, console clean, match continues, pause and result menus stay (shots/t04_sheet1.png). The replay is dropped, as already stated in the game report.",
+  "Motion library missing (bin or json) and animation module missing: stand-ins, the match starts, one warning. Fonts missing: the game starts with real athletes (the menu title wraps and one label is clipped in the fallback font, cosmetic, not reported).",
+  "Tab hidden then shown in play, demo, intro, result, during match loading and from boot (t08_hidden.mjs, document.hidden plus suspended requestAnimationFrame): user match pauses with the menu and stays paused, demo and bot matches do not jump (13 ticks around a 5 s gap), AudioContext suspended while hidden and back afterwards, a match loaded while hidden waits at tick 0.",
+  "Resize and rotation storm (3 x 17 sizes including 2x2, 3000x300 and portrait), display:none and a 0x0 container, then back (t13_resize_quality.mjs low): canvas buffer correct, GPU objects unchanged, ball in the picture. Quality switched 7 times in the settings during a paused match: identical GPU object counts per tier each time, one live context, no leak.",
+  "Inputs (t09_inputs.mjs): keys held when the window loses focus are released; a key held through the pause menu is not stuck; a keyup lost to another focused element still releases. Touch through CDP: stick finger sliding off the screen, touchcancel, two fingers on one button, stick held through a rotation: nothing stuck. Stubbed gamepad unplugged while pushed, stale pad object, getGamepads throwing: stick back to zero, no message.",
+  "localStorage with garbage, wrong types, arrays, outdated values, 20 000 keys, getItem/setItem throwing and window.localStorage access throwing (t10_storage.mjs): menu opens with defaults, a match starts with sane options, console clean.",
+  "Endurance, low tier (t11_endurance.mjs low 3 120): 3 automatic matches F/M/F, 81 736 frames (22.7 min of game time), 89 replays, no console message, GPU objects flat, CPU without rendering 0.3 to 0.6 ms per frame (worst 14 ms), heap after GC 23.4 to 32.1 MB (about +0.4 MB per match in steady state). High tier (2 matches, 26 444 frames): no message, programs 76 / textures 55 flat. Four automatic shoot-outs with a bot, both categories: all reach the result (t19_join_pen.mjs).",
+  "Per-frame garbage, given as a number and not as a finding (t12_alloc.mjs, V8 sampling heap profiler including collected objects): 57 kB per frame, 3.4 MB/s at 60 fps without rendering; about 70 % in the animation layer (rig.js fk 7.7 kB, ik.js solveLimb 5.1 kB, animator.js update 3.2 kB and solveLegs 2.6 kB, locomotion.js legPoints 2.6 kB, pose.js armTo 2.3 kB), sim snapPlayer 3.3 kB. No visible harm measured here.",
+  "A 3 s main-thread stall without visibility change, in play and in replay, with prefers-reduced-motion: reduce (t17_stall.mjs): 4 ticks per frame at most and the backlog is dropped, replay clock advances 0.33 s, camera values finite, ball in the picture. Reduced motion changes nothing in the game and breaks nothing.",
+  "Hammering (t18_spam.mjs): Escape 21 times leaves the pause state and the menu consistent; Recommencer 3 times starts one match.",
+  "Call to action on the result screen from the real page (t19_join_pen.mjs): overlay closed, game destroyed, page scrolled to the form, focus on the result note, history clean.",
+  "Slow network, 1.6 Mbps and 150 ms latency, uncompressed dev server (t14_slow.mjs): 22.7 s to the game menu (3.0 MB, of which 2.8 MB JavaScript; the page's waiting panel with Fermer is shown meanwhile), then 10.6 s from Jouer to the intro (1.5 MB of bodies and motion). All game JavaScript is 3.9 MB raw and 1.0 MB gzipped; three.js is shipped unminified (2.18 MB raw, 0.43 MB gzipped)."
+ ],
+ "notCovered": [
+  "Real devices and other browsers: everything ran in headless Chromium with software WebGL. Safari and Firefox, real touch, real gamepads, audible sound and iOS behaviours (audio 'interrupted' state, context loss in background tabs, the 30 fps cap of Low Power Mode behind the governor finding) were not exercised.",
+  "Hidden tabs were simulated (document.hidden, visibilitychange, suspended requestAnimationFrame); real timer throttling in a background tab was not.",
+  "Medium and ultra tiers got no dedicated endurance or failure run (medium was only crossed in the quality-switching test and the scale picture; ultra not at all).",
+  "The frame-time governor was judged on its logic with simulated frame intervals, not in a real-time run on hardware; under software GL it simply walks to the bottom, as the game report says.",
+  "Third finger on the screen while stick and button are held: my CDP sequence released the wrong touch points, so that one case is unproven by test (reading touch.js, each control tracks its own pointer id and ignores the others).",
+  "The site engineer's own suite (work/site/test.mjs, section 16c against the real game) was not rerun.",
+  "Athlete assets were being re-baked while I worked (f-l2.bin and hair.webp changed size between two of my runs): byte counts in the slow-network figures are those of the first run."
+ ]
+}
