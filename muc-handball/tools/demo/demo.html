@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Démo handball 3D</title>
+<meta name="claude:search" content="Jeu de handball en 3D à jouer dans le navigateur, en français. On dirige une équipe de sept dans un match en deux mi-temps ou une séance de tirs à 7 mètres, au clavier, à la manette ou au doigt, avec tableau de score et ralentis sur les buts. Jeu de sport réaliste en vue de retransmission télé, dans une salle en bord de mer.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+<style>
+:root {
+  /* Layout: the game fills the whole frame. One panel, set against the left edge like the game's own
+     menus, shows while the game loads and after it is left. Single theme by choice: a night arena. */
+  --night: #0a1b33;
+  --night-2: #10294d;
+  --royal: #0b5cad;
+  --sun: #ffc93c;
+  --chalk: #f4f6fa;
+  --mist: #b4c2d8;
+  --display: 'Barlow Condensed', 'Arial Narrow', 'Roboto Condensed', sans-serif;
+  --body: 'Barlow', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  color-scheme: dark;
+}
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 400; font-display: swap; src: url('assets/fonts/barlow-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 600; font-display: swap; src: url('assets/fonts/barlow-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-style: normal; font-weight: 700; font-display: swap; src: url('assets/fonts/barlow-condensed-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-style: italic; font-weight: 800; font-display: swap; src: url('assets/fonts/barlow-condensed-latin-800-italic.woff2') format('woff2'); }
+
+html, body { height: 100%; margin: 0; }
+body { background: var(--night); color: var(--chalk); font: 400 1rem/1.5 var(--body); overflow: hidden; }
+[hidden] { display: none !important; }
+
+#stage { position: fixed; inset: 0; background: var(--night); }
+
+#panel {
+  position: fixed; inset: 0; z-index: 2; overflow: auto;
+  display: flex; flex-direction: column; justify-content: center; gap: 1.5rem;
+  padding: 1.5rem max(1rem, 6vw);
+  background:
+    linear-gradient(100deg, var(--night) 0 46%, transparent 46.2%),
+    repeating-linear-gradient(100deg, transparent 0 3.2rem, rgba(255, 201, 60, .07) 3.2rem 3.35rem),
+    linear-gradient(160deg, var(--night-2), var(--royal));
+}
+.lead { display: flex; flex-direction: column; gap: .5rem; max-width: 34rem; }
+.kicker { display: flex; align-items: center; gap: .6em; margin: 0; font: 700 .95rem var(--display); letter-spacing: .28em; text-transform: uppercase; color: var(--sun); }
+.kicker::before { content: ''; width: 2.2em; height: .2em; background: var(--sun); transform: skewX(-30deg); }
+h1 { margin: 0; font: italic 800 clamp(2.8rem, 9vw, 4.6rem)/.86 var(--display); letter-spacing: .01em; text-transform: uppercase; text-wrap: balance; }
+h1 span { color: var(--sun); }
+#status { margin: .4rem 0 0; font-size: 1.1rem; font-weight: 600; max-width: 30rem; }
+.wait { width: min(16rem, 60vw); height: .3rem; background: rgba(244, 246, 250, .16); overflow: hidden; transform: skewX(-30deg); }
+.wait::before { content: ''; display: block; width: 40%; height: 100%; background: var(--sun); animation: run 1.1s ease-in-out infinite alternate; }
+@keyframes run { from { transform: translateX(-20%); } to { transform: translateX(170%); } }
+@media (prefers-reduced-motion: reduce) { .wait::before { animation: none; width: 100%; opacity: .6; } }
+#again {
+  align-self: flex-start; margin-top: .4rem; padding: .7rem 1.6rem; border: 0; cursor: pointer;
+  background: var(--sun); color: var(--night); font: italic 800 1.25rem var(--display); letter-spacing: .06em; text-transform: uppercase;
+  transform: skewX(-9deg);
+}
+#again:hover { filter: brightness(1.08); }
+#again:focus-visible { outline: .2rem solid var(--chalk); outline-offset: .2rem; }
+.credits { max-width: 38rem; margin: 0; font-size: .82rem; line-height: 1.45; color: var(--mist); }
+.credits b { font-weight: 600; color: var(--chalk); }
+@media (max-height: 420px) { #panel { justify-content: flex-start; gap: 1rem; } h1 { font-size: 2.6rem; } }
+</style>
+</head>
+<body>
+
+<div id="stage" hidden></div>
+
+<main id="panel">
+  <div class="lead">
+    <p class="kicker">Démo jouable</p>
+    <h1><span>Handball</span> 3D</h1>
+    <p id="status" role="status">Chargement du jeu…</p>
+    <div class="wait" id="wait" aria-hidden="true"></div>
+    <button type="button" id="again" hidden>Rejouer</button>
+  </div>
+  <p class="credits">
+    <b>Version de démonstration</b>, avec des noms d’équipes neutres. Sur téléphone, tiens l’appareil à l’horizontale.<br>
+    Moteur 3D&nbsp;: three.js (licence MIT). Polices&nbsp;: Barlow et Barlow Condensed (SIL Open Font License).
+    Corps des joueuses et des joueurs&nbsp;: dérivés des modèles du projet MakeHuman (domaine public, CC0).
+    Mouvements&nbsp;: base de capture de mouvement de l’université Carnegie Mellon.
+    <span lang="en">The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.</span>
+  </p>
+</main>
+
+<script type="module">
+// The demo: the game alone, started as soon as the page is open. The game brings its own menus,
+// its own sheet (css/game.css) and its own loading screens; this page only mounts it, waits, and
+// takes over again when the player leaves.
+const DEMO = {
+  gameTeams: [{ name: 'Domicile', short: 'DOM' }, { name: 'Visiteurs', short: 'VIS' }],
+  kits: [
+    { shirt: '#0b5cad', shirtAccent: '#ffc93c', shorts: '#0a1b33', socks: '#ffffff', number: '#ffffff', gkShirt: '#ffc93c', gkAccent: '#0a1b33', label: 'DOM' },
+    { shirt: '#f4f4f1', shirtAccent: '#c8102e', shorts: '#c8102e', socks: '#f4f4f1', number: '#c8102e', gkShirt: '#1f8a4c', gkAccent: '#f4f4f1', label: 'VIS' },
+  ],
+  boardMessages: ['HANDBALL 3D', 'VIENS JOUER AU HANDBALL', 'REJOINS UN CLUB'],
+};
+const TEXT = {
+  loading: 'Chargement du jeu…',
+  error: 'Le jeu n’a pas pu démarrer. Vérifie ta connexion, puis recharge la page.',
+  exit: 'Tu as quitté la démo.',
+  join: 'Dans le site du club, ce bouton ouvre le formulaire pour demander une séance d’essai.',
+};
+const stage = document.getElementById('stage');
+const panel = document.getElementById('panel');
+const status = document.getElementById('status');
+const wait = document.getElementById('wait');
+const again = document.getElementById('again');
+let handle = null;
+let busy = false;
+let broken = false;
+
+function show(state) {
+  panel.hidden = false;
+  status.textContent = TEXT[state];
+  wait.hidden = state !== 'loading';
+  again.hidden = state === 'loading';
+  again.textContent = state === 'error' ? 'Recharger' : 'Rejouer';
+  if (!again.hidden) again.focus({ preventScroll: true });
+}
+
+function leave(why) {
+  const old = handle;
+  handle = null;
+  try { if (old && typeof old.destroy === 'function') old.destroy(); } catch (err) { console.error('[demo] destroy', err); }
+  stage.replaceChildren();
+  stage.hidden = true;
+  show(why);
+}
+
+async function play() {
+  if (busy) return;
+  busy = true;
+  show('loading');
+  const mount = document.createElement('div');
+  mount.tabIndex = -1;
+  mount.style.cssText = 'position:absolute;inset:0;outline:none';
+  try {
+    const game = await import('./js/game/main.js');
+    stage.replaceChildren(mount);
+    stage.hidden = false;
+    handle = await game.launchGame(mount, { club: DEMO, onExit: () => leave('exit'), onJoin: () => leave('join') });
+    panel.hidden = true;
+    mount.focus({ preventScroll: true });
+  } catch (err) {
+    console.error('[demo] game', err);
+    broken = true;
+    stage.replaceChildren();
+    stage.hidden = true;
+    show('error');
+  } finally {
+    busy = false;
+  }
+}
+
+// A module that failed to load stays failed for the life of the page: only a reload can try again.
+again.addEventListener('click', () => { if (broken) location.reload(); else play(); });
+play();
+</script>
+</body>
+</html>

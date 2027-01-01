@@ -295,7 +295,7 @@ dépendance à installer. Fichiers de la page :
   conservé. Sous `vendor/three/addons/`, seuls les six fichiers que le jeu importe sont gardés.
 
 Poids des fichiers texte (`.js`, `.css`, `.html`, `.json`), tels quels puis compressés avec `gzip -9` :
-le programme du jeu (94 fichiers : 86 modules, 7 fichiers du moteur, `css/game.css`) 1,88 Mo puis 0,58 Mo ;
+le programme du jeu (94 fichiers : 86 modules, 7 fichiers du moteur, `css/game.css`) 1,95 Mo puis 0,60 Mo ;
 la page (`index.html`, `css/site.css`, `js/site.js`, `js/config.js`) 0,14 Mo puis 0,04 Mo ; les données
 texte d'un match (`manifest-f.json` ou `manifest-m.json`, `motion.json`) 0,12 Mo puis 0,03 Mo.
 
