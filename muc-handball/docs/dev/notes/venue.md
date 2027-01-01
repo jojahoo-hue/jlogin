@@ -33,3 +33,6 @@ real-GPU frame time measured).
 
 Finals: final-broadcast.png, final-low-sea.png, final-goal-net.png, final-scenic.png,
 final-low-tier-broadcast.png (1280x720).
+
+## Final touch-up pass (decor-1, decor-2): log kept in ../look/NOTES.md (section FINAL TOUCH-UP), pictures in ../look/reflet/.
+- Final touch-up finished: see ../look/NOTES.md (last entry). Floor gloss: fills give no highlight, gloss bounded in displayed units (GLARE in court.js).

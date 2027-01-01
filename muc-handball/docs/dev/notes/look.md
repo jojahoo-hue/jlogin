@@ -51,3 +51,42 @@
   while other engineers were rewriting js/game/sim/*, camera.js, main.js (dozens of files touched 03:02-03:11). Not in my files.
   REMAINING: re-run tests/game.browser.test.mjs once things settle; StructuredOutput.
 - (03:22) gb-3.log: the 2 whole-match tests still fail with '0 replays for 0 goals'; PROOF it is not mine: scan.mjs of the test match (seed 2, half=12, low) ends 0-0 at f=2124 with OV=orig (my original files) exactly as with live. Other 6 browser tests pass. No process left. Next: StructuredOutput.
+
+## FINAL TOUCH-UP pass (decor-1 blown band on the floor, decor-2 look-only survey). Owner of venue/** + pipeline.js only.
+- (start) BEFORE sources saved in reflet/avant-src/ (OV=reflet/avant-src with shot.mjs or reflet/seats.mjs renders the before state).
+- decor-1 REPRODUCED (reflet/t0-sheet.png, low tier, camera at the seaLineHigh seat): the band is NOT the sun. It is the specular
+  highlight of the 'bounce' DirectionalLight (sky.js, fill light standing for the pale stand, position (-6,9,30)) on the varnish,
+  seen from the sea side looking at the stand. only(['sun','fill','env']) removes it entirely. It is clamped by the same
+  min(directSpecular, (2.6,2.1,1.5)) as the sun streak, which at court exposure 0.5 is near white after AgX.
+- PLAN: (1) court.js: lights without a shadow (fills) give no specular on the floor (patch of the directional loop of
+  lights_fragment_begin, keyed on UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS); (2) check the real sun streak from seats that
+  face west at court exposure, bound it if it is white too; (3) survey every seat both ends both tiers (reflet/seats.mjs),
+  before/after sheets in reflet/; (4) test in tests/ ; (5) suite.
+- court.js: floorLightsChunk() added (fill lights without shadow give no specular on the floor). t1-sheet.png: band gone on low. NEXT: survey after (reflet/ap/low, high), judge the true sun streak (behindAttack E, cornerStandHigh E, highSide E, lowSide W).
+- SECOND TERM found (t2/t4/t5 sheets): from seats that look west or at a grazing angle (cornerStandHigh E, behindAttack E, highSide E)
+  the floor goes white/pale because of the varnish gloss as a whole at court exposure 0.5: sun highlight clamp 2.6 -> 1.3 displayed,
+  plus the mirror radiance (clamp 3.4) x Fresnel at grazing. Fix in court.js FRAGMENT_CONTACTS: directSpecular + indirectSpecular
+  bounded in DISPLAYED units (x uExposure, uniform fed from renderer.toneMappingExposure in mesh.onBeforeRender): untouched below
+  GLARE.knee, eased to GLARE.top, hue kept. Tried (0.3,0.62) still pale, (0.2,0.3) flat on broadcast; chosen (0.3,0.48).
+  TEMP: mesh.userData.tune = uniforms in court.js (tuning hook used by cu.js glare()); REMOVE before finishing.
+- TODO: std before/after (reflet/std.sh), seats survey after on low + high, intro/result, test in tests/, suite, remove TEMP hook.
+- std.sh low + high done: reflet/cote-a-cote-{diffusion,ralenti,ralenti2,7m}-{low,high}.png (left before, right after): general picture unchanged (RMSE 0.07-0.6 %), pale columns gone. NEXT: probe.mjs numbers -> tests/venue.floor.test.mjs; surveys av/high ap/low ap/high; intro/result; remove TEMP hook; suite.
+- tests/venue.floor.test.mjs written (6 tests, 51 s, green); TEMP hook removed from court.js. Running reflet/survey.log (av/high, ap/low, ap/high).
+- scenes.sh (intro + result): low before/after done (reflet/av|ap/low-scenes.jpg, cote-a-cote-intro-resultat-low.png): floor no longer near white from low cameras. TODO: scenes high (after survey), read surveys, full suite, final notes.
+- survey low AFTER read (reflet/ap/low-{E,W}-sheet-{a,m}.jpg): no white band or hole at any seat; streak golden. Seen, not mine: lowSide seat puts one huge body at the picture edge (camera.js). Waiting for high surveys (reflet/survey.done).
+- surveys done, both tiers, 16 seats x 2 ends, first + middle frame: reflet/{av,ap}/{low,high}-{E,W}-sheet-{a,m}.jpg, rows in *-rows.json,
+  key pairs in reflet/cote-a-cote-sieges-{low,high}.jpg (left before, right after). After: no white band or hole on the floor at
+  any seat. The "blown" metric of seats.mjs is the same before and after: it counts the sky around the sun, not the floor.
+  Frame-to-frame change > 10 % only at behindAttack(+High) E first frames = the replay camera swinging at the opening (camera.js, not mine).
+- Full suite running -> reflet/suite-1.log. Then: scenes.sh high ap, short auto match console check, final notes.
+- FINAL TOUCH-UP DONE. State: court.js is the only source file changed (pipeline.js, sky.js untouched); new test tests/venue.floor.test.mjs
+  (6 tests: no highlight from the fill light, golden sun streak, broadcast not darker; low + high). Suite reflet/suite-1.log: 249/249.
+  Pictures kept in reflet/: reproduction-bande-low.png (band before/after at the seaLineHigh seat), cote-a-cote-{diffusion,ralenti,
+  ralenti2,7m}-{low,high}.png, cote-a-cote-sieges-{low,high}.jpg, cote-a-cote-intro-resultat-low.png, cote-a-cote-contre-jour-high.png,
+  tiers-medium-ultra.png, surveys in av/ and ap/, scenes in ap/{low,high}-scenes.jpg. The tuning sheets t2..t5 were deleted by a
+  careless clean-up (only t5-{c,e,f}.png left: bound candidates at three views); nothing else depends on them.
+  Tools: reflet/seats.mjs (every replay seat, both ends), reflet/std.sh, reflet/scenes.sh, reflet/probe.mjs (numbers of the test,
+  OV=reflet/avant-src for the before state). cu.js glare() no longer works (the tuning hook was removed from court.js).
+  decor-2: nothing broken found in my files. Reported, not mine: lowSide seat with one huge body at the picture edge, and the
+  replay camera swinging in its first frames at the behindAttack seats (camera.js).
+  No process left running.

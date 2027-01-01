@@ -57,6 +57,12 @@ const VERTEX_MAIN = /* glsl */`
 	#endif
 }`;
 
+/**
+ * How much the varnish may add to the picture, in displayed units (scene value x exposure of the
+ * look): no change below the knee, never more than the top.
+ */
+export const GLARE = Object.freeze({ knee: 0.3, top: 0.48 });
+
 const FRAGMENT_PARS = /* glsl */`
 varying vec2 vCourt;
 uniform sampler2D uWood;
@@ -66,6 +72,8 @@ uniform vec3 uRunoffColor;
 uniform vec3 uLineColor;
 uniform vec2 uFloorHalf;
 uniform float uGloss;
+uniform float uExposure;
+uniform vec2 uGlare;
 #ifdef USE_PLANAR
 	uniform sampler2D uPlanar;
 	uniform sampler2D uPlanarDepth;
@@ -159,7 +167,46 @@ const FRAGMENT_CONTACTS = /* glsl */`
 	// The streak of the low sun on the varnish: bright and golden, but never a white hole that
 	// swallows whoever stands in it (cameras behind the east goal look straight into it).
 	reflectedLight.directSpecular = min( reflectedLight.directSpecular, vec3( 2.6, 2.1, 1.5 ) );
+	// The clamp above bounds the light, not the picture: at the exposure of the court it is still
+	// near white, and the mirror image of the sky around the sun, seen at a grazing angle, lays a
+	// pale veil over the boards and the lines. What the varnish adds (highlight + mirror image) is
+	// therefore bounded as the viewer sees it, after exposure: untouched below the knee, then eased
+	// towards a ceiling, hue kept. The wood always shows through and whoever stands there reads.
+	vec3 floorGloss_ = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
+	float floorPeak_ = max( floorGloss_.r, max( floorGloss_.g, floorGloss_.b ) );
+	float floorKnee_ = uGlare.x / uExposure;
+	float floorRoom_ = max( uGlare.y - uGlare.x, 1e-3 ) / uExposure;
+	if ( floorPeak_ > floorKnee_ ) {
+		float floorKeep_ = ( floorKnee_ + floorRoom_ * ( 1.0 - exp( - ( floorPeak_ - floorKnee_ ) / floorRoom_ ) ) ) / floorPeak_;
+		reflectedLight.directSpecular *= floorKeep_;
+		reflectedLight.indirectSpecular *= floorKeep_;
+	}
 }`;
+
+// Only a light that casts a shadow (the sun) may draw a highlight on the varnish. The other
+// directional lights are fills that stand for wide pale surfaces (the stand, the terrace): as
+// point sources their mirror image was a pale column across the floor for every camera that
+// faces them, bright enough to swallow the players standing in it. They keep their diffuse part.
+const LIGHTS_ANCHOR = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )';
+const LIGHTS_CALL = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
+const LIGHTS_FLOOR_CALL = /* glsl */`#if ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )
+		${LIGHTS_CALL}
+		#else
+		{
+			vec3 floorSpecular_ = reflectedLight.directSpecular;
+			${LIGHTS_CALL}
+			reflectedLight.directSpecular = floorSpecular_;
+		}
+		#endif`;
+
+/** The r188 chunk lights_fragment_begin with the fill lights' highlight removed (see above). */
+export function floorLightsChunk(chunk = THREE.ShaderChunk.lights_fragment_begin) {
+  const at = chunk.indexOf(LIGHTS_ANCHOR);
+  const call = at < 0 ? -1 : chunk.indexOf(LIGHTS_CALL, at);
+  const end = at < 0 ? -1 : chunk.indexOf('#pragma unroll_loop_end', at);
+  if (at < 0 || call < 0 || end < call) throw new Error('court: directional light loop not found in three.js r188 (lights_fragment_begin)');
+  return chunk.slice(0, call) + LIGHTS_FLOOR_CALL + chunk.slice(call + LIGHTS_CALL.length);
+}
 
 function patch(source, anchor, addition, where) {
   if (!source.includes(anchor)) throw new Error(`court: shader anchor not found in three.js r188: ${anchor}`);
@@ -236,6 +283,8 @@ export function createCourt(pipeline) {
     uLineColor: { value: new THREE.Color('#f1efe6') },
     uFloorHalf: { value: new THREE.Vector2(FLOOR.halfX, FLOOR.halfZ) },
     uGloss: { value: 1.8 },
+    uExposure: { value: 0.5 },
+    uGlare: { value: new THREE.Vector2(GLARE.knee, GLARE.top) },
   };
   if (reflection) {
     Object.assign(uniforms, {
@@ -257,6 +306,8 @@ export function createCourt(pipeline) {
     fs = patch(fs, '#include <common>', FRAGMENT_PARS);
     fs = patch(fs, '#include <map_fragment>', FRAGMENT_COLOR);
     fs = patch(fs, '#include <roughnessmap_fragment>', FRAGMENT_ROUGHNESS);
+    if (!fs.includes('#include <lights_fragment_begin>')) throw new Error('court: shader anchor not found in three.js r188: #include <lights_fragment_begin>');
+    fs = fs.replace('#include <lights_fragment_begin>', floorLightsChunk());
     fs = patch(fs, '#include <lights_fragment_maps>', FRAGMENT_REFLECTION);
     fs = patch(fs, '#include <aomap_fragment>', FRAGMENT_CONTACTS);
     shader.fragmentShader = fs;
@@ -266,11 +317,10 @@ export function createCourt(pipeline) {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(FLOOR.halfX * 2, FLOOR.halfZ * 2).rotateX(-Math.PI / 2), material);
   mesh.name = 'court-floor';
   mesh.receiveShadow = true;
-  if (reflection) {
-    mesh.onBeforeRender = (renderer, scene, camera) => {
-      uniforms.uPlanarInfo.value.set(0.5 * reflection.size.y * camera.projectionMatrix.elements[5], camera.near, camera.far);
-    };
-  }
+  mesh.onBeforeRender = (renderer, scene, camera) => {
+    uniforms.uExposure.value = Math.max(0.01, renderer.toneMappingExposure);
+    if (reflection) uniforms.uPlanarInfo.value.set(0.5 * reflection.size.y * camera.projectionMatrix.elements[5], camera.near, camera.far);
+  };
 
   return {
     mesh,

@@ -1,0 +1,47 @@
+{
+  "status": "done",
+  "summary": "decor-1 is fixed: the white band is gone from every replay seat, and the floor no longer washes out from low cameras. The only source file changed is `js/game/render/venue/court.js`; `pipeline.js` and the light itself (direction, colour, intensity) are untouched. The whole suite is green at 249 tests, including 6 new ones in `tests/venue.floor.test.mjs`.\n\nThe band was not the sun. It was the mirror highlight of the fill light called \"bounce\" (the one standing for the pale stand), seen by any camera on the sea side looking at the stand. A second term showed up in the seat survey: from seats that look west or sit low, the varnish gloss as a whole (sun highlight plus the mirror image of the sky) turned the floor near white at court exposure.\n\nTwo changes in the floor shader:\n- **Fill lights:** a light that casts no shadow now gives the floor its diffuse part only, no highlight.\n- **Gloss bound:** what the varnish adds is bounded in displayed units (after exposure), untouched below a knee and eased to a ceiling, hue kept. Constants are `GLARE = { knee: 0.3, top: 0.48 }`.\n\nThe broadcast picture is unchanged (mean floor luma 131.7 to 131.6 on low, 126.1 to 126.0 on high). decor-2 found nothing broken in my files; two camera observations are passed on below.\n\nPictures are in `/tmp/claude-0/s/147725518373/scratchpad/work/look/reflet/` (left = before, right = after); start with `cote-a-cote-sieges-high.jpg`. Notes are current in `work/look/NOTES.md` and `work/venue/NOTES.md`.",
+  "results": [
+    {
+      "id": "decor-1",
+      "verdict": "fixed",
+      "evidence": "Reproduced on the low tier at the seaLineHigh seat: the pale column disappears when the 'bounce' fill light alone is switched off, so the term out of range was that light's specular on the varnish, not the sun. Fix 1 in court.js: lights without a shadow give no highlight on the floor; before/after at that seat in reflet/reproduction-bande-low.png. The survey of all 16 replay seats at both ends, first and middle frame, low and high tier, then showed a second case: seats looking west or at a grazing angle (cornerStandHigh, behindAttack, highSide at the east end) had a near-white floor from the sun highlight plus the sky's mirror image. Fix 2: the gloss is bounded in displayed units (knee 0.3, top 0.48). After: no white band or hole on the floor at any seat on either tier, streak golden with boards visible (reflet/cote-a-cote-sieges-low.jpg and -high.jpg, sheets in reflet/ap/). The intro floor cut and the result scene are no longer near white on low (cote-a-cote-intro-resultat-low.png). The reference frames barely move: broadcast, replay and 7 m differ by 0.04 to 0.6 % RMSE, skins and kits identical to the eye (cote-a-cote-{diffusion,ralenti,ralenti2,7m}-{low,high}.png). The contre-jour look is nearly unchanged (cote-a-cote-contre-jour-high.png); medium and ultra were spot-checked (tiers-medium-ultra.png). The reference shots were redone on today's simulation because the frame numbers of the old final-apres pictures no longer land on the same moments. New test tests/venue.floor.test.mjs, 6 tests on low and high: the fill light adds at most 20/255 to any floor pixel (95 before, 4 after), the streak's brightest 2 % stays under luma 208 and golden (223 to 226 before, about 190 after), and the broadcast floor keeps its light. Whole suite 249/249 (reflet/suite-1.log); console clean on every run."
+    },
+    {
+      "id": "decor-2",
+      "verdict": "not real",
+      "evidence": "Looked at the first and middle frame of each of the 16 replay seats at both ends, the five intro frames and three result frames, each with its following frame, on low and high (reflet/ap/{low,high}-{E,W}-sheet-{a,m}.jpg, reflet/ap/{low,high}-scenes.jpg, numbers in reflet/ap/*-rows.json). After the decor-1 fix there is no hole, no white or black patch and no surface that flickers between consecutive frames. The only clipped pixels are the sky around the sun when it is in frame (1 to 5 % of the picture at cornerStand, cornerStandHigh and highSide at the east end, identical before and after). Two things seen that are not in my files, both in camera.js, not touched: (1) the lowSide seat can put one very large body at the picture edge (east end middle frame, west end first and middle frames); (2) at the behindAttack and behindAttackHigh seats the replay camera swings in its first frames, with 12 to 18 % of pixels changing between two consecutive frames at the east end (reflet/look-flicker.png). That is a fast pan, not a flickering surface."
+    }
+  ],
+  "files": [
+    "/home/user/jlogin/muc-handball/js/game/render/venue/court.js",
+    "/home/user/jlogin/muc-handball/tests/venue.floor.test.mjs",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/look/NOTES.md",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/venue/NOTES.md",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/look/reflet/cote-a-cote-sieges-high.jpg",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/look/reflet/cote-a-cote-sieges-low.jpg",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/look/reflet/reproduction-bande-low.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/look/reflet/cote-a-cote-diffusion-high.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/look/reflet/cote-a-cote-ralenti-high.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/look/reflet/cote-a-cote-diffusion-low.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/look/reflet/cote-a-cote-ralenti-low.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/look/reflet/cote-a-cote-intro-resultat-low.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/look/reflet/cote-a-cote-contre-jour-high.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/look/reflet/seats.mjs",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/look/reflet/suite-1.log"
+  ],
+  "requests": [
+    "camera.js owner: the lowSide replay seat can put one very large body at the edge of the picture (demo F seed 2: east end middle frame, west end first and middle frames; reflet/ap/low-E-sheet-m.jpg, reflet/ap/low-W-sheet-a.jpg).",
+    "camera.js owner: at the behindAttack and behindAttackHigh seats the replay camera swings hard in its first frames (12 to 18 % of pixels change between two consecutive frames at the east end, lens starting at 60 degrees; reflet/look-flicker.png)."
+  ],
+  "weaknesses": [
+    "I did not re-run the verifier's visit.mjs (real index.html, seed 2541, casual bot). The band was reproduced and checked at the same seat (seaLineHigh, 844 x 390, low tier) on the demo match F seed 2 in dev/game.html, plus all other seats.",
+    "The seat survey covers one goal per end of one match (F, seed 2). The fix is in the shader and does not depend on the match, but other shooter positions move the seats a little.",
+    "From low cameras the floor in shade is still pale peach (the varnish reflecting the sky), with boards and lines visible but soft. A lower ceiling (0.42, 0.30) was tried and began to dull the sunlit far side of the broadcast picture, so I stopped at 0.48.",
+    "The new test was not run against the old code. Its thresholds come from the same measuring code run on the before state through an overlay (reflet/probe.mjs: 95 vs 4 for the fill highlight, luma 223 to 226 vs about 190 for the streak).",
+    "The fill-light rule is keyed on 'casts a shadow' in three.js r188's directional loop. If someone later gives a shadow to a fill light, or removes the sun's, the rule follows that flag. A missing anchor throws a clear error at compile time.",
+    "The reference before/after shots are on today's simulation, not on the exact frames of the old final-apres pictures, whose frame numbers now fall elsewhere in the match.",
+    "A careless clean-up deleted some of my intermediate tuning sheets (t2 to t4); the final before/after pictures and the survey are intact.",
+    "Two node test processes (game.logic, game.camera) were running at the end; they belong to another engineer, not to me."
+  ]
+}
