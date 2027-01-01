@@ -2,12 +2,14 @@
 // receiving a pass, chasing a free ball.
 
 import { ARM, BALL_STATE, TIMING, COURT, goalDistance, inGoalArea } from './contracts.js';
-import { KIND, setArm, setAim, clamp, hyp } from './state.js';
+import { DT, KIND, setArm, setAim, clamp, hyp } from './state.js';
+import { localToWorld, HOLD, handSign } from './body.js';
 import { ballAhead } from './ballphys.js';
-import { passReach } from './handling.js';
+import { passReach, CATCH_RADIUS, CATCH_TOP } from './handling.js';
 import { moveTo, facePoint } from './motion.js';
 
 const _a = { x: 0, y: 0, z: 0 };
+const _h = { x: 0, y: 0, z: 0 };
 const RING = { LW: 0, LB: 1, CB: 2, RB: 3, RW: 4, PV: 2 };
 
 /** Position of a role on the attacking ring (LW 0 .. RW 4); the pivot counts as the centre. */
@@ -115,19 +117,48 @@ export function shotQuality(M, team, x, z) {
   return distF * (0.3 + 0.7 * angleF) * (1 - 0.62 * cover);
 }
 
-/** Raises the arms to catch: the aim follows the predicted meeting point with the ball. */
-export function raiseCatch(M, p) {
+/**
+ * Where the raised arms of p will take the ball: the point of its path where it comes within CATCH_RADIUS
+ * of the catch point in front of the chest (HOLD.catch), which is where checkCatches takes it, and not
+ * the point where it would reach the axis of the body. The height stays within what the arms can take.
+ */
+export function catchPoint(M, p, out) {
   const b = M.ball;
+  localToWorld(p, HOLD.catch[0], HOLD.catch[1], HOLD.catch[2] * handSign(p), _h);
+  // Motion of the ball as the hands see it (they travel with the body).
+  const wx = b.vx - p.vx;
+  const wz = b.vz - p.vz;
+  const rx = b.x - _h.x;
+  const rz = b.z - _h.z;
+  const w2 = wx * wx + wz * wz;
+  const c = rx * rx + rz * rz - CATCH_RADIUS * CATCH_RADIUS;
+  const bq = rx * wx + rz * wz;
+  let tau = 0;
+  if (w2 > 0.25 && bq < 0) {
+    // The closest approach; when the path enters the catch circle, the ball is taken in the tick of the
+    // entry, at the point of that tick's travel which is closest to the hands (as checkCatches does).
+    tau = -bq / w2;
+    const disc = bq * bq - w2 * c;
+    if (disc > 0) {
+      const enter = c > 0 ? (-bq - Math.sqrt(disc)) / w2 : 0;
+      const tickEnd = (Math.floor(enter / DT) + 1) * DT;
+      if (tickEnd < tau) tau = tickEnd;
+    }
+  }
+  ballAhead(b, tau > 0.4 ? 0.4 : tau, out);
+  const top = p.y + CATCH_TOP * p.scale;
+  if (out.y > top) out.y = top;
+  return out;
+}
+
+/** Raises the arms to catch: the aim follows the point where the ball will be taken. */
+export function raiseCatch(M, p) {
   if (p.arm !== ARM.CATCH) {
     if (p.arm !== ARM.FREE || p.noCatchT > 0) return;
     setArm(p, ARM.CATCH);
   }
   p.armHold = 0.22;
-  const dx = p.x - b.x;
-  const dz = p.z - b.z;
-  const sp2 = b.vx * b.vx + b.vz * b.vz;
-  const tau = sp2 > 0.5 ? clamp((dx * b.vx + dz * b.vz) / sp2, 0, 0.3) : 0;
-  ballAhead(b, tau, _a);
+  catchPoint(M, p, _a);
   setAim(p, _a.x, _a.y, _a.z);
 }
 

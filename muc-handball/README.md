@@ -20,9 +20,9 @@ Ce document s'adresse à la personne du club qui s'occupe du site. Il n'y a pas 
   (ou lui propose de copier le texte). C'est le visiteur qui appuie sur « Envoyer ». Le club reçoit donc un
   e-mail normal, à l'adresse indiquée dans la configuration.
 - **Aucune donnée ne quitte l'appareil du visiteur** : pas de cookie, pas de statistiques, pas de compte,
-  aucun service extérieur. Le jeu garde seulement ses réglages (qualité de l'image, son, mode de jeu) dans
-  le navigateur du visiteur, sur son appareil. Il n'y a donc, en principe, pas de bandeau de consentement à
-  prévoir.
+  aucun service extérieur. Le jeu garde seulement, dans le navigateur du visiteur et sur son appareil, ses
+  réglages (qualité de l'image, son), ses choix de match et les conseils déjà affichés. Il n'y a donc, en
+  principe, pas de bandeau de consentement à prévoir.
 - **Le site n'invente rien sur le club.** Ce qui n'est pas renseigné dans la configuration n'apparaît pas,
   ou la page invite simplement à poser la question au club.
 
@@ -42,8 +42,11 @@ Tout se passe dans **un seul fichier : `js/config.js`**. Ouvre-le avec un édite
    ne rien afficher qu'afficher une information fausse.
 5. Enregistre le fichier, puis remets-le en ligne (voir la partie 4). Recharge la page pour vérifier.
 
-Si la page s'affiche sans les informations du club après une modification, c'est presque toujours une
-apostrophe ou une virgule oubliée dans `js/config.js`. Reprends la dernière ligne modifiée.
+**Si, après une modification, les boutons « Jouer » et le formulaire ont disparu** et que la partie
+« Écris au club » montre seulement un encadré « Pour écrire au club » avec les liens du club, c'est presque
+toujours une apostrophe ou une virgule oubliée dans `js/config.js`. Le site se met alors de lui-même dans sa
+version simple : tout se lit, le club reste joignable, mais le jeu et le formulaire attendent que le fichier
+soit corrigé. Reprends la dernière ligne modifiée, enregistre, recharge la page.
 
 ### Ce que tu peux régler
 
@@ -107,15 +110,23 @@ Pour les rares visiteurs dont le navigateur bloque JavaScript, et pour les moteu
 e-mail ou les liens Facebook et HelloAsso**, cherche aussi l'ancienne valeur dans `index.html` (fonction
 « Rechercher » de l'éditeur) et remplace-la. Elle se trouve :
 
-- tout en haut, dans les lignes `<title>` et `<meta name="description" ...>` ;
+- tout en haut, dans les lignes `<title>`, `<meta name="description" ...>`, `og:site_name`, `og:title` et
+  `og:description` (le titre et la phrase qui accompagnent le lien quand on le partage) ;
 - dans le texte de la page, entre des balises qui portent `data-club="..."` ;
 - dans l'étape 3 de « S'inscrire en trois étapes » (lien HelloAsso) ;
-- dans le bloc `<noscript>` de la partie « Écris au club » (Facebook, HelloAsso, e-mail) et dans le pied de page
-  (Facebook, HelloAsso).
+- dans l'encadré de secours « Pour écrire au club » de la partie « Écris au club » (Facebook, HelloAsso,
+  e-mail) et dans le pied de page (Facebook, HelloAsso).
 
 Les autres textes de la page (titres, arguments, questions fréquentes) se modifient aussi dans `index.html`.
 Ne touche qu'au texte, pas aux balises entre `<` et `>`. Les espaces écrites `&nbsp;` empêchent une coupure
 de ligne avant `:`, `;`, `!` et `?` : garde-les.
+
+### L'image du lien partagé et les icônes
+
+Quand quelqu'un partage l'adresse du site, l'aperçu montre `assets/site/partage.jpg`, une vraie image du jeu
+(1200 × 630 pixels, moins de 300 Ko). Pour en changer, remplace ce fichier par un autre de même nom et de
+mêmes dimensions. L'icône du site existe en trois fichiers du même dossier : `favicon.svg`, `favicon-32.png`
+et `apple-touch-icon.png` (180 × 180 pixels, pour l'écran d'accueil des iPhone).
 
 ### L'image du jeu en haut de la page
 
@@ -131,9 +142,9 @@ mer). Pour la remplacer par une vraie image du jeu, dépose un fichier `poster.j
 
 ## 3. Voir le site sur ton ordinateur avant de le publier
 
-Un double-clic sur `index.html` affiche la page, mais **le jeu et le formulaire ne démarrent pas** de cette
-façon (les navigateurs bloquent les scripts d'une page ouverte directement depuis le disque). Il faut un
-petit serveur local. Le plus simple, si Python est installé sur l'ordinateur :
+Un double-clic sur `index.html` affiche la page dans sa version simple, **sans les boutons « Jouer » ni le
+formulaire** (les navigateurs bloquent les scripts d'une page ouverte directement depuis le disque). Pour
+voir le site complet, il faut un petit serveur local. Le plus simple, si Python est installé sur l'ordinateur :
 
 1. ouvre un terminal dans ce dossier ;
 2. tape `python3 -m http.server 8000` ;
@@ -162,8 +173,17 @@ sous-dossier d'un site existant (par exemple `https://exemple.org/handball/`).
    Les dossiers `dev/`, `tests/`, `tools/` et `docs/` ont servi à fabriquer le site. Ils ne sont pas
    nécessaires en ligne.
 2. Utilise une adresse en **https** : certains navigateurs limitent le son et le plein écran sans cela.
-3. Ouvre l'adresse sur un ordinateur **et** sur un téléphone. Vérifie que la page s'affiche, que le jeu se
-   lance, et que le bouton « Ouvrir ma messagerie » prépare bien un message pour la bonne adresse.
+3. **Écris l'adresse du site dans `index.html`**, pour que le lien partagé sur Facebook ou WhatsApp s'affiche
+   avec l'image du jeu. Ouvre `index.html`, cherche `ADRESSE-DU-SITE` (tout en haut du fichier) et remplace
+   `https://ADRESSE-DU-SITE/` par l'adresse du site, terminée par `/`, dans les deux lignes `og:image` et
+   `twitter:image`. Exemple : `https://exemple.org/handball/assets/site/partage.jpg`. Tant que ce n'est pas
+   fait, le lien partagé s'affiche avec son titre et sa phrase, mais sans image. Juste en dessous, deux autres
+   lignes (`canonical` et `og:url`) sont en attente : elles sont facultatives, et le fichier explique comment
+   les mettre en service une fois l'adresse écrite.
+4. Ouvre l'adresse sur un ordinateur **et** sur un téléphone. Vérifie que la page s'affiche, que le jeu se
+   lance, et que le bouton « Ouvrir ma messagerie » prépare bien un message pour la bonne adresse. Envoie-toi
+   aussi le lien du site par message pour voir l'aperçu. Facebook garde l'ancien aperçu en mémoire : son
+   outil « Sharing Debugger » permet de le faire relire.
 
 Pour une mise à jour, il suffit de renvoyer les fichiers modifiés (le plus souvent `js/config.js` seul).
 Si l'ancienne version s'affiche encore, recharge la page en vidant le cache du navigateur.
@@ -225,7 +245,10 @@ dépendance à installer. Fichiers de la page :
 
 - `index.html` : contenu et structure. L'illustration du haut de page est un SVG écrit dans le fichier,
   entre les repères `HERO-SCENE:START` et `HERO-SCENE:END`.
-- `css/site.css` : styles de la page (ceux du jeu sont dans `css/game.css`).
+- `css/site.css` : styles de la page (ceux du jeu sont dans `css/game.css`). Ce qui a besoin du script
+  (`[data-play]`, `.needs-js`) ne s'affiche que sous `html.js` ; ce qui le remplace (`.no-js`) s'affiche sinon.
+  Le petit script en tête de `index.html` pose cette classe et la retire si `js/site.js` n'a pas démarré
+  (classe `site-on`) : une erreur dans `js/config.js` ou un fichier manquant donnent la page sans script.
 - `js/config.js` : l'objet `CLUB`, lu par la page et transmis au jeu.
 - `js/site.js` : applique la configuration (`data-club`, `data-club-if`, `data-club-unless`), ouvre le jeu
   (`import('./game/main.js')` au clic seulement, puis `launchGame(conteneur, { club, onExit, onJoin })`),

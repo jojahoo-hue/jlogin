@@ -7,6 +7,23 @@ import { createStandinFactory } from './standin.js';
 
 const DEFAULT_BOARDS = ['MUC HANDBALL', 'VIENS JOUER AU HANDBALL', 'REJOINS LE CLUB'];
 const CONTACTS_PER_ATHLETE = 3;
+/**
+ * Close-ups: athletes who look nearer than this may show detail 0. Metres as seen through a 36
+ * degree lens: the long lens of a replay brings a player 18 m away as close as 6.5 m, and it is
+ * the size in the picture that shows a coarse head, not the distance.
+ */
+const FINE_RANGE = 9;
+const NORMAL_LENS = Math.tan((18 * Math.PI) / 180);
+const ahead = new THREE.Vector3();
+const toward = new THREE.Vector3();
+let halfView = 1;
+let lens = 1;
+/**
+ * How many athletes may show detail 0 at once, per tier, nearest first. On `low` detail 0 is a
+ * 4,000 triangle mesh; on the others it is the 26,000 to 34,000 triangle one, which a phone
+ * (`medium`) can afford for the few players a close-up is about.
+ */
+const FINE_LIMIT = { low: 14, medium: 4, high: 8, ultra: 14 };
 
 const nextTask = () => new Promise((resolve) => { setTimeout(resolve, 0); });
 
@@ -20,6 +37,13 @@ async function loadRealFactory(options) {
   const factory = await mod.createAthleteFactory(options);
   if (!factory || typeof factory.create !== 'function' || !(factory.poseSize > 0)) throw new Error('athlete factory is incomplete');
   return factory;
+}
+
+/** A readable reason for the console: loaders sometimes reject with a bare DOM event (an image that failed). */
+export function describeError(e) {
+  if (e && e.message) return String(e.message);
+  if (e && e.type && e.target) return `${e.type} event on ${e.target.currentSrc || e.target.src || e.target.href || e.target.tagName || 'a resource'}`;
+  return String(e);
 }
 
 /**
@@ -56,6 +80,10 @@ export async function createWorld({ canvas, quality, club = {} }) {
   const footL = new THREE.Vector3();
   const footR = new THREE.Vector3();
   const cam = new THREE.Vector3();
+  const fineNow = new Uint8Array(14);
+  const nearIndex = new Uint8Array(14);
+  const nearDist = new Float32Array(14);
+  let nearCount = 0;
   let factory = null;
   let athletes = [];
   let athleteKey = '';
@@ -112,15 +140,47 @@ export async function createWorld({ canvas, quality, club = {} }) {
     venue.setContacts(contacts, n);
   }
 
+  /**
+   * Detail of every athlete for the frame about to be drawn. In close-ups (intro, replays, result
+   * scene, 7 m views) the athletes near the lens get detail 0, the best mesh their tier has
+   * downloaded: on a phone too, a face filmed from 6 m must be a face. A tier below `high` limits
+   * how many (FINE_LIMIT), nearest first, to keep its frame time.
+   */
   function applyDetail() {
     const base = baseDetail();
-    const fine = closeUps && (pipeline.quality === 'high' || pipeline.quality === 'ultra');
-    cam.copy(pipeline.camera.position);
-    for (const a of athletes) {
-      let d = base;
-      if (fine && a.object3d.position.distanceTo(cam) < 9) d = 0;
-      a.setDetail(d);
+    const limit = closeUps ? FINE_LIMIT[pipeline.quality] || 0 : 0;
+    const camera = pipeline.camera;
+    cam.copy(camera.position);
+    nearCount = 0;
+    if (limit > 0) {
+      camera.getWorldDirection(ahead);
+      // Half the diagonal of the picture, plus the width of a body: who stands outside is not seen.
+      const t = Math.tan((camera.fov * Math.PI) / 360);
+      halfView = Math.atan(t * Math.hypot(1, camera.aspect || 1.78)) + 0.21;
+      lens = Math.min(1.25, t / NORMAL_LENS);
     }
+    for (let i = 0; i < athletes.length; i++) {
+      const a = athletes[i];
+      const was = fineNow[i];
+      fineNow[i] = 0;
+      if (limit === 0 || !a.object3d.visible) continue;
+      toward.copy(a.object3d.position);
+      toward.y += 1;
+      toward.sub(cam);
+      const d = toward.length();
+      // Hysteresis: an athlete standing at the limit does not flicker between two meshes.
+      if (d * lens >= (was ? FINE_RANGE + 1 : FINE_RANGE)) continue;
+      if (d > 2.5 && Math.acos(Math.min(1, toward.dot(ahead) / d)) > halfView + (was ? 0.09 : 0)) continue; // beside or behind the lens
+      nearIndex[nearCount] = i; nearDist[nearCount] = d; nearCount++;
+    }
+    for (let n = 0; n < Math.min(limit, nearCount); n++) {
+      let best = n;
+      for (let k = n + 1; k < nearCount; k++) if (nearDist[k] < nearDist[best]) best = k;
+      const ti = nearIndex[n]; nearIndex[n] = nearIndex[best]; nearIndex[best] = ti;
+      const td = nearDist[n]; nearDist[n] = nearDist[best]; nearDist[best] = td;
+      fineNow[nearIndex[n]] = 1;
+    }
+    for (let i = 0; i < athletes.length; i++) athletes[i].setDetail(fineNow[i] ? 0 : base);
   }
 
   const world = {
@@ -190,12 +250,12 @@ export async function createWorld({ canvas, quality, club = {} }) {
             madeKind = 'real';
           } catch (e) {
             // The game must open whatever happens in the animation module.
-            fallbackReason = String((e && e.message) || e);
-            console.warn(`[game] real athletes unavailable, using stand-ins: ${fallbackReason}`);
             if (made) { try { made.dispose(); } catch (err) { /* already broken */ } }
             made = null;
             list = null;
             if (stale()) return;
+            fallbackReason = describeError(e);
+            console.warn(`[game] real athletes unavailable, using stand-ins: ${fallbackReason}`);
           }
         }
         if (!list) {
@@ -216,13 +276,23 @@ export async function createWorld({ canvas, quality, club = {} }) {
       return job.promise;
     },
 
+    /**
+     * Gives up the load in progress (a download that stalled, a visitor who went back): its promise
+     * is left alone, whatever it builds later is thrown away, and the next loadAthletes() does not
+     * wait for it.
+     */
+    abandonLoading() { loading = null; },
+
+    /** How many athletes show detail 0 in the frame just prepared (tests, budgets). */
+    get fineCount() { let n = 0; for (let i = 0; i < athletes.length; i++) n += fineNow[i]; return n; },
+
     /** Shows or hides the players and the ball (menus before the first match). */
     setCastVisible(on) {
       for (const a of athletes) a.object3d.visible = on;
       ball.object3d.visible = on;
     },
 
-    /** Close-up cameras (intro, replays, result) may use the most detailed bodies near the lens. */
+    /** Close-up cameras (intro, replays, result, 7 m) use the most detailed bodies near the lens. */
     setCloseUps(on) { closeUps = !!on; },
 
     /**

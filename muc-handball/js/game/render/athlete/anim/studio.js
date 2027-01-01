@@ -110,7 +110,7 @@ export async function runStudio({ canvas, info, labels, params }) {
   const rightX = Math.cos(yaw), rightZ = -Math.sin(yaw); // screen right in world space
 
   function entryFor(i, opts = {}) {
-    const base = roster[opts.id ?? 3];
+    const base = roster[opts.id ?? Math.max(0, Math.min(13, num('id', 3) | 0))]; // (id: another player, so another variant of a celebration)
     return { ...base, ...opts.entry };
   }
   function addAthlete(entry) {

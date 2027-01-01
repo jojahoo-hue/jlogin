@@ -8,16 +8,47 @@
 <meta name="theme-color" content="#0b5cad">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="fr_FR">
+<meta property="og:site_name" content="MUC Handball">
 <meta property="og:title" content="MUC Handball&nbsp;: joue un match, puis rejoins le club">
 <meta property="og:description" content="Un match de handball en 3D dans ton navigateur, et un vrai club à Schoelcher pour continuer sur le terrain.">
+<meta name="twitter:card" content="summary_large_image">
+<!-- ADRESSE DU SITE (voir README, partie 4). L'image qui accompagne le lien partagé sur Facebook ou WhatsApp
+     doit être donnée avec l'adresse complète du site : remplace https://ADRESSE-DU-SITE/ dans les deux lignes
+     ci-dessous (exemple : https://exemple.org/handball/). Tant que ce n'est pas fait, le lien partagé
+     s'affiche sans image. -->
+<meta property="og:image" content="https://ADRESSE-DU-SITE/assets/site/partage.jpg">
+<meta name="twitter:image" content="https://ADRESSE-DU-SITE/assets/site/partage.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Image du jeu&nbsp;: un tir en suspension du MUC, en maillot bleu, face à la défense, sur un terrain de handball au bord de la mer.">
+<!-- ADRESSE DU SITE, suite (facultatif) : une fois l'adresse écrite ici aussi, supprime cette ligne-ci et la ligne FIN plus bas.
+<link rel="canonical" href="https://ADRESSE-DU-SITE/">
+<meta property="og:url" content="https://ADRESSE-DU-SITE/">
+FIN -->
+<link rel="icon" href="assets/site/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="assets/site/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/site/apple-touch-icon.png">
 <link rel="preload" href="assets/fonts/barlow-condensed-latin-800-italic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/barlow-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/site.css">
 <!-- The import map is needed by the game engine, which is only downloaded when the visitor clicks "Jouer". -->
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+<!-- The page counts on js/site.js (class "js" on <html>) only while that script can still start. If it has not
+     started once the document is ready (a typo in js/config.js, a file that did not load, an old browser, a page
+     opened from the disk), the page falls back to its version without script, where nothing is dead: see
+     "with and without script" in css/site.css. Until then the form cannot be submitted by the browser itself. -->
+<script>
+(function (root) {
+  var on = function () { return root.classList.contains('site-on'); };
+  var check = function () { if (!on()) root.classList.remove('js'); };
+  root.classList.add('js');
+  document.addEventListener('DOMContentLoaded', check);
+  setTimeout(check, 10000);
+  document.addEventListener('submit', function (e) { if (!on()) e.preventDefault(); }, true);
+})(document.documentElement);
+</script>
 <script type="module" src="js/site.js"></script>
-<noscript><style>[data-play],.needs-js{display:none!important}.hero .btn-glass{background:#ffc93c;border-color:transparent;color:#0a1b33}</style></noscript>
 </head>
 <body>
 <a class="skip" href="#contenu">Aller au contenu</a>
@@ -98,7 +129,7 @@
       <a class="btn btn-big btn-glass" href="#inscription">Rejoindre le club</a>
     </div>
     <p class="hero-note needs-js">Gratuit, sans compte, rien à installer. Un match dure quelques minutes.</p>
-    <noscript><p class="hero-note">Le jeu a besoin de JavaScript, qui est désactivé dans ton navigateur. Tout le reste de la page se lit sans.</p></noscript>
+    <p class="hero-note no-js">Le jeu ne peut pas démarrer ici&nbsp;: il a besoin de JavaScript, qui est désactivé ou n’a pas pu se charger dans ton navigateur. Tout le reste de la page se lit sans.</p>
   </div>
 </section>
 
@@ -146,7 +177,7 @@
         <p>Du contact, de la vitesse, des buts tout le temps, et des coéquipiers qui comptent sur toi. Le hand se joue à fond, puis on en reparle ensemble après le match.</p>
         <p>Le club joue sur le campus universitaire de <span data-club="place.city">Schoelcher</span>. Teste d’abord tes tirs dans le jeu, puis viens les essayer contre un vrai gardien.</p>
         <button type="button" class="link-arrow" data-play>Lancer un match</button>
-        <noscript><a class="link-arrow" href="#inscription">Écrire au club</a></noscript>
+        <a class="link-arrow no-js" href="#inscription">Écrire au club</a>
       </article>
       <article class="who-card reveal">
         <p class="who-tag">Adulte</p>
@@ -392,17 +423,16 @@
       <ul class="channels-list" id="channels"></ul>
     </div>
 
-    <noscript>
-      <div class="channels">
-        <p class="channels-title">Pour écrire au club</p>
-        <p>Le formulaire a besoin de JavaScript. Tu peux contacter le club directement&nbsp;:</p>
-        <ul class="channels-list">
-          <li><a class="chan" href="https://www.facebook.com/p/Martinique-Universit%C3%A9-Club-Handball-100061523032243/" rel="noopener noreferrer">La page Facebook du club</a></li>
-          <li><a class="chan" href="https://www.helloasso.com/associations/martinique-universite-club-handball" rel="noopener noreferrer">La page HelloAsso du club (adhésion en ligne)</a></li>
-          <li><a class="chan" href="mailto:muchandball972@gmail.com">muchandball972@gmail.com</a></li>
-        </ul>
-      </div>
-    </noscript>
+    <!-- Shown when the script is off or could not start (see the top of this file): the club can still be reached. -->
+    <div class="channels no-js">
+      <p class="channels-title">Pour écrire au club</p>
+      <p>Le formulaire qui prépare ton message a besoin de JavaScript, qui est désactivé ou n’a pas pu se charger. Tu peux contacter le club directement&nbsp;:</p>
+      <ul class="channels-list">
+        <li><a class="chan" href="https://www.facebook.com/p/Martinique-Universit%C3%A9-Club-Handball-100061523032243/" rel="noopener noreferrer">La page Facebook du club</a></li>
+        <li><a class="chan" href="https://www.helloasso.com/associations/martinique-universite-club-handball" rel="noopener noreferrer">La page HelloAsso du club (adhésion en ligne)</a></li>
+        <li><a class="chan" href="mailto:muchandball972@gmail.com">muchandball972@gmail.com</a></li>
+      </ul>
+    </div>
   </div>
 </section>
 
@@ -453,7 +483,7 @@
       </details>
       <details class="reveal">
         <summary>Ce site garde-t-il mes données&nbsp;?</summary>
-        <p>Non. Il n’y a ni cookie, ni traceur, ni compte, et rien ne part vers un serveur. Le jeu retient seulement tes réglages (qualité de l’image, son, mode de jeu) dans ton navigateur, sur ton appareil. Le formulaire n’envoie rien tout seul&nbsp;: il prépare un message que tu envoies toi-même depuis ta messagerie.</p>
+        <p>Non. Il n’y a ni cookie, ni traceur, ni compte, et rien ne part vers un serveur. Le jeu retient seulement, dans ton navigateur et sur ton appareil, tes réglages (qualité de l’image, son), tes choix de match et les conseils déjà affichés. Le formulaire n’envoie rien tout seul&nbsp;: il prépare un message que tu envoies toi-même depuis ta messagerie.</p>
       </details>
     </div>
   </div>

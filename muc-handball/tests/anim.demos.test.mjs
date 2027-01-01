@@ -152,13 +152,5 @@ test('identical inputs give identical poses, whatever happened before a reset', 
   }
 });
 
-test('the frame rate changes the sampling, not the motion (30 Hz against 60 Hz)', () => {
-  // The same demo sampled at half the rate: the pose at the same time stays close.
-  const at = (dt) => {
-    const out = {};
-    runDemo('run', { category: 'F', dt }, ({ t, anim }) => { if (Math.abs(t - 1.5) < dt / 2 + 1e-9) out.hip = anim.hip[1]; });
-    return out;
-  };
-  const a = at(1 / 60), b = at(1 / 30);
-  assert.ok(Math.abs(a.hip - b.hip) < 0.03, `hip height differs by ${Math.abs(a.hip - b.hip).toFixed(3)} m`);
-});
+// The frame rate: see tests/anim.rates.test.mjs (a whole match shown at several display rates and compared at
+// common instants). The scripted demos cannot tell: sim/demo.js integrates with the dt it is given.

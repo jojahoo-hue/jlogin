@@ -53,3 +53,49 @@ Scope: css/game.css, js/game/ui/**, js/game/audio/**, dev/ui.html (SPEC 5.6).
 - Shots of the 31 screens at 667x375, 844x390, 1280x720 all clean (r-*, p-*, d-* and *-sheetN.png); 568x320 spot check (q-sheet.png):
   usable, single column, the result's call to action needs a scroll there.
 - final-*.png written. Nothing left running.
+
+## Review pass (third engineer): 8 findings against ui, status kept current
+Findings list: robustesse-1 + code-4 (portrait start), lead-1 (tip box in the centre on phones), lead-2 (strings + getChoice),
+lead-3 (result overlay), visiteur-8 (HUD text under 10 px), page-7 (masculine wording), page-11 (FIN DU MATCH twice).
+New tests live in SITE/tests/ui.strings.test.mjs (Node) and SITE/tests/ui.browser.test.mjs (dev/ui.html, no WebGL).
+- [code done, test pending] robustesse-1 / code-4: controls.js onBlocked now calls a new subscriber at once when the phone is
+  already in portrait; controls also publish `mh-blocked` (bubbling event on root) + root.dataset.mhBlocked; audio/index.js
+  treats it as a third reason to stay suspended (paused, hidden tab, blocked), keeps its gesture listeners until the context
+  has really run, and follows ctx 'statechange'. Nothing to change in main.js.
+  Verified on the dev page with rev/portrait.mjs (late subscriber gets [true]; audio suspended in portrait, running in landscape).
+- [code done, shots + test pending] lead-1: .mh-tip moved to the right column under the pause button at every size
+  (max-width min(17em, 100%/3 - safe area)); visiteur-8: max(10px, ...) on .mh-sb-half, .mh-steps-l, .mh-btn-h.
+- [code done, test pending] page-7 (neutral wording, also gardien/porteur/joueur -> neutral; roles "Arrière droit" left as a
+  position name), page-11 (result.over = 'Score final', kicker uses hud.fullTime), lead-2 (STRINGS.hud.replay,
+  STRINGS.loading.steps + showLoading accepts a step key, menus.getChoice()).
+- [todo] lead-3 result overlay; tests/ui.*.test.mjs; whole suite; game auto match; site test; report.
+- [DONE] robustesse-1 / code-4: verified on the real page with rev/t06.mjs (reviewer's scenario): blocked:true from the start,
+  tick 0 after 24 s in portrait, starts after rotation. Test: tests/ui.browser.test.mjs (portrait test).
+- [DONE] lead-1 (tip right column), visiteur-8 (10 px floors), lead-2, page-7, page-11: code + tests/ui.strings.test.mjs (4) +
+  tests/ui.browser.test.mjs (6) green; mutation check done on a mirror copy (old CSS / old onBlocked make tests 1,3,4,5 fail).
+- [DONE code] lead-3: result veil = horizontal gradient, dark (.86 -> .76) behind the left text column up to 50% - 9em, clear
+  (.2 -> .08) from 50% + 1em; one-column layout (<= 620 px) keeps an even .8 veil; Rejouer/Menu get a solid navy backing;
+  left text has a text-shadow. Judged on the real game: rev/rp2-now.png (844x390), rd2-now.png (1280x720), rr2-now.png (667x375).
+  rev/result.mjs plays a bot match to the result on dev/game.html and shoots CSS variants.
+- [todo] look at the tip over the real 3D 7 m views (phone), whole suite, auto match on dev/game.html, site test.mjs, report.
+- lead-1 refined after looking at the real 7 m views (rev/seven3.mjs, rev/k9-sheet.png): on a 667x375 phone the goal reaches
+  72 % of the width, so the tip is held to the right-hand QUARTER (max-width min(17em, 25% - safe area)), and on short screens
+  (max-height 430) the "?" badge is dropped to keep the narrow box short. Test asserts left >= 75 % of the width.
+- hud.js: a tip swept away by a context change in under 1.2 s does not count as seen (TIP_MIN_READ_MS). Reason: main.js now
+  masks the 7 m role during the walk-in (promptSnapshot) but its first hud.update at match start passes the raw snapshot, so
+  the shooter tip flashed for one frame and was lost for good. Test 7 of tests/ui.browser.test.mjs. Also a request to INTEGRATION.
+- [DONE] all eight findings fixed in code; tests/ui.strings.test.mjs (4) and tests/ui.browser.test.mjs (7) green.
+  Scratch suites re-run: inputtest.mjs ALL OK, inputtest2.mjs (portrait expectation updated to [true,false,true]; its "goal within
+  25 s" check is still luck-dependent), audiolive.mjs ALL OK (its "burst of 400 sounds" threshold fails under heavy machine load,
+  passes on a re-run), audiotest, feedtest, stringscheck OK. 31 screens re-shot: w-sheet1..5 (844x390 touch), x-sheet1..5 (desktop).
+- [running] whole suite -> rev/suite.log ; then site test.mjs and a short auto match on dev/game.html.
+- [FINAL, review pass done] Whole suite: 180 tests, 178 pass. The 2 failures are tests/game.browser.test.mjs "a whole automatic
+  match on the low / high tier" with '0 replays for 0 goals': the demo match of seed 2 with 12 s halves now ends 0-0 in the pure
+  simulation too (node, js/game/session.js, no UI: seed 2 -> [0,0], seed 3 -> [1,0]). Not a UI matter; reported to the lead.
+  Site test (work/site/test.mjs): ALL OK. Real game, bot match and demo match to the result at 844x390 (rev/result.mjs): console clean.
+  Real page, portrait start (rev/t06.mjs): blocked from the start, tick 0 after 24 s, starts after the rotation.
+- Requests left with others: SITE "coéquipiers" -> "partenaires" (js/site.js:407, index.html:177); INTEGRATION: startMatch's first
+  hud.update(session.latest) should use promptSnapshot like advance(); main.js can call menus.getChoice() instead of reading
+  'muc-hb-choice' (options.js rememberedCategory); result camera could frame the players in the right half, around the card.
+- Known leftovers: roles "Arrière droit" stays the position name (masculine form) for both teams; nobody has heard the audio;
+  the audio suspend while blocked was only checked in headless Chromium (iOS unlock path untested).

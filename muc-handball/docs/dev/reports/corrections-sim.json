@@ -1,0 +1,77 @@
+{
+ "status": "done",
+ "summary": "All seven findings against the sim are real and fixed at the root in my files, each with a test that fails on the sim from before this pass. Whole suite: 180 of 180 pass. Site test script: ALL OK. Automatic matches in dev/game.html on the low and high tiers: no console message and no three.js warning (the suite's browser tests, plus my own stepped runs through half-time). dev/sim2d.html: no console message.\n\nThree things go beyond the literal findings:\n- A new checker invariant (nobody on the court is displaced more than 0.25 m in one tick, except the one half-time cut) found two more clamps of the same family as code-6 in motion.js; both are fixed.\n- RULES.halfPause went from 3.5 s to 4.2 s, so the second half is not whistled under the HUD's 4.2 s half-time card now that players are in place immediately.\n- The change of ends now happens 1.0 s after the half-time whistle, not at it, so match.dir flips one second after the HALF_TIME event.\n\nNothing from memory was used. Two processes are still running that I did not start and left alone: `node imm.mjs` and its headless Chromium. None of mine are running. Notes are current in /tmp/claude-0/s/147725518373/scratchpad/work/sim/NOTES.md; scratch scripts, outputs and pictures are in /tmp/claude-0/s/147725518373/scratchpad/work/sim/fix/.",
+ "results": [
+  {
+   "id": "code-2",
+   "verdict": "fixed",
+   "evidence": "Reproduced: the reviewer's s_deadtrace.mjs showed a pass released at t=67.02, the ball at rest from t=75 with no chaser, and a passive-play whistle at t=88.42; s_missed.mjs found it in 4 of 24 matches, longest 21.2 s. Cause: a missed pass stayed FLIGHT with kind PASS for ever, and assignChasers only looks at LOOSE balls or flights of kind NONE. Fix in ballphys.js stepBall: a pass more than 0.35 s overdue, or one that rolls or rests, becomes LOOSE with no target (3865 caught passes were all within 0.1 s of their due time, so no legitimate catch is affected). After: the same trace shows the ball loose and picked up 1.4 s later; s_stall.mjs 0 stalls in 30 matches; my still.mjs over 90 matches shows a longest still ball of 0.00 s (before 14.78 s). Tests: sim.rules 'a pass that misses its receiver becomes a free ball, and somebody goes and gets it'; the soak now asserts the ball never lies still in play for more than 1.5 s (3 s with user bots) via a new maxStill stat in testkit.js. The rules test fails on the old sim."
+  },
+  {
+   "id": "match-2",
+   "verdict": "fixed",
+   "evidence": "Reproduced: the arm CATCH aim was where the ball would reach the body axis, while checkCatches takes the ball at HOLD.catch about 0.6 m in front. Aim to real catch point at the last tick: median 0.65 m, 2183 of 2692 over 0.3 m, and 522 ticks aimed above catchable height. Fix in team.js: new catchPoint() computes the point where checkCatches will actually take the ball (tick-accurate entry into the catch circle around HOLD.catch, capped at the catch ceiling); raiseCatch uses it. After: median 0.00 m, p90 0.02 m, 18 of 2750 over 0.3 m, 0 ticks above catchable height, aim 0.53 to 0.75 m in front of the body axis. With the real animator in Node (palm.mjs, same animator both runs): palm jump in the body frame at the catch tick went from median 0.53 m (43 of 63 catches over 0.5 m) to 0.03 m (1 of 66). Picture of the reviewer's case (demo F seed 3, player 2, ticks 196 to 210): /tmp/claude-0/s/147725518373/scratchpad/work/sim/fix/img/catchA-sheet.png shows both hands up in front of the chest before the ball arrives, no snap. Test: sim.rules 'the arms raised for a catch aim at the point where the ball is taken, in front of the chest'; on the old sim it fails with median 0.68 m."
+  },
+  {
+   "id": "lead-7",
+   "verdict": "fixed",
+   "evidence": "Reproduced with early.mjs (B pressed 0.2 s after the whistle, random side): the keeper dived before the release in every throw (52/52, 66/66, 41/41) and conceded 83 / 88 / 95 % on easy / normal / hard. Fix in penalties.js userKeeper: a press before the wind-up is buffered for KEEPER_GRACE 1.5 s (AI shooters start 0.5 to 1.3 s after the whistle) and launched at the release; an older press is forgotten. After: dive at the release in 41/41, 51/51, 53/53 throws; conceded 51 / 65 / 85 %, which is what a blind guess with good timing earns. Test: sim.user '7 m shoot-out, user in goal: B pressed before the wind-up does not waste the dive' (early press kept, dive within 2 ticks of the release to the chosen side; a press 2 s old gives no dive). Fails on the old sim."
+  },
+  {
+   "id": "visiteur-4",
+   "verdict": "fixed",
+   "evidence": "Cause confirmed in code: the personal sheet counted everything the controlled player did, and control follows the ball carrier, so AI passes, the automatic pass and automatic 7 m throws all landed on it. Before, an idle user finished 3 short matches with 89 passes on easy (25 normal, 20 hard) and was credited 16 goals in idle shoot-outs. Fix: a per-player flag userAct set only when a button press gave the order (user.js, penalties.js; cleared in actions.js and on taking the ball); handling.js counts passes, shots and goals on it; steals, blocks and saves count only while the user is at the controls (input within 1.1 s, or the keeper's dive the user ordered). After: 90 idle matches across the three difficulties with nothing on the sheet (idle.mjs), idle shoot-outs 0 goals and 0 shots, while casual and shooting bots still get their shots and goals. Test: sim.user 'personal statistics: only what the user ordered with a button counts' (idle match and idle shoot-out all zero, automatic pass not counted, real presses counted). Fails on the old sim."
+  },
+  {
+   "id": "visiteur-5",
+   "verdict": "fixed",
+   "evidence": "Reproduced with half.mjs: at the half-time whistle both keepers moved 33.0 m and 30.8 m in one tick, and the six MUC players then ran across the court as a pack (six within a 4.5 m by 1.3 m patch at +5 s). Fix in rules.js: nothing moves at the whistle (players stop); 1.0 s later one cut (changeEnds) flips the ends and puts both teams in their second-half throw-off formation with the ball on the centre spot, every court player moved at least 3 m so the render layers cut rather than blend (cut.mjs: 1678 players, least 3.00 m, none outside the court). A ball caught after the whistle is dropped at the cut. Pictures from dev/game.html: /tmp/claude-0/s/147725518373/scratchpad/work/sim/fix/img/half_sheet.png and half_sheet2.png (stop at the whistle, cut under the MI-TEMPS card, spread formation, taker picks the ball up, throw-off). Test: sim.rules 'halves' extended (no move at the whistle, exactly one repositioning 0.5 to 3.2 s into the pause, ends flip at that tick, keepers in the new goals, no two team-mates within 1.5 m at the second whistle). Fails on the old sim. The 'nothing says ends changed' part is only half done: the card text belongs to the UI (see requests)."
+  },
+  {
+   "id": "match-4",
+   "verdict": "fixed",
+   "evidence": "Reproduced with offcourt.mjs over 36 matches: in 37 of 37 seven-metre throws a player stood more than 0.35 m outside the side line (127.6 player-seconds). Cause: restartOthers sent players in the corners to a point on the 9.2 m arc that lies outside the court. Fix in index.js: the point is clamped to 0.5 m inside the side line and put back on the arc. After: 0 of 41 seven-metre throws; standing outside at free throws went from 6.9 to about 0.1 player-seconds. Test: sim.rules '7 m throw' extended with both wings started deep in the corners; it asserts zero player-ticks outside the court and fails on the old sim."
+  },
+  {
+   "id": "code-6",
+   "verdict": "fixed",
+   "evidence": "Reproduced with the reviewer's s_gkjump.mjs: 30 one-tick jumps of 0.3 to 0.5 m in 39 goals. Cause in motion.js constrain: the keeper's depth limit was chosen from z before z was clamped to the goal mouth, so leaving the net sideways snapped x from 20.9 to 19.9. Fix: clamp z to the mouth first while behind the line. After: 0 jumps in 46 goals. The new testkit invariant (no on-court player displaced more than 0.25 m in one tick outside the half-time cut) then exposed two more clamps of the same kind for court players near the corners and for a carrier behind the goal line; both fixed in motion.js. Scans of 150+ AI and user-bot matches show 0 such steps. Test: sim.rules 'after a goal the keeper walks out of the net: nobody is moved by more than a stride in one tick', and the invariant runs in every soak match. Fails on the old sim."
+  }
+ ],
+ "files": [
+  "/home/user/jlogin/muc-handball/js/game/sim/ballphys.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/team.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/handling.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/motion.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/index.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/rules.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/tuning.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/state.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/actions.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/user.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/fouls.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/penalties.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/testkit.js",
+  "/home/user/jlogin/muc-handball/tests/sim.rules.test.mjs",
+  "/home/user/jlogin/muc-handball/tests/sim.user.test.mjs",
+  "/home/user/jlogin/muc-handball/tests/sim.soak.test.mjs",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/sim/NOTES.md"
+ ],
+ "requests": [
+  "Game owner, /home/user/jlogin/muc-handball/tests/game.browser.test.mjs line 50: the whole-match test needs at least one goal in a 2 x 12 s match on seed 2 (F, easy). It passes on the final code, but one intermediate state of this pass made that match 0-0 and 4 of 12 seeds are goalless. Seeds 5, 6 and 9 gave 1-1 in every state of this pass; a scratch copy with seed 4 also passed on both tiers.",
+  "Game/camera owner, /home/user/jlogin/muc-handball/js/game/camera.js: match.dir now flips 1.0 s after the HALF_TIME event (not at it), and at that tick all players and the ball are repositioned (ball to the centre spot). The broadcast camera then pans about 7 m in 0.5 s and the ball is out of the picture for a few frames, in phase halfTime under the card. A camera cut when match.dir flips would be cleaner. The half-time pause is now 4.2 s (was 3.5 s).",
+  "UI owner, /home/user/jlogin/muc-handball/js/game/ui/hud-messages.js and ui/strings.js: add a line such as 'On change de côté' to the half-time card (the remaining half of visiteur-5). The sim's half-time pause now equals the card's 4200 ms; keep them in step if either changes. Optional: a keeper hint in the shoot-out that a side can be chosen from the whistle on, since an early press is now kept.",
+  "Animation owner, /home/user/jlogin/muc-handball/js/game/render/athlete/anim/upper.js: the CATCH aim (aimX/Y/Z) is now the real point where the ball is taken, 0.53 to 0.75 reference m in front of the body axis and never above the catch ceiling. The aim tracks the ball more tightly, so palm speed in the body frame while the arms are up rose at p90 from 9.8 to 12.4 m/s (p99 fell from 37.7 to 24.8); any smoothing of the approach is yours."
+ ],
+ "weaknesses": [
+  "The half-time change of ends is a cut under the card, not a walk across the court.",
+  "KEEPER_GRACE is 1.5 s, longer than a 'short grace', because AI shooters wait 0.5 to 1.3 s. Mashing B right after the whistle now earns a blind-guess dive (51 / 65 / 85 % conceded) rather than a wasted one.",
+  "Steals, blocks and saves are credited by an activity window (input within 1.1 s), not by a strict button press, so a user moving the stick can be credited a steal the AI body made.",
+  "The 60-match sample (goals 17.9 / 16.2 / 14.9, save rate 23 / 35 / 39 %, turnovers 3.4 / 3.6 / 3.6; reference 17.5 / 16.6 / 15.4, 25 / 33 / 37 %, 3.1 / 3.3 / 3.9) was taken before the last half-time edits. Only the 12-match soak table was re-run on the final code.",
+  "Soak margin on hard is thinner: longest dead time 6.6 s against a 7 s limit (5.2 s in the baseline table).",
+  "Residual players just outside the court that the finding did not cover: 1.7 player-seconds standing in open play and 17 player-seconds moving during throw-ins over 36 matches, furthest 0.70 m.",
+  "Pre-existing and not addressed: the held ball moves 0.76 m in one tick when a dribble starts, about 1 or 2 times in 50 000 held ticks (same before this pass).",
+  "Catch aim moves more per tick than before (p99 0.24 m against 0.17 m); one catch in 66 still shows a palm jump over 0.5 m with the real animator.",
+  "The visual checks were stepped frames at 640x360 on the low tier with software rendering; I did not watch real-time playback."
+ ]
+}

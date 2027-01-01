@@ -29,6 +29,8 @@ export function createAudio(opts = {}) {
   let ambience = null;
   let muted = false;
   let paused = false; // suspend() was called (game paused)
+  // A portrait phone shows the rotate hint over a waiting game: the controls say so (`mh-blocked`).
+  let blocked = typeof document !== 'undefined' && !opts.context && !!document.querySelector('.mh-root[data-mh-blocked]');
   let disposed = false;
   let crowd = 0.3;
   let activity = 0; // recent ball and body events: drives the shoe squeaks
@@ -48,7 +50,7 @@ export function createAudio(opts = {}) {
 
   function applyRunState() {
     if (!ctx || external || disposed) return;
-    const shouldRun = !paused && !hidden();
+    const shouldRun = !paused && !blocked && !hidden();
     if (shouldRun && ctx.state === 'suspended') ctx.resume().catch(() => {});
     else if (!shouldRun && ctx.state === 'running') ctx.suspend().catch(() => {});
   }
@@ -71,11 +73,20 @@ export function createAudio(opts = {}) {
         ctx = null;
         return false;
       }
+      // A fresh context can start by itself a moment later: hold it to the wanted state.
+      ctx.addEventListener('statechange', onState);
       build();
     }
     applyRunState();
-    stopListening();
+    // Keep catching gestures until the context has really run once: a context that was created
+    // while the game had to stay quiet (portrait, pause) may need a later gesture to start.
+    if (ctx.state === 'running') stopListening();
     return true;
+  }
+  function onState() {
+    if (!ctx || disposed) return;
+    if (ctx.state === 'running') stopListening();
+    applyRunState();
   }
 
   const onGesture = () => { unlock(); };
@@ -90,7 +101,11 @@ export function createAudio(opts = {}) {
     for (const type of ['pointerdown', 'keydown', 'touchend', 'click']) window.removeEventListener(type, onGesture, true);
   }
   const onVisibility = () => applyRunState();
-  if (!external && typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
+  const onBlocked = (e) => { blocked = !!(e && e.detail && e.detail.blocked); applyRunState(); };
+  if (!external && typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('mh-blocked', onBlocked);
+  }
   startListening();
   if (external) build();
 
@@ -231,6 +246,8 @@ export function createAudio(opts = {}) {
     stopListening();
     clearInterval(timer);
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility);
+    if (typeof window !== 'undefined') window.removeEventListener('mh-blocked', onBlocked);
+    if (ctx && !external) ctx.removeEventListener('statechange', onState);
     if (ambience) ambience.stop();
     if (ctx && !external && ctx.state !== 'closed') ctx.close().catch(() => {});
     ctx = null; E = null; ambience = null;

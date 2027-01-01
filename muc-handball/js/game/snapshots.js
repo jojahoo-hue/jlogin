@@ -184,3 +184,21 @@ export function makeResult(s) {
     penalties: m.penalties || null,
   };
 }
+
+const _walkIn = { match: null, user: null };
+
+/**
+ * What the HUD and the buttons are told. In the 7 m shoot-out the thrower first walks to the line:
+ * until the ball is in the thrower's hand there is nothing the visitor can do, so nobody is
+ * prompted yet ("it is your turn", the shoot button). Everything else is the snapshot itself.
+ * @param {object} s Snapshot
+ * @returns {object} s, or a shallow copy without the user's role and context
+ */
+export function promptSnapshot(s) {
+  const m = s.match;
+  const pen = m.penalties;
+  if (!pen || !pen.userRole || m.phase !== 'restart' || !m.restart || s.ball.holder === m.restart.takerId) return s;
+  _walkIn.match = { ...m, penalties: { ...pen, userRole: '' } };
+  _walkIn.user = { ...s.user, context: 'none' };
+  return { ...s, match: _walkIn.match, user: _walkIn.user };
+}

@@ -66,7 +66,7 @@ export function createSettle(env) {
       const b = side.BA * 3, a = side.FO * 3;
       qrot(Q, side.FO * 4, side.ballFromAnkle[0], side.ballFromAnkle[1], side.ballFromAnkle[2], V, 0);
       P[b] = P[a] + V[0]; P[b + 1] = P[a + 1] + V[1]; P[b + 2] = P[a + 2] + V[2];
-      ft.lwx = toWorldX(P[b], P[b + 2]); ft.lwz = toWorldZ(P[b], P[b + 2]);
+      ft.lwx = toWorldX(P[b], P[b + 2]); ft.lwz = toWorldZ(P[b], P[b + 2]); ft.lwy = P[b + 1];
     }
     for (let i = 0; i < 2; i++) {
       const a = ctx.att[i];

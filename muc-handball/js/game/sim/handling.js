@@ -1,12 +1,15 @@
 // Ball handling: who has the ball and how it changes hands (catch, pick-up, release, steal, toss),
 // and what a contact between the ball and a body means (save, block, deflection).
 
-import { ARM, BALL_STATE, EVT, PHASE, THROW, COURT, inGoalArea, pointAtGoalDistance } from './contracts.js';
+import { ARM, STANCE, BALL_STATE, EVT, PHASE, THROW, COURT, inGoalArea, pointAtGoalDistance } from './contracts.js';
 import { worldToLocal, localToWorld, HOLD, BODY, handSign, catchLeadAt } from './body.js';
-import { KIND, PLAN, emit, setArm, gauss, clamp, countCause, hyp, hyp3 } from './state.js';
+import { KIND, PLAN, emit, setArm, gauss, clamp, countCause, hyp, hyp3, userActive } from './state.js';
 import { solveLaunch, launchBall } from './ballphys.js';
 
-const CATCH_RADIUS = 0.42;
+/** A ball passing within this horizontal distance (m) of the catch point of raised arms is taken. */
+export const CATCH_RADIUS = 0.42;
+/** Highest ball the arms can take, above the feet (reference metres). */
+export const CATCH_TOP = BODY.shoulderY + 0.62;
 const _c = { x: 0, y: 0, z: 0 };
 const _l = { vx: 0, vy: 0, vz: 0, T: 0, speed: 0 };
 const _pt = { x: 0, z: 0 };
@@ -55,7 +58,7 @@ export function takeBall(M, p) {
     if (b.kind === KIND.PASS && b.state === BALL_STATE.FLIGHT) {
       cause = 'intercept';
       emit(M, EVT.INTERCEPT, { by: p.id });
-      if (p.controlled) M.stats.user.steals++;
+      if (p.controlled && userActive(M)) M.stats.user.steals++;
     }
     setPossession(M, p.team, cause === 'shot' ? null : cause);
   }
@@ -75,7 +78,7 @@ export function takeBall(M, p) {
   setArm(p, ARM.CARRY);
   p.steps = 0; p.holdT = 0; p.dribbled = false; p.gathered = false; p.pickup = false;
   p.plan = PLAN.NONE; p.planted = false; p.release = false; p.jumpNow = false; p.chargeT = 0;
-  p.contactT = 0; p.aiMode = 0; p.aiT = 0;
+  p.contactT = 0; p.aiMode = 0; p.aiT = 0; p.userAct = false;
   resolveShot(M);
   emit(M, EVT.CATCH, { by: p.id, pass: wasPass, lead });
 }
@@ -263,6 +266,10 @@ export function releaseBall(M, p) {
   b.wx = (-_l.vz / hv) * spin; b.wy = 0; b.wz = (_l.vx / hv) * spin;
   p.noCatchT = 0.45;
   p.plan = PLAN.NONE; p.pickup = false; p.release = false; p.jumpNow = false;
+  // The personal sheet of the user counts what his or her own button press ordered, not what the automatic
+  // pass, the idle assist or the 3-second rule threw for the controlled player.
+  const byUser = p.userAct && p.controlled && M.userTeam === p.team;
+  p.userAct = false;
   const kind = isShot ? 'shot' : p.isGK ? 'gkThrow' : 'pass';
   emit(M, EVT.RELEASE, { by: p.id, kind, x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, speed: _l.speed });
   if (!live) return;
@@ -272,18 +279,18 @@ export function releaseBall(M, p) {
     sh.active = true; sh.team = p.team; sh.shooter = p.id; sh.speed = _l.speed; sh.t = 0; sh.jump = airborne;
     const gdz = hyp(M.dir[p.team] * COURT.halfLength - p.x, Math.max(0, Math.abs(p.z) - COURT.goalHalfWidth));
     sh.zone = B.breakT > 0 ? 'fastBreak' : Math.abs(p.z) > 4.2 && gdz < 8.5 ? 'wing' : gdz < 7.6 ? 'six' : 'nine';
-    sh.savedBy = -1; sh.byUser = p.controlled && M.userTeam === p.team; sh.post = false; sh.blocked = false; sh.fastBreak = B.breakT > 0;
+    sh.savedBy = -1; sh.byUser = byUser; sh.post = false; sh.blocked = false; sh.fastBreak = B.breakT > 0;
     M.lastShotSpeed = _l.speed;
     M.stats.teams[p.team].shots++;
     if (airborne) M.ext.jumpShots++; else M.ext.setShots++;
-    if (p.controlled) M.stats.user.shots++;
+    if (byUser) M.stats.user.shots++;
     B.shotsThis++;
     M.passiveT = 0;
   } else {
     M.ext.passes++;
     B.passes++;
     B.lastPasser = p.id;
-    if (p.controlled) M.stats.user.passes++;
+    if (byUser) M.stats.user.passes++;
     if (M.passesLeft !== null && M.phase === PHASE.PLAY) M.passesLeft--;
   }
 }
@@ -318,7 +325,7 @@ export function checkCatches(M, x0, y0, z0, x1, y1, z1) {
     const ex = hx - _c.x;
     const ez = hz - _c.z;
     if (ex * ex + ez * ez > CATCH_RADIUS * CATCH_RADIUS) continue;
-    if (hy > p.y + (BODY.shoulderY + 0.62) * p.scale) continue; // too high for the arms
+    if (hy > p.y + CATCH_TOP * p.scale) continue; // too high for the arms
     const score = t - (b.to === i ? 0.5 : 0);
     if (score < bestT) { bestT = score; best = p; }
   }
@@ -384,7 +391,7 @@ export function onBodyContact(M, p, part, speed) {
       if (sh.savedBy < 0) {
         sh.savedBy = p.id;
         M.stats.teams[p.team].saves++;
-        if (p.controlled) M.stats.user.saves++;
+        if (p.controlled && (userActive(M) || p.arm === ARM.REACH || p.stance === STANCE.DIVE)) M.stats.user.saves++;
       }
       if (held) {
         takeBall(M, p);
@@ -394,7 +401,7 @@ export function onBodyContact(M, p, part, speed) {
       sh.blocked = true;
       emit(M, EVT.BLOCK, { by: p.id, x: b.x, y: b.y, z: b.z });
       M.ext.blocks++;
-      if (p.controlled) M.stats.user.blocks++;
+      if (p.controlled && userActive(M)) M.stats.user.blocks++; // (a block jump ordered with B is always within USER_IDLE of the press)
     }
   } else if (wasPass && p.team !== fromTeam) {
     b.cause = 'deflect';

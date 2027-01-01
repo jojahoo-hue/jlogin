@@ -110,12 +110,27 @@ export function createControls(root, opts = {}) {
   root.addEventListener('pointerdown', onRootPointer, true);
 
   // ---- orientation --------------------------------------------------------------------------
+  // A portrait phone hides the game behind the rotate hint: the game must wait, from the very first
+  // frame (most visitors open the page holding the phone upright). The state is told three ways:
+  // to the onBlocked callbacks (at once when subscribing in portrait, then on every change), as a
+  // bubbling `mh-blocked` event, and as the root's data-mh-blocked attribute (the audio reads both).
   let mq = null;
-  const onOrientation = () => { if (mq) fire(blockedCbs, mq.matches); if (mq && mq.matches) releaseAll(); };
+  const isBlocked = () => !!(mq && mq.matches);
+  const publishBlocked = (b) => {
+    if (b) root.dataset.mhBlocked = '1'; else delete root.dataset.mhBlocked;
+    root.dispatchEvent(new CustomEvent('mh-blocked', { bubbles: true, detail: { blocked: b } }));
+  };
+  const onOrientation = () => {
+    const b = isBlocked();
+    publishBlocked(b);
+    fire(blockedCbs, b);
+    if (b) releaseAll();
+  };
   try {
     mq = matchMedia(PORTRAIT_QUERY);
     if (mq.addEventListener) mq.addEventListener('change', onOrientation);
   } catch (e) { mq = null; }
+  if (isBlocked()) publishBlocked(true);
 
   // ---- gamepad ------------------------------------------------------------------------------
   function pollPad() {
@@ -185,7 +200,7 @@ export function createControls(root, opts = {}) {
     if (tl > best) { sx = t.sx; sy = t.sy; best = tl; }
     const pl = Math.hypot(pad.sx, pad.sy);
     if (pl > best) { sx = pad.sx; sy = pad.sy; }
-    const blocked = !!(mq && mq.matches) || inMenu();
+    const blocked = isBlocked() || inMenu();
     out.sx = blocked ? 0 : sx;
     out.sy = blocked ? 0 : sy;
     out.a = !blocked && (ka || t.a || pad.a);
@@ -230,6 +245,7 @@ export function createControls(root, opts = {}) {
     root.removeEventListener('mh-menu', onMenu);
     root.removeEventListener('mh-live', onLive);
     if (mq && mq.removeEventListener) mq.removeEventListener('change', onOrientation);
+    if (root.dataset.mhBlocked) publishBlocked(false);
     touch.dispose();
     rotate.remove();
     root.classList.remove('mh-root');
@@ -242,8 +258,16 @@ export function createControls(root, opts = {}) {
     onSkip: (cb) => { if (typeof cb === 'function') skipCbs.push(cb); },
     /** Shows or hides the "Passer" button (intro, replays). */
     setSkippable: (on) => touch.setSkippable(on),
-    /** cb(true) when a portrait phone hides the game behind the rotate hint, cb(false) when it is back. */
-    onBlocked: (cb) => { if (typeof cb === 'function') blockedCbs.push(cb); },
+    /**
+     * cb(true) when a portrait phone hides the game behind the rotate hint, cb(false) when it is back.
+     * A subscriber that arrives while the phone is already in portrait is told at once: the game
+     * starts unblocked, so nothing is said in landscape.
+     */
+    onBlocked: (cb) => {
+      if (typeof cb !== 'function') return;
+      blockedCbs.push(cb);
+      if (isBlocked()) fire([cb], true);
+    },
     dispose,
     element: touch.element,
   };

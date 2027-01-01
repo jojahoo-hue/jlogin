@@ -5,6 +5,8 @@
 //  Mode d'emploi (voir aussi README.md) :
 //   - Chaque ligne a la forme   nom: 'valeur',   Change seulement ce qui est entre les apostrophes.
 //   - Une apostrophe dans un texte s'écrit  \'  (exemple : 'Séance d\'essai').
+//   - Si, après une modification, les boutons « Jouer » et le formulaire disparaissent de la page, une apostrophe
+//     ou une virgule manque dans ce fichier : reprends la dernière ligne modifiée.
 //   - Une valeur vide ('' ou []) fait disparaître la partie correspondante de la page.
 //     Le site n'affiche jamais une information que le club n'a pas donnée.
 //   - Les lignes marquées « À CONFIRMER PAR LE CLUB » viennent de sources publiques : vérifie-les.

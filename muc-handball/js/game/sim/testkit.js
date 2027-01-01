@@ -9,6 +9,7 @@ import { forceGive } from './handling.js';
 import { launchBall } from './ballphys.js';
 
 const _s = { x: 0, y: 0, z: 0 };
+const MAX_STEP = 0.25; // metres a player may be displaced in one tick
 
 /**
  * Watches a match tick after tick. Call `check()` after every `match.step()`.
@@ -21,9 +22,12 @@ export function makeChecker(match, opts = {}) {
   const maxRestart = opts.maxRestart || 8;
   const errors = [];
   const stats = {
-    ticks: 0, maxRestart: 0, maxDead: 0, maxReach: 0, maxSpeed: 0, maxAccel: 0, catches: 0, lateCatches: 0,
+    ticks: 0, maxRestart: 0, maxDead: 0, maxStill: 0, maxStep: 0, cuts: 0, maxReach: 0, maxSpeed: 0, maxAccel: 0, catches: 0, lateCatches: 0,
     minStateTime: 9, flickers: 0, events: {},
   };
+  const prevX = new Array(14).fill(0);
+  const prevZ = new Array(14).fill(0);
+  const prevOn = new Array(14).fill(false);
   const prevIn = new Array(14).fill(false);
   const prevY = new Array(14).fill(0);
   const sinceAir = new Array(14).fill(9);
@@ -33,6 +37,8 @@ export function makeChecker(match, opts = {}) {
   const stanceAge = new Array(14).fill(9);
   let restartT = 0;
   let deadT = 0;
+  let stillT = 0;
+  let cutTick = -1;
   let n = 0;
   const fail = (msg) => { if (errors.length < 40) errors.push(`tick ${match.tick}: ${msg}`); };
   return {
@@ -52,13 +58,29 @@ export function makeChecker(match, opts = {}) {
       if (ph === PHASE.RESTART) restartT += 1 / 60; else restartT = 0;
       if (restartT > stats.maxRestart) stats.maxRestart = restartT;
       if (restartT > maxRestart && restartT - 1 / 60 <= maxRestart) fail(`restart pending for more than ${maxRestart} s (${s.match.restart.kind})`);
-      if (s.match.mode === 'match' && (ph === PHASE.RESTART || ph === PHASE.GOAL)) deadT += 1 / 60; else deadT = 0;
+      // (A ball lying on the floor during the play, with nobody on it, is dead time as well: a missed pass
+      // that no one chases looks exactly like a stoppage.)
+      const sb = s.ball;
+      const still = s.match.mode === 'match' && ph === PHASE.PLAY && sb.holder < 0 && Math.hypot(sb.vx, sb.vy, sb.vz) < 0.3;
+      if (still) stillT += 1 / 60; else stillT = 0;
+      if (stillT > stats.maxStill) stats.maxStill = stillT;
+      if (still || (s.match.mode === 'match' && (ph === PHASE.RESTART || ph === PHASE.GOAL))) deadT += 1 / 60; else deadT = 0;
       if (deadT > stats.maxDead) stats.maxDead = deadT;
       // Players.
       for (let i = 0; i < 14; i++) {
         const p = s.players[i];
         const sp = Math.hypot(p.vx, p.vz);
         if (sp > stats.maxSpeed) stats.maxSpeed = sp;
+        // Nobody is moved by more than a stride in one tick (0.14 m at a sprint), except when the teams
+        // change ends during the half-time pause: that one is a cut, for everybody at the same tick.
+        if (n > 1 && p.onCourt && prevOn[i]) {
+          const step = Math.hypot(p.x - prevX[i], p.z - prevZ[i]);
+          if (ph === PHASE.HALF_TIME && step > MAX_STEP) { if (cutTick !== n) { cutTick = n; stats.cuts++; } } else {
+            if (step > stats.maxStep) stats.maxStep = step;
+            if (step > MAX_STEP) fail(`player ${i} (${p.role}) was moved ${step.toFixed(2)} m in one tick`);
+          }
+        }
+        prevX[i] = p.x; prevZ[i] = p.z; prevOn[i] = p.onCourt;
         if (p.y <= 0 && prevY[i] <= 0 && n > 1) {
           const acc = Math.hypot(p.vx - prevVx[i], p.vz - prevVz[i]) * 60;
           if (acc > stats.maxAccel) { stats.maxAccel = acc; stats.maxAccelAt = `${match.tick}:p${i}:${p.stance}/${p.arm}`; }

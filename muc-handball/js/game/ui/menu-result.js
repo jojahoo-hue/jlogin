@@ -51,7 +51,7 @@ export function buildResult(result, act) {
   scoreRow.setAttribute('aria-label', `${shorts[0]} ${num(score[0])}, ${shorts[1]} ${num(score[1])}`);
 
   const left = el('div', 'mh-res-left', [
-    el('div', 'mh-res-k', isPen ? STRINGS.hud.shootout : STRINGS.result.over),
+    el('div', 'mh-res-k', isPen ? STRINGS.hud.shootout : STRINGS.hud.fullTime),
     el('h2', `mh-res-h is-${outcome}`, headline),
     scoreRow,
   ]);

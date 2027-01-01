@@ -40,7 +40,7 @@ function sanitizeChoice(c) {
  *                                                when absent, onQuit is called instead
  * @param {function(object): void} [handlers.onJoin]  the call to action of the result screen
  * @param {function({quality: string, sound: boolean}): void} [handlers.onSettings]
- * @returns {object} { showMain, showPause, showResult, showHelp, showSettings, showLoading, hide, getSettings, isOpen, dispose }
+ * @returns {object} { showMain, showPause, showResult, showHelp, showSettings, showLoading, hide, getSettings, getChoice, isOpen, dispose }
  */
 export function createMenus(root, handlers = {}) {
   ensureStyles();
@@ -201,7 +201,8 @@ export function createMenus(root, handlers = {}) {
   /**
    * Shows or updates the loading screen.
    * @param {number} progress 0..1
-   * @param {string} [label] what is being prepared, in French
+   * @param {string} [label] what is being prepared: a key of STRINGS.loading.steps ('venue', 'lights',
+   *        'teams', 'warmup', 'ready') or a ready-made French text; without it, "Chargement"
    */
   function showLoading(progress, label) {
     if (!loading || current !== loading) {
@@ -336,6 +337,12 @@ export function createMenus(root, handlers = {}) {
     hide,
     /** @returns {{quality: string, sound: boolean}} what the user chose (persisted on the device) */
     getSettings: () => ({ quality: settings.quality, sound: settings.sound }),
+    /**
+     * The match the main menu would start now: the visitor's last choice on this device, or the
+     * defaults. Lets the integration layer preload the right team without reading our storage key.
+     * @returns {{mode: string, category: string, difficulty: string, halfSeconds: number}} a copy
+     */
+    getChoice: () => ({ mode: choice.mode, category: choice.category, difficulty: choice.difficulty, halfSeconds: choice.halfSeconds }),
     isOpen: () => !!current,
     dispose,
     element: layer,

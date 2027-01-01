@@ -7,6 +7,7 @@ import { GRAVITY, DT, PLAN, emit, setStance, angleDiff, hyp } from './state.js';
 import { MOVE } from './tuning.js';
 
 const HOLD_RADIUS = COURT.areaRadius + 0.12;
+const GOAL_MOUTH = 1.25; // half width a goalkeeper has between the posts, behind the goal line
 const _pt = { x: 0, z: 0 };
 
 /** Clears the steering request at the start of a tick. */
@@ -182,10 +183,16 @@ export function constrain(M, p) {
   if (!p.onCourt) return;
   if (p.isGK) {
     const side = -M.dir[p.team];
+    // Behind the goal line the keeper is between the posts (fetching the ball in the net): the posts hold
+    // him or her sideways BEFORE the depth limit is chosen, so that the way out is through the goal mouth.
+    // (Tested the other way round, a drift of 1 cm past the post threw the keeper 0.5 m forward in one tick.)
+    if (side * p.x > 20 && Math.abs(p.z) > GOAL_MOUTH) {
+      if (p.vz * p.z > 0) p.vz = 0;
+      p.z = Math.sign(p.z) * GOAL_MOUTH;
+    }
     const inMouth = Math.abs(p.z) < 1.3;
     const maxX = inMouth ? 20.95 : 19.9;
     if (side * p.x > maxX) { p.x = side * maxX; if (side * p.vx > 0) p.vx = 0; }
-    if (side * p.x > 20 && Math.abs(p.z) > 1.3) p.z = Math.sign(p.z) * 1.3;
     if (M.mode === 'match' && goalDistance(p.x, p.z, side) > 5.7) {
       pointAtGoalDistance(p.x, p.z, side, 5.7, _pt);
       p.x = _pt.x; p.z = _pt.z;
@@ -193,13 +200,21 @@ export function constrain(M, p) {
     return;
   }
   const limZ = p.hasBall ? 9.7 : 10.7;
+  // Behind the goal line there is room near the corners only (|z| > 7.7). Somebody who is out there comes
+  // back over the goal line before moving towards the goal: the limit holds him or her sideways. (Choosing
+  // the depth limit from z alone moved a player 0.4 m in one tick when he or she crossed z = 7.7.)
+  if (!p.hasBall && Math.abs(p.x) > 19.9 && Math.abs(p.z) < 7.7 && Math.abs(p.z) > 7.7 - 0.25) {
+    if (p.vz * p.z < 0) p.vz = 0;
+    p.z = Math.sign(p.z) * 7.7;
+  }
   const limX = p.hasBall ? 19.7 : Math.abs(p.z) < 7.7 ? 19.9 : 20.4;
   // A carrier who got the ball beyond his limit is not teleported back: he just cannot go further.
   if (p.z > limZ) { if (p.hasBall && p.z < limZ + 1.1) { if (p.vz > 0) { p.z -= p.vz * DT; p.vz = 0; } } else { p.z = limZ; if (p.vz > 0) p.vz = 0; } } else if (p.z < -limZ) {
     if (p.hasBall && p.z > -limZ - 1.1) { if (p.vz < 0) { p.z -= p.vz * DT; p.vz = 0; } } else { p.z = -limZ; if (p.vz < 0) p.vz = 0; }
   }
-  if (p.x > limX) { if (p.hasBall && p.x < limX + 0.3) { if (p.vx > 0) { p.x -= p.vx * DT; p.vx = 0; } } else { p.x = limX; if (p.vx > 0) p.vx = 0; } } else if (p.x < -limX) {
-    if (p.hasBall && p.x > -limX - 0.3) { if (p.vx < 0) { p.x -= p.vx * DT; p.vx = 0; } } else { p.x = -limX; if (p.vx < 0) p.vx = 0; }
+  // (0.8: somebody may pick the ball up as far as 20.4 m out, the limit of a player without the ball in the corners)
+  if (p.x > limX) { if (p.hasBall && p.x < limX + 0.8) { if (p.vx > 0) { p.x -= p.vx * DT; p.vx = 0; } } else { p.x = limX; if (p.vx > 0) p.vx = 0; } } else if (p.x < -limX) {
+    if (p.hasBall && p.x > -limX - 0.8) { if (p.vx < 0) { p.x -= p.vx * DT; p.vx = 0; } } else { p.x = -limX; if (p.vx < 0) p.vx = 0; }
   }
   if (p.y > 0) return;
   if (Math.abs(p.x) < 13.5) { p.inArea = false; return; }

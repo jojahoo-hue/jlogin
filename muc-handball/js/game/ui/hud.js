@@ -14,6 +14,7 @@ const DEFAULT_KITS = [
 ];
 const TIPS_KEY = 'muc-hb-tips';
 const TIP_MAX_VIEWS = 2; // a coaching line is shown at most twice, ever
+const TIP_MIN_READ_MS = 1200; // a line that its situation took away sooner was not read: it may come back
 const RING_LEN = 2 * Math.PI * 15;
 
 /** Sets textContent only when it changed (update() runs every frame). */
@@ -153,6 +154,7 @@ export function createHud(root, opts = {}) {
   let tipQueued = '';
   let tipContext = '';
   let tipLeaving = false;
+  let tipShownAt = 0;
   const tipViews = loadPrefs(TIPS_KEY, {});
   const tipSession = {};
   let hadBall = false;
@@ -179,15 +181,23 @@ export function createHud(root, opts = {}) {
     tipQueued = name;
     tipLeaving = false;
     tipContext = context;
+    tipShownAt = performance.now();
     setText(tipText, formatTip(STRINGS.tips[name], inputMode, context));
     tip.classList.add('is-on');
     clearTimeout(tipTimer);
     tipTimer = setTimeout(() => { tip.classList.remove('is-on'); tipQueued = ''; tipLeaving = false; }, 6500);
   }
 
-  function hideTip(name, delay = 900) {
+  function hideTip(name, delay = 900, swept = false) {
     if (tipQueued !== name || tipLeaving) return;
     tipLeaving = true;
+    // Swept away by a change of situation before anyone could read it (a role announced for one
+    // frame, a ball lost at once): it does not count as a view.
+    if (swept && performance.now() - tipShownAt + delay < TIP_MIN_READ_MS) {
+      tipSession[name] = false;
+      tipViews[name] = Math.max(0, (tipViews[name] || 0) - 1);
+      savePrefs(TIPS_KEY, tipViews);
+    }
     clearTimeout(tipTimer);
     tipTimer = setTimeout(() => { tip.classList.remove('is-on'); tipQueued = ''; tipLeaving = false; }, delay);
   }
@@ -365,7 +375,7 @@ export function createHud(root, opts = {}) {
     }
 
     // A coaching line leaves with the situation it was about.
-    if (tipQueued && context !== tipContext) hideTip(tipQueued, context === 'none' ? 150 : 700);
+    if (tipQueued && context !== tipContext) hideTip(tipQueued, context === 'none' ? 150 : 700, true);
 
     // Coaching lines, each at most twice in a lifetime.
     if (m.userTeam >= 0 && me) {

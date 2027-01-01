@@ -17,6 +17,10 @@ const ST = { INTRO: 0, SETUP: 1, READY: 2, FLIGHT: 3, RESULT: 4, DONE: 5 };
 const SPOT_X = COURT.halfLength - COURT.sevenMetre - 0.15;
 const ORDER = [3, 2, 4, 6, 1, 5]; // CB, LB, RB, PV, LW, RW
 const LIMIT = 3; // seconds to throw after the whistle
+// A user in goal who presses B after the whistle but before the shooter moves has chosen a side early: the
+// choice is kept this long (s) and becomes a dive when the ball leaves the hand. The shooters start their
+// wind-up 0.5 to 1.3 s after the whistle, so a press at the whistle is still good; an older one is forgotten.
+const KEEPER_GRACE = 1.5;
 const _pr = { t: 0, y: 0, z: 0 };
 
 /** Prepares the state of a shoot-out (called once by createMatch). */
@@ -24,7 +28,7 @@ export function setupPenalties(M) {
   M.pen = {
     round: 1, shooterTeam: 0, results: [[], []], userRole: M.userTeam === 0 ? 'shooter' : M.userTeam === 1 ? 'keeper' : 'none',
     state: ST.INTRO, t: 0, shooter: 3, keeper: 7, rounds: M.penaltyRounds, actT: 0, tossT: 0, scored: false, count: [0, 0],
-    pending: false, saveY: 1, saveZ: 0,
+    pending: false, pendT: 0, saveY: 1, saveZ: 0,
   };
   // Everybody waits near the centre line, the two keepers by the goal.
   for (let i = 0; i < 14; i++) {
@@ -60,6 +64,7 @@ function beginThrow(M) {
   pen.t = 0;
   pen.tossT = 0;
   pen.scored = false;
+  pen.pending = false;
   pen.actT = 0.5 + 0.8 * M.rng();
   pen.userRole = M.userTeam < 0 ? 'none' : T === M.userTeam ? 'shooter' : 'keeper';
   const R = M.restart;
@@ -108,7 +113,7 @@ function finishThrow(M, scored) {
   if (scored) {
     M.score[T]++;
     M.stats.teams[T].goals++;
-    if (shooter.controlled) M.stats.user.goals++;
+    if (shooter.controlled && M.shot.byUser && M.shot.shooter === shooter.id) M.stats.user.goals++;
     emit(M, EVT.WHISTLE, { kind: 'goal' });
     emit(M, EVT.GOAL, { team: T, scorer: pen.shooter, score: [M.score[0], M.score[1]], speedKmh: Math.round(M.lastShotSpeed * 3.6) });
     setPhase(M, PHASE.GOAL);
@@ -199,9 +204,10 @@ function shooterControl(M, p, dt) {
     if (p.plan !== PLAN.SHOT) {
       userAim(M, p);
       facePoint(p, p.tgtX, p.tgtZ);
-      if (u.b || R.timeLeft <= 0.25) orderShot(M, p, false);
+      if ((u.b || R.timeLeft <= 0.25) && orderShot(M, p, false)) p.userAct = u.b; // a throw that goes by itself is not the user's
     } else {
       if (!p.release) userAim(M, p);
+      if (u.b) p.userAct = true;
       facePoint(p, p.tgtX, p.tgtZ);
       u.charging = p.arm !== ARM.THROW;
       u.charge = clamp(p.chargeT / 0.9, 0, 1);
@@ -257,12 +263,18 @@ function userKeeper(M, p, dt) {
     // B: commit a save towards the aim (explicit aim, or the stick).
     pen.saveZ = u.aimH !== null ? u.aimH * 1.5 : p.z + u.moveZ * 1.35;
     pen.saveY = 1.02 + (u.aimV !== null ? u.aimV : -u.moveX) * 0.8;
-    // A side chosen while the shooter winds up is kept in the legs: the keeper leaps as the ball
-    // leaves the hand (a dive launched on the wind-up would be over before the ball arrives).
-    if (!flying && shooter.hasBall && shooter.plan === PLAN.SHOT) { pen.pending = true; return; }
+    // A side chosen before the ball is thrown (while the shooter winds up, or a moment earlier) is kept in
+    // the legs: the keeper leaps as the ball leaves the hand. A dive launched at once would be over before
+    // the ball arrives, and the keeper would watch it go in from the floor.
+    if (!flying && shooter.hasBall) { pen.pending = true; pen.pendT = 0; return; }
     pen.pending = false;
-  } else if (!(pen.pending && flying)) {
-    return;
+  } else {
+    if (pen.pending && !flying && shooter.plan !== PLAN.SHOT) {
+      // Chosen before the wind-up: good for KEEPER_GRACE seconds.
+      pen.pendT += dt;
+      if (pen.pendT > KEEPER_GRACE) pen.pending = false;
+    }
+    if (!(pen.pending && flying)) return;
   }
   pen.pending = false;
   let z = pen.saveZ;

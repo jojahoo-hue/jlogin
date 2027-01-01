@@ -165,3 +165,79 @@ There `node --test tests/game.camera.test.mjs` passes 8/8 and `SITE_DIR=throws/c
 0 of 16 seeds over 0.8 m on 1280x720 and on 844x390 (the label of that script prints ORIGINAL for any SITE_DIR).
 Match stills of a jump shot in a real match: `work/anim/m2/m-cocked.png`, `m-release.png` (seed 7, F, t 11.65 and 11.80,
 focus 3; shot times from `work/anim/s3/shots.mjs`).
+
+## Review pass (1 Jan, started 02:50 UTC) [IN PROGRESS]
+Seven reviewer findings against sim: match-2 (catch hands snap), code-2 (missed pass never loose), lead-7 (early keeper press
+in the shoot-out), visiteur-4 (user sheet counts assisted actions), visiteur-5 (half-time clump), match-4 (wings outside the
+side line at 7 m), code-6 (keeper jumps 0.5 m out of the net). Files owned: sim/** except contracts.js, body.js, demo.js;
+tests/sim.*.test.mjs; dev/sim2d.html. Copy of the sim and its tests before this pass: work/sim/fix/before/. Scratch: work/sim/fix/.
+Status per finding is kept in the list at the very bottom of this file.
+
+### Review pass, status per finding (keep current; newest state wins)
+- code-2 (missed pass never loose): FIXED in `ballphys.js stepBall` (PASS_OVERDUE -0.35: a live pass overdue, rolling or at rest
+  becomes LOOSE / kind NONE / to -1; caught passes are taken with eta in -0.1..0.1, `fix/eta.mjs`). `testkit.js` checker: new
+  `stats.maxStill` (PLAY, free ball under 0.3 m/s) and that time now counts in `maxDead`. Reviewer scripts after the fix:
+  s_missed 0 of 144, s_stall 0 of 30. `fix/still.mjs 30 1`: longest still 0.03 s (before: 14.8 s on seed 3). TEST still to add.
+- match-2 (catch hands snap): FIXED on the sim side in `team.js` (`catchPoint`, used by `raiseCatch`): the aim is the point where
+  checkCatches will take the ball (entry of the CATCH_RADIUS circle around HOLD.catch, tick-accurate), height capped at CATCH_TOP
+  (both exported by handling.js). `fix/aim.mjs 6`: aim to real catch point at the last tick: median 0.65 m -> 0.00 m (p90 0.02).
+  Purely visual: the aim of arm CATCH is read by the animation only. Palm measurement with the real animator: `fix/palm.mjs`
+  (could not run at 03:00: anim/upper.js was mid-edit by the anim engineer, who is clamping the catch target to the reach). TEST to add.
+- code-6 (keeper thrown 0.5 m out of the net): FIXED in `motion.js constrain` (z held between the posts before the depth limit is
+  chosen, GOAL_MOUTH 1.25). s_gkjump: 30 jumps in 39 goals -> 0 in 43. TEST to add (checker: no step over 0.3 m in a tick?).
+- match-4 (wings outside the side line at set throws): FIXED in `index.js restartOthers` (point clamped to z = +-9.5 and put back
+  on the arc). `fix/offcourt.mjs 12`: 7 m throws with a player > 0.35 m outside 37 of 37 -> 0 of 44; free throws 6.9 -> 0.1
+  player-seconds. TEST to add.
+- visiteur-5 (half-time): FIXED in `rules.js`: the ends no longer change at the whistle. `RULES.halfCut` (1.0 s) after it,
+  `changeEnds` flips M.dir and `placeKickoff(M, 1)` puts all 14 players in the throw-off formation of the second half and the
+  ball on the centre spot (ONE cut under the half-time card; before: keepers teleported 33 m AT the whistle and the six MUC
+  ran 30 m in a pack during the restart). `kickoffSpot`/`KICK` moved from index.js to rules.js; `placeIntro` uses placeKickoff.
+  Before the cut everybody just stops (`pauseControl`). M.endsChanged in state.js. Trace: `fix/half.mjs 11 10 F -1`.
+  REQUEST for UI: one line "On change de cote" on the half-time card. TEST to add (in 'halves').
+- visiteur-4 (user sheet counts assisted play): FIXED. `p.userAct` (state.js) is set by user.js / penalties.js only when a
+  button press of the user gave the order (orderPass/orderShot clear it); handling.js counts user passes/shots/goals on it
+  (`sh.byUser`), and steals/blocks/saves only while `userActive(M)` (input within USER_IDLE 1.1 s; or the keeper is diving /
+  the blocker is in the air). TEST to add (idle bot: sheet all zero).
+- lead-7 (early keeper press in the shoot-out): FIXED in `penalties.js userKeeper`: a press before the wind-up is kept
+  KEEPER_GRACE 1.5 s (the AI shooters start 0.5 to 1.3 s after the whistle) and becomes a dive at the release.
+  `fix/early.mjs 0.2`: dive before the release 52/52 -> 0/41; conceded 83/88/95 % -> 51/65/85 % (= a guess with good timing).
+  TEST to add.
+NEXT: write the tests (sim.rules / sim.user / soak), then soak table before/after, whole suite, browser match, site test.
+
+### Review pass, FINAL STATE (1 Jan, about 03:40 UTC): all seven findings fixed, tests added, suite green
+
+Added after the first status list above:
+- visiteur-5: the cut moves EVERY court player at least 3 m (`CUT_MIN` in rules.js changeEnds: somebody standing near the new
+  place is put on the nearest valid point 3 m from the old one and walks up), because snapshots.js blends a move under 2.2 m and
+  the animator resets over 2.5 m only. A ball caught after the whistle is dropped at the cut (was: held ball 2.5 m from the hand,
+  soak seed 2004). `RULES.halfPause` 3.5 -> 4.2 s: the players are in place at once now, so the second half would have been
+  whistled 0.7 s earlier, under the HUD's half-time card (4.2 s).
+- visiteur-4: a block counts only while `userActive` (the `p.y > 0` alternative counted AI jumps of an idle user).
+- New checker invariant (testkit.js): nobody on the court is displaced more than 0.25 m in one tick (`stats.maxStep`), except the
+  one cut in phase halfTime (`stats.cuts`). It found two more clamps of the same family as code-6, both fixed in motion.js
+  `constrain`: (a) a player behind the goal line in a corner crossing |z| = 7.7 was pulled 0.4 m to x = 19.9 (now held sideways
+  at 7.7 until back over the line); (b) a player who picked the ball up behind the goal line (up to 20.4) was pulled to 19.7
+  (the soft limit of a carrier now reaches 0.8 m, was 0.3).
+- Tests added: sim.rules (missed pass -> loose + fetched; catch aim = point of the catch, in front of the chest, never above the
+  reach; nobody moved more than a stride per tick, one cut per match; 7 m: wings in the corner never outside the court; halves:
+  no teleport at the whistle, one cut 0.5..3.2 s after it, ends change at the cut, formation without clump at the second
+  whistle), sim.user (sheet of an idle user all zero in match and shoot-out, automatic pass not counted, real presses counted;
+  early keeper press kept and dived at the release, a press older than the grace forgotten), sim.soak (maxStill <= 1.5 s AI,
+  <= 3 s user bots). Against the sim of before the pass (`fix/old`, same tests) the 7 m, halves, missed pass, catch aim, stride,
+  personal statistics and early press tests all FAIL.
+- Numbers on the final code: `fix/after_60.txt` (60 matches: goals 17.9 / 16.2 / 14.9, save 23 / 35 / 39 %, turnovers
+  3.4 / 3.6 / 3.6; reference of the throws pass 17.5 / 16.6 / 15.4, 25 / 33 / 37 %, 3.1 / 3.3 / 3.9; taken before the last
+  half-time edits, the soak table after them is in `fix/suite_after.txt`). Real animator in Node (`fix/palm.mjs`): palm jump in
+  the body frame at the catch tick, median 0.53 m (43 of 63 over 0.5 m) with the old sim -> 0.03 m (1 of 66) with the new one.
+  Reviewer scripts: s_gkjump 30 jumps / 39 goals -> 0 / 46; s_stall 0; s_missed 0. `fix/cut.mjs 60`: 1678 players moved at the
+  cut, least 3.00 m. `fix/idle.mjs`: 90 idle matches, nothing on the sheet.
+- Whole suite 180 / 180 (`fix/suite_after.txt`), site script ALL OK (`fix/site_test.txt`), dev/sim2d.html no console message,
+  pictures `fix/img/half_sheet.png`, `half_sheet2.png`, `pick_sheet.png`, `catchA-sheet.png`.
+- KNOWN, NOT MINE / NOT DONE:
+  * tests/game.browser.test.mjs line 50 needs a goal in a 2 x 12 s match on seed 2 (F, easy). Any change of the sim's course can
+    make that match 0-0 (it did for one intermediate state of this pass; 4 of 12 seeds are goalless). Seeds 5, 6, 9 gave 1-1 in
+    every state of this pass.
+  * The broadcast camera pans 7 m in about 0.5 s when the ball goes to the centre spot at the cut (ball out of the picture for a
+    few frames, in phase halfTime, under the card). A camera cut when `match.dir` flips would be cleaner (game owner).
+  * UI: the half-time card could say "On change de cote".
+  * Pre-existing, rare: the held ball moves 0.76 m in one tick when a dribble starts (1 or 2 in 50 000 held ticks, same before).

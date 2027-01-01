@@ -1,0 +1,259 @@
+{
+ "verdicts": [
+  {
+   "id": "lead-8",
+   "verdict": "fix holds",
+   "evidence": "Real index.html, 390x844 touch (contre-visite/game/imm.mjs, rot.mjs): tap on the menu's Jouer gives fullscreenElement = 'game-mount mh-root', calls ['lock:landscape','wake:screen']; lock refused or fullscreen API absent: nothing else happens, console clean. The menu works in portrait (blocked:true yet Jouer is taken), tick stays 0 behind the rotate hint, the match runs after the turn (tick 173, 635, 1189) and waits again in portrait. Code: css/game.css linked in dev/game.html:7, controls.setSkippable at main.js 473/563/577, audio suspend/resume/setMuted wired. The 7 m aim test of the suite passes. Audio while blocked not checkable in headless."
+  },
+  {
+   "id": "lead-9",
+   "verdict": "fix holds",
+   "evidence": "node work/site/test.mjs on the current code: ALL OK, EXIT 0, 244 'ok' lines, 1 NOTE (site address not written), 863 requests none to another host; includes the real-game section. Reviewer's a6.mjs through the real page: launch, whole watched match, onJoin, overlay closed, console empty."
+  },
+  {
+   "id": "lead-10",
+   "verdict": "fix holds",
+   "evidence": "contre-visite/game/closeup.mjs (844x390, intro): medium shows 1 then 2 athletes at 29,129 triangles (others 4,190), 0 once play starts; low shows 4,010 (level 2) against 2,424 in play. Whole matches: fine athletes in replays at most 4 on medium (532,652 triangles per frame max), 10 to 11 on low (130,113), 8 on high (920,853); 0 in open play on every tier. Frame time on a real phone cannot be judged here (software GL)."
+  },
+  {
+   "id": "visiteur-1",
+   "verdict": "fix holds",
+   "evidence": "Same runs as lead-8: on the tap, fullscreen on the game mount, then screen.orientation.lock('landscape'), then wakeLock 'screen'; silent when refused or absent (three scenarios, console clean). Side effect seen only in the harness: the reviewer's t06_portrait.mjs now fails at setViewportSize because the page is in fullscreen (headless limitation, not the game). Not tested on a real Android or iPhone."
+  },
+  {
+   "id": "visiteur-2",
+   "verdict": "fix holds",
+   "evidence": "Medium now draws its level 0 file in close-ups (29,129-triangle meshes seen in the intro and in replays) and low draws its level 2 (4,010). Left over, as the engineer says: manifest.tiers still lists level 3 for medium/high/ultra and world.js never sets detail 2 on those tiers (baseDetail 1, fine 0), so f-l3.bin / m-l3.bin (about 233 KB) is still downloaded and never drawn there."
+  },
+  {
+   "id": "match-3",
+   "verdict": "fix holds",
+   "evidence": "5 whole matches in a browser (low x2, medium, high x2, contre-visite/full/*.log): 16 replays (behindGoal 9, cornerStand 4, cornerSea 3), 5,270 replay frames, ball outside the picture on 0 of them. Pictures full/sheet-low-replays.png and sheet-high-replays.png: from behind the goal the ball is seen going into the net, RALENTI tag and Passer button in place."
+  },
+  {
+   "id": "robustesse-2",
+   "verdict": "fix holds",
+   "evidence": "Reviewer's t03_fail.mjs body404 and skin404 and t20_transient.mjs from copies: back on the menu with 'Le chargement a échoué. Vérifie ta connexion, puis réessaie.' (pictures robustesse/shots/cv-sheet.png), console.error names the file; t20: tap 1 message, tap 2 (network back) plays with 14 real athletes. A missing skin texture still stops the match (message shown), as the engineer states."
+  },
+  {
+   "id": "robustesse-3",
+   "verdict": "fix holds",
+   "evidence": "contre-visite/game/stall.mjs (real page, 844x390 touch, all .bin requests held): bar 11, 13, 16, 22, 28 %, 'Retour' button present from 2.5 s, tap leads to the main menu, network back then Jouer starts the match with real athletes, console empty. Reviewer's t03_fail.mjs bodyhang: after 45.9 s menu plus message, log 'nothing arrived for 45 s'."
+  },
+  {
+   "id": "robustesse-4",
+   "verdict": "fix causes a regression",
+   "evidence": "The reported case is gone (t07_governor.mjs: 30 fps cap ends at level 0, CPU bound 25 ms ends at level 0). But with display-locked frame intervals a single step often buys nothing visible, and the new rule gives up after 3 such steps: contre-visite/mine/gov2.mjs (real timing.js, 60 Hz, reviewer's fill-bound cost ladder): a phone costing 31, 32 or 33 ms at full resolution now stays at level 0 and 30 fps (without the probe rule: level 4, 58 fps); 38 and 40 ms: level 1 at 30 fps (was level 5, 58 fps); 44 and 48 ms: level 2 at 30 fps (was level 6, 58 fps). 26 to 30, 34, 36 and 52 ms are unchanged. Simulated devices only, like the original finding."
+  },
+  {
+   "id": "code-3",
+   "verdict": "fix holds",
+   "evidence": "Reviewer's b_rebuild.mjs from a copy: 'restart' gives lost:false, state play, tick 425, 981, 1521; 'menu' gives the main menu alive (frames 161, 325, 489), then Jouer: play, tick 788. One canvas, console empty."
+  },
+  {
+   "id": "lead-4",
+   "verdict": "fix holds",
+   "evidence": "main.js passes step('venue'|'lights'|'teams'|'warmup') to menus.showLoading and STRINGS.hud.replay to notice.setTag; 'RALENTI' tag visible top left on every replay picture; options.js rememberedCategory uses menus.getChoice() first, the storage key only as fallback."
+  },
+  {
+   "id": "lead-5",
+   "verdict": "fix holds",
+   "evidence": "contre-visite/game/defeat.mjs (watched match lost 2 to 4): result camera with the visitors celebrating in the picture, MUC players dejected beside them (game/defeat-sheet.png). Intro lasts 331 frames (5.5 s) in all five matches. In that match both teams end within 1.5 m of the same centre, so the subject switch changes little there."
+  },
+  {
+   "id": "visiteur-9",
+   "verdict": "fix holds",
+   "evidence": "contre-visite/game/pen.mjs (844x390 touch, first-play tips on): 167 samples during walk-ins in both roles, 0 with a prompt or an action button; prompt and TIR / ARRÊT appear when the thrower holds the ball at the line (game/pen-sheet.png). Seen beside it, not part of this finding: 'À toi de tirer' stays on screen during the flight and over the BUT splash."
+  },
+  {
+   "id": "match-5",
+   "verdict": "fix holds",
+   "evidence": "full/sheet-half.png (low, bot match, and high, watched match): players in the picture under the MI-TEMPS card on all 8 half-time frames; the cut to the new ends happens 1.0 s after the whistle."
+  },
+  {
+   "id": "robustesse-5",
+   "verdict": "fix holds",
+   "evidence": "Reviewer's t04_ctxloss.mjs twice from a copy: gl ['lost','lost','live'], 'canvas ctx lost: false', tick 54 then 298 six seconds later, picture with a live court (robustesse/shots/t04_twice_after.png)."
+  },
+  {
+   "id": "robustesse-6",
+   "verdict": "fix holds",
+   "evidence": "Reviewer's t18_spam.mjs from a copy: 'Haute then Légère 80 ms later' gives q:\"low\", menu shows Légère selected, stored quality low; Recommencer then plays on low, one canvas, no log."
+  },
+  {
+   "id": "robustesse-7",
+   "verdict": "fix holds",
+   "evidence": "Reviewer's t03_fail.mjs fonthang from a copy: ready true and menu 5.7 s after the click with the board font request still blocked; Jouer then gives intro with 14 real athletes; no log."
+  },
+  {
+   "id": "code-7",
+   "verdict": "fix holds",
+   "evidence": "Reviewer's b_dof.mjs from a copy on the high tier: after Recommencer in a replay, state play, replay null; the frame differs from the same frame with depth of field forced off by RMSE 0.32 % (compare: 208.9 of 65535); no blur, no BUT splash on the picture (code/dof-1-after-restart.png)."
+  },
+  {
+   "id": "code-8",
+   "verdict": "fix holds",
+   "evidence": "Same as lead-10 and visiteur-2: detail 0 is drawn in close-ups on medium (29,129 triangles) and low (4,010). Left: level 3 downloaded and never drawn on medium/high/ultra (about 233 KB), owned by the body module."
+  },
+  {
+   "id": "page-6",
+   "verdict": "fix holds",
+   "evidence": "Reviewer's a10.mjs f-l2.bin from a copy through the real page: menu back after the tap and the line 'Le chargement a échoué. Vérifie ta connexion, puis réessaie.' still on screen 30 s later, bottom centre, over nothing pressable (page/shots/fail-tap-f-l2.bin.png)."
+  },
+  {
+   "id": "match-1",
+   "verdict": "fix holds",
+   "evidence": "The defect as reported is gone: reviewer's s_float.mjs 3 11 21 gives 0 episodes and 0 frames with the pelvis over 0.8 m away; my scan of 36 matches (F and M, AI and five user bots, three difficulties, mine/anim_scan.mjs): pelvis never more than 0.29 m from the sim position, no foot more than 1.2 m from the root, highest 'both feet up' 0.44 m (before: 1.75 m and 2.67 m). But players still leave the floor for another reason, introduced in the same pass: see lead-6 (39 episodes in those 36 matches, all in matches with a user). tests/anim.ground.test.mjs only runs AI matches and cannot see it."
+  },
+  {
+   "id": "code-1",
+   "verdict": "fix holds",
+   "evidence": "Same as match-1: s_float.mjs reports 0 episodes on seeds 3, 11, 21; the catch aim is now where the ball is taken (see match-2) and a pass that misses becomes a loose ball (see code-2), so the two triggers no longer occur either. Remaining levitation has a different cause: see lead-6."
+  },
+  {
+   "id": "lead-6",
+   "verdict": "fix causes a regression",
+   "evidence": "1) Regression: the visitor's own player is drawn flying. After a '3 secondes' whistle the sim pushes him out of the 3 m circle (sim/index.js restartCircle moves x,z at 4.5 m/s without touching the velocity); the new free-foot guard in animator.js plantFeet (FOOT_GUARD_SPEED 2.5) then restarts the step every frame and the legs trail behind: both feet 0.40 to 0.48 m above the floor for 0.6 to 0.75 s, body leaning about 50 degrees. Picture contre-visite/game/hover-sheet.png (dev/game.html?auto=1&bot=idle&cat=F&seed=85&difficulty=normal&half=60, t = 6.9 to 7.7 s). Node: 39 episodes in 36 matches, 26 with an idle user; 35 in the two idle matches alone. Proof it is new: in the reviewer's scan of the same case made before the fixes (match/idleM4.jsonl) the same pushes occur (296 frames) and the lowest foot never exceeds 0.17 m; with FOOT_GUARD_SPEED set to 0 in a copy the episodes drop to 0. 2) Still present in real matches: the new test only runs the scripted demos. Over 8 matches (1,003,141 athlete-frames, mine/steps_match2.mjs, steps_world.mjs): 230 arm-bone turns over the test's own 82 degree limit (catch forearm 129 and 140 degrees, dive hand 148, dribble hand 176), 433 arm joints over 23 m/s, and in world space 937 foot moves with a one-frame second difference over 0.5 m, worst 1.28 m (a defender's foot coming back from a leg reach in one frame, F casual seed 11 t=18.72). Celebration not re-examined beyond the passing test."
+  },
+  {
+   "id": "code-5",
+   "verdict": "fix holds",
+   "evidence": "Reviewer's c3_yawwrap.mjs: facing about pi gives stepsTaken 0, footTravelMetres 0, maxFootY 0.034, same as facing 0 and 1.0 (before: 19 steps in 10 s)."
+  },
+  {
+   "id": "code-9",
+   "verdict": "fix holds",
+   "evidence": "tests/anim.rates.test.mjs passes on the code and fails on planted rate defects in a copy (contre-visite/copy, restored afterwards): frame-count clock 'ctx.time += 1/60' in animator.js fails test 1; frame-count acceleration limit in smooth.js fails test 2. A frame-count 'offT += 1/60' (off-hand timer) is not caught, in line with the engineer's own statement that some small defects escape."
+  },
+  {
+   "id": "robustesse-1",
+   "verdict": "fix holds",
+   "evidence": "Reviewer's t06_portrait.mjs on the real page at 390x844: blocked:true and tick 0 just after loading and at +6, +12, +18, +24 s. My rot.mjs: after the turn to landscape the intro ends and the match runs (tick 173 at +8 s, 1189 at +26 s); back to portrait: blocked, tick frozen at 1217. Sound while blocked not checkable here."
+  },
+  {
+   "id": "code-4",
+   "verdict": "fix holds",
+   "evidence": "Reviewer's b_portrait.mjs from a copy: in the menu blocked:true, rotate hint covering 390x844; just after the start and 12 s later state intro, tick 0, time 0, frames 28; no log."
+  },
+  {
+   "id": "lead-1",
+   "verdict": "fix holds",
+   "evidence": "contre-visite/game/hud.mjs, real game, touch, first-play tips on, 844x390, 667x375 and 568x320, match and both 7 m roles: 15 tips, every one starts at 75 or 76 % of the width, top 59 to 60 px, overlaps no button, prompt, pause or scoreboard; the tallest (7 m keeper tip at 568x320) ends at 48 % of the height. Pictures game/hud-sheet.png and pen-sheet.png: thrower, keeper and goal are clear."
+  },
+  {
+   "id": "lead-2",
+   "verdict": "fix holds",
+   "evidence": "strings.js has hud.replay 'Ralenti' and loading.steps (venue, lights, teams, warmup, ready); menus.js:345 getChoice() returns a copy of mode, category, difficulty, halfSeconds; main.js uses them (see lead-4)."
+  },
+  {
+   "id": "lead-3",
+   "verdict": "fix holds",
+   "evidence": "Result screens after real matches at 640x360 and 844x390 (full/sheet-result.png, game/defeat-sheet.png): dark only behind the left text column, court, palms and players visible on the right and around the card, text readable. As the engineer says, the card itself still sits on the players who stand centre-right."
+  },
+  {
+   "id": "visiteur-8",
+   "verdict": "fix holds",
+   "evidence": "hud.mjs: smallest visible HUD or button text is 10 px in all six cases (844x390, 667x375, 568x320, match and 7 m); 'maintiens, relâche' and 'choisis ton côté' stay inside their round buttons (game/hud-sheet.png)."
+  },
+  {
+   "id": "page-7",
+   "verdict": "fix holds",
+   "evidence": "grep over js/game/ui/strings.js for joueur, tireur, gardien, défenseur, attaquant, coéquipier, porteur, débutant, confirmé: only the position names 'Arrière gauche/droit' and 'Pivot' remain. Result card seen in the game: 'Que tu débutes ou que tu joues déjà...'. The two site strings named in the same finding are untouched (js/site.js:407, index.html:177): listed under new problems."
+  },
+  {
+   "id": "page-11",
+   "verdict": "fix holds",
+   "evidence": "Result screen of a watched match through the real page (a6.mjs) and in dev/game.html: kicker 'FIN DU MATCH', title 'SCORE FINAL'."
+  },
+  {
+   "id": "page-3",
+   "verdict": "fix holds",
+   "evidence": "contre-visite/page/page3.mjs: with the README's typo in config.js, or site.js aborted: html class empty, 0 play buttons, form hidden, 3 fallback blocks with Facebook, HelloAsso and e-mail links, URL still /index.html after requestSubmit. site.js delayed 4 s: a submit before it arrives does not navigate. Normal page: 4 play buttons, form works. A throw after init leaves the working page as it is."
+  },
+  {
+   "id": "page-1",
+   "verdict": "fix holds",
+   "evidence": "Reviewer's a2.mjs: scrollWidth equals the viewport and the Rejoindre button ends 20 px inside at 320 to 480, touch and desktop. My sweep of all 241 widths from 320 to 560 px (page/sweep.mjs): no overflow, button never past its wrap, brand name never cut."
+  },
+  {
+   "id": "page-2",
+   "verdict": "still present",
+   "evidence": "The tags, the 1200x630 image (97,759 bytes, looked at), the 32 px icon and the 180x180 touch icon are in place, but og:image and twitter:image read 'https://ADRESSE-DU-SITE/assets/site/partage.jpg' and canonical / og:url sit in an HTML comment. As delivered, a link shared on Facebook or WhatsApp still shows no image; the site test prints that NOTE itself. Blocked on one piece of information (the final address), then one replacement described in README part 4."
+  },
+  {
+   "id": "visiteur-6",
+   "verdict": "fix holds",
+   "evidence": "page/sitechecks.mjs: at 568x320, 667x375, 740x360, 844x390, 915x412, 932x430, 800x480 and 1024x560 the headline starts at y=101 and 'Jouer maintenant' ends between 258 and 325; at 1024x600 and 1280x720 the button ends at 527 and 571; portrait 390x844 unchanged (545). Pictures page/shots/cv-sheet1.png."
+  },
+  {
+   "id": "visiteur-7",
+   "verdict": "fix holds",
+   "evidence": "sitechecks.mjs, button placed on the last line of the screen, touch: after 'Copier le message' and 'Ouvrir ma messagerie' the status line lies inside the viewport at 844x390 (310 to 390 and 283 to 390), 667x375 and 390x844; picture cv-sheet1.png right."
+  },
+  {
+   "id": "robustesse-8",
+   "verdict": "fix holds",
+   "evidence": "Reviewer's t03_fail.mjs from a copy: css404 gives the failure panel 'Le jeu n’a pas pu démarrer' after 1.1 s, csshang after 16.1 s ('css/game.css timed out'); the game is not launched in either case."
+  },
+  {
+   "id": "page-5",
+   "verdict": "fix holds",
+   "evidence": "Reviewer's a6.mjs demo through the real page (watched match, final 4 to 5): note 'Tu as vu le jeu. Sur un vrai terrain, c’est toi qui tiens le ballon...', message preview without any PS, console empty."
+  },
+  {
+   "id": "page-8",
+   "verdict": "fix holds",
+   "evidence": "Reviewer's a13.mjs: invalid #f-name and #f-contact get border rgb(179,38,30) on rgb(255,247,246). My measures: field border rgb(111,124,145) on white = 4.23:1; dimmed age card texts 15.81, 12.62, 7.54 and link 6.56; 'On t’attend' kicker 5.17:1."
+  },
+  {
+   "id": "page-10",
+   "verdict": "fix holds",
+   "evidence": "index.html:486 and README:24 name settings, match choices and hints shown; the only storage keys in js/ are muc-hb-settings, muc-hb-choice and muc-hb-tips; no cookie, sessionStorage or indexedDB use."
+  },
+  {
+   "id": "code-2",
+   "verdict": "fix holds",
+   "evidence": "Reviewer's scripts: s_deadtrace.mjs 3 4 65.5 90 60 shows the ball 'loose' and chasers assigned, caught 1.4 s later; s_missed.mjs over 144 matches (F and M, three levels): 0 missed passes left alone 1.5 s or more (was 19); s_stall.mjs 1 30: 0 stalls."
+  },
+  {
+   "id": "match-2",
+   "verdict": "fix holds",
+   "evidence": "contre-visite/mine/catch_check.mjs, real animator in Node, 8 matches (AI and user bots), 440 pass catches: palm jump at the catch tick median 0.03 m, p90 0.11, 3 over 0.25 m (max 0.70); catch aim one tick before against the ball at the catch: median 0.00, max 0.18 m; aim 0.39 to 0.65 m in front of the body axis. Same script on the sim saved before the fixes: median jump 0.55 m, 330 of 443 over 0.5 m."
+  },
+  {
+   "id": "lead-7",
+   "verdict": "fix holds",
+   "evidence": "Engineer's early.mjs run by me at several delays: press 0.05 s or 0.2 s after the whistle: dive at the release in 41/41, 51/51, 53/53 throws, conceded 51 / 65 / 85 %; on the sim saved before the fixes: dive before the release in 52/52, 66/66, 41/41, conceded 83 / 88 / 95 %. Later presses (0.6, 1.0 s) also dive at the release. Soak tests pass."
+  },
+  {
+   "id": "visiteur-4",
+   "verdict": "fix holds",
+   "evidence": "contre-visite/mine/stats_check.mjs: 24 idle matches (three levels): user sheet all zeros; stick only, no button: 0 passes, 0 shots (3 steals in 24 matches); one single press of A: passes 1; casual bot: 6 goals, 10 shots, 1 pass for 1 press of A; idle shoot-outs in both roles: all zeros."
+  },
+  {
+   "id": "visiteur-5",
+   "verdict": "fix holds",
+   "evidence": "contre-visite/mine/half_off.mjs over 40 matches (AI and bots, halves of 10, 30 and 60 s): 0 players moved at the whistle (80 on the sim saved before), exactly one cut 1.00 s later, nobody outside the court after it, closest two team-mates at the second whistle 2.48 m (before 0.51 m, clump in 34 of 40 matches). Browser pictures full/sheet-half.png show the spread teams. No line on the card says the ends changed (UI request, as stated)."
+  },
+  {
+   "id": "match-4",
+   "verdict": "fix holds",
+   "evidence": "Same script: 15 seven-metre throws, 0 with a player more than 0.35 m outside a line (before: 22 of 23, 81.8 player-seconds). Left: 4.2 player-seconds outside during other restarts and 5.3 in open play over 40 matches, at most 0.70 m."
+  },
+  {
+   "id": "code-6",
+   "verdict": "fix holds",
+   "evidence": "Reviewer's s_gkjump.mjs: { goals: 45, jumps: 0 } (was 30 jumps in 39 goals). half_off.mjs: 0 one-tick moves over 0.25 m outside the half-time cut in 40 matches (125 on the sim saved before)."
+  }
+ ],
+ "suite": "Whole suite (node --test tests/*.test.mjs in SITE, run 04:00 to 04:05 UTC on code last modified at 03:48): 191 tests, 191 pass, 0 fail, 0 cancelled, 0 skipped, 276 s. Log: /tmp/claude-0/s/147725518373/scratchpad/work/review/contre-visite/suite1.log\n\nFull automatic matches (my own script /tmp/claude-0/s/147725518373/scratchpad/work/review/contre-visite/full/fullmatch.mjs, 640x360, every console message of every type recorded):\n- low, bot match F seed 7, 2 x 25 s: result 3-2, 6,454 frames, 3 replays, ball out of the picture on 0 of 978 replay frames and 0 of 4,039 play frames, at most 135 draw calls and 127,997 triangles.\n- low, watched match M seed 13, 2 x 60 s: result 2-4, 11,861 frames, 6 replays, ball out 0 of 1,990 and 0 of 8,301, 129 calls, 130,113 triangles.\n- high, watched match M seed 9, 2 x 20 s: result 1-1, 4,425 frames, 2 replays, ball out 0 of 628 and 0 of 2,759, 197 calls, 888,553 triangles.\n- high, bot match F seed 4, 2 x 30 s: result 4-3, 7,454 frames, 4 replays, ball out 0 of 1,310 and 0 of 4,441, 198 calls, 920,853 triangles.\n- medium (extra), watched match F seed 2, 2 x 12 s: result 0-1, 1 replay, ball out 0, 184 calls, 532,652 triangles.\nConsole in each of the five: exactly 4 messages, all the software driver warning 'GL Driver Message ... GPU stall due to ReadPixels' (from the start-up benchmark in render/pipeline.js; the project's own harness filters it). No error, no game message, no failed request, no HTTP status of 400 or more. Each ends on the result screen, 14 real athletes, governor level 0.\n\nSite test script (node /tmp/claude-0/s/147725518373/scratchpad/work/site/test.mjs): ALL OK, EXIT 0, 244 'ok' lines, 0 failures, 1 NOTE ('the address of the site is not written yet in index.html'), 863 requests none to another host, 85 s. Log: /tmp/claude-0/s/147725518373/scratchpad/work/review/contre-visite/site-test.log. That script writes its own screenshots (t-*.png) into /tmp/claude-0/s/147725518373/scratchpad/work/site/, so those files were overwritten by my run; nothing else was written outside contre-visite, nothing under SITE was changed, no process is left running.",
+ "newProblems": [
+  "sim: at a restart, restartCircle (js/game/sim/index.js:203-213) moves an opponent out of the 3 m circle at 4.5 m/s by changing x and z only, so the player's position travels up to 4 to 6 m/s faster than the velocity the sim reports (e.g. 6.4 m/s shown as 2.2). Present before the fix pass too (sim saved at 02:52: 46 episodes of 0.2 s or more in 8 idle-user matches, 53 now; 7 to 14 per 8 matches with other bots). It hits the visitor's own player after every '3 secondes' whistle, and it is the trigger of the flying pose reported under lead-6. Script: /tmp/claude-0/s/147725518373/scratchpad/work/review/contre-visite/mine/sim_slide.mjs",
+  "anim/sim: a court defender's 'reach' is sometimes done with a leg (foot about 1 m forward at 0.5 m height), and the foot returns to the floor in a single frame when the arm state goes back to free: 1.28 m in one frame (F casual seed 11, t=18.72, player 6; also M ai seed 5, t=7.43, player 9). Script: /tmp/claude-0/s/147725518373/scratchpad/work/review/contre-visite/mine/steps_trace.mjs",
+  "tests: tests/anim.steps.test.mjs and tests/anim.ground.test.mjs pass while real matches with a user show what they are meant to forbid; the first only runs scripted demos, the second only AI matches. A match with the idle bot would have caught the flying pose.",
+  "site: the masculine wording named in page-7 is still in the page: js/site.js:407 'avec de vrais coéquipiers', index.html:177 'des coéquipiers qui comptent sur toi', and index.html:196 'Six joueurs de champ et un gardien par équipe'.",
+  "game, 7 m mode: the prompt 'À toi de tirer' stays on screen after the ball has left, over the 'BUT !' splash and until the next walk-in (picture /tmp/claude-0/s/147725518373/scratchpad/work/review/contre-visite/game/pen-sheet.png, frames 4 and 9).",
+  "game: a stale whistle banner stays next to the period cards: 'REMISE EN JEU pour VIS' beside MI-TEMPS and 'RENVOI pour MUC' beside FIN DU MATCH (pictures contre-visite/full/sheet-half.png and contre-visite/game/defeat-sheet.png).",
+  "sim, by design or not: with an idle visitor on the normal and hard levels the MUC team took 0 shots in 16 two-minute matches and lost the ball 170 times (94 and 76 turnovers), mostly '3 secondes'; on easy, 7 shots in 8 matches. A newcomer who hesitates is whistled about every 10 seconds. Script: /tmp/claude-0/s/147725518373/scratchpad/work/review/contre-visite/mine/stats_check.mjs"
+ ]
+}

@@ -3,12 +3,17 @@
 // (shoulder girdle, trunk, hips), with the anatomy of elbow, forearm and wrist respected.
 import { NB, J, fkChain } from './rig.js';
 import { solveLimb, swivelLimb } from './ik.js';
-import { qmul, qmulConjA, qmulConjB, qrot, qaxis, qalign, qnlerp, clamp, smooth, lerp, damp } from './math.js';
+import { qmul, qmulConjA, qmulConjB, qrot, qaxis, qalign, qnlerp, qslerp, clamp, smooth, lerp, damp } from './math.js';
 
 const TMP = new Float64Array(28);
 const V = new Float64Array(16);
 // Fastest turn of an elbow about the line from shoulder to wrist (radians per second).
 const SWIVEL_RATE = 16;
+// Fastest turn of a forearm about its own axis (pronation, supination), radians per second.
+const TWIST_RATE = 26;
+// Fastest turn of a hand that is placed on the ball or on a collider, in the frame of the body (radians per
+// second; the wrist, the forearm and the swing of the whole arm together: a throw stays well under it).
+const HAND_RATE = 45, HAND_RATE_CALM = 26;
 
 /**
  * @param {object} ctx shared state of the animator (rig, Q, P, hip, att, ...)
@@ -19,12 +24,37 @@ export function createArms(ctx, hands) {
   const { rig, Q, P, hip } = ctx;
   const k = rig.scale;
   const elbowPrev = new Float64Array(6); // elbow relative to its shoulder at the end of the last frame
+  const handPrev = new Float64Array(8); // orientation of the hands at the end of the last frame
+  const hingePrev = new Float64Array(6); // where the elbow hinges looked at the end of the last frame
+  let handValid = false;
+
+  /**
+   * A hand whose place is decided by a constraint (on the ball, on a collider) does not pass through the
+   * filter against pops: its turn is limited here. The grip wanted may change at once (the ball taken out of
+   * a dribble, a release, a save that changes hand): the hand then turns to it at HAND_RATE, and the wrist
+   * is placed for the turn the hand really has, so the palm stays where it must be.
+   */
+  /** A throwing arm whips the hand round; nothing else turns a hand that fast. */
+  const handRate = () => (ctx.p.arm === 'throw' ? HAND_RATE : HAND_RATE_CALM);
+
+  function limitTurn(i, q, o) {
+    if (!handValid || ctx.snap) return;
+    const p = i * 4;
+    const d = Math.abs(q[o] * handPrev[p] + q[o + 1] * handPrev[p + 1] + q[o + 2] * handPrev[p + 2] + q[o + 3] * handPrev[p + 3]);
+    const ang = 2 * Math.acos(Math.min(1, d));
+    const most = handRate() * ctx.dt;
+    if (ang > most) qslerp(handPrev, p, q, o, most / ang, q, o);
+  }
 
   /**
    * A wrist target the arm cannot reach from where the shoulder is: the shoulder girdle rises towards
    * it, then the trunk leans, then (first pass only) the whole body stretches up on the toes.
+   * @param {number} hips what the hips do for what is still missing: 2 = they go after the hand (at most
+   *   0.3 m per call), 1 = they do not move here, the miss is reported in ctx.need, 0 = nothing (the target
+   *   is not game truth: the hand gets as near as the arm, the shoulder and the trunk allow)
    */
-  function assist(side, tx, ty, tz, allowHip) {
+  function assist(side, tx, ty, tz, hips) {
+    const allowHip = hips === 2;
     const max = (side.upperLen + side.lowerLen) * 0.992;
     // Too close is a problem as well: an elbow does not fold flat, the shoulder has to give way.
     const min = Math.sqrt(side.upperLen * side.upperLen + side.lowerLen * side.lowerLen - 1.732 * side.upperLen * side.lowerLen) + 0.003;
@@ -60,7 +90,7 @@ export function createArms(ctx, hands) {
       for (let j = J.SPINE1; j <= J.HAND_R; j++) qmul(TMP, 0, Q, j * 4, Q, j * 4);
       fkChain(rig, Q, P, J.SPINE2, J.HAND_R);
     }
-    if (!allowHip && measure() && over > 0 && over > ctx.need[3]) { ctx.need[0] = dx * over; ctx.need[1] = dy * over; ctx.need[2] = dz * over; ctx.need[3] = over; }
+    if (hips === 1 && measure() && over > 0 && over > ctx.need[3]) { ctx.need[0] = dx * over; ctx.need[1] = dy * over; ctx.need[2] = dz * over; ctx.need[3] = over; }
     if (allowHip && measure() && over > 0) {
       const m = Math.min(over, 0.3 * k);
       hip[0] += dx * m; hip[1] += dy * m; hip[2] += dz * m;
@@ -113,7 +143,8 @@ export function createArms(ctx, hands) {
             for (let c = 0; c < 3; c++) { a.gs[c] += (a.g[c] - a.gs[c]) * m; a.fs[c] += (a.f[c] - a.fs[c]) * m; }
           }
           // The throwing hand is on a held ball at once; the helping hand joins it in a few frames.
-          a.w = ctx.snap || (held && !a.soft && i === 0) ? 1 : Math.min(1, a.w + dt / 0.08);
+          // (the other hand comes to a ball that is gathered in the time a hand takes: at 0.08 s it shot out straight and back)
+          a.w = ctx.snap || (held && !a.soft && i === 0) ? 1 : Math.min(1, a.w + dt / (held && i === 1 ? 0.15 : 0.08));
         }
         let gx = a.gs[0], gy = a.gs[1], gz = a.gs[2];
         let l = Math.sqrt(gx * gx + gy * gy + gz * gz) || 1;
@@ -150,17 +181,20 @@ export function createArms(ctx, hands) {
         }
         const fd = side.fingerDir, pn = side.palmNormal;
         qalign(fd[0], fd[1], fd[2], pn[0], pn[1], pn[2], fx, fy, fz, -gx, -gy, -gz, TMP, 4);
+        if (a.w < 1) qnlerp(Q, side.H * 4, TMP, 4, smooth(a.w), TMP, 4);
+        limitTurn(i, TMP, 4);
         qrot(TMP, 4, side.palm[0], side.palm[1], side.palm[2], V, 0);
         let wx = a.c[0] + gx * (a.R + 0.003) - V[0], wy = a.c[1] + gy * (a.R + 0.003) - V[1], wz = a.c[2] + gz * (a.R + 0.003) - V[2];
         if (a.w < 1) {
           const w = smooth(a.w);
           if (pass === 0) { a.px = P[h]; a.py = P[h + 1]; a.pz = P[h + 2]; }
           wx = lerp(a.px, wx, w); wy = lerp(a.py, wy, w); wz = lerp(a.pz, wz, w);
-          qnlerp(Q, side.H * 4, TMP, 4, w, TMP, 4);
         }
         TMP[20] = TMP[4]; TMP[21] = TMP[5]; TMP[22] = TMP[6]; TMP[23] = TMP[7];
         // (a hand marked light goes as far as its arm reaches, it does not pull the trunk along)
-        if (!a.light) assist(side, wx, wy, wz, !a.soft && (pass === 0 || ctx.legs !== 'gait'));
+        // Only a ball that is really in the hand moves the hips: a hand that waits for a ball (catch) reaches
+        // as far as a body standing on its feet can, and no further.
+        if (!a.light) assist(side, wx, wy, wz, !held ? 0 : !a.soft && (pass === 0 || ctx.legs !== 'gait') ? 2 : 1);
         solveLimb(Q, P, side.U, side.L, side.H, side.upperLen, side.lowerLen, side.elbowHinge, wx, wy, wz, 0.9995);
         if (relieveShoulder(side)) solveLimb(Q, P, side.U, side.L, side.H, side.upperLen, side.lowerLen, side.elbowHinge, wx, wy, wz, 0.9995);
         TMP[4] = TMP[20]; TMP[5] = TMP[21]; TMP[6] = TMP[22]; TMP[7] = TMP[23];
@@ -171,6 +205,7 @@ export function createArms(ctx, hands) {
         let gx = a.gx, gy = a.gy, gz = a.gz;
         const hq = side.H * 4;
         if (a.point) {
+          limitTurn(i, Q, hq);
           // The goal is for the middle of the hand: the wrist goes where the hand, turned as it is now (its
           // turn may still be blending), puts its middle on the point. The hand keeps that turn.
           const m = side.handLen * 0.85;
@@ -179,7 +214,7 @@ export function createArms(ctx, hands) {
           TMP[20] = Q[hq]; TMP[21] = Q[hq + 1]; TMP[22] = Q[hq + 2]; TMP[23] = Q[hq + 3];
         }
         const wx = lerp(a.px, gx, w), wy = lerp(a.py, gy, w), wz = lerp(a.pz, gz, w);
-        if (w > 0.5) assist(side, wx, wy, wz, pass === 0 || ctx.legs !== 'gait');
+        if (w > 0.5) assist(side, wx, wy, wz, pass === 0 || ctx.legs !== 'gait' ? 2 : 1);
         solveLimb(Q, P, side.U, side.L, side.H, side.upperLen, side.lowerLen, side.elbowHinge, wx, wy, wz, 0.9995);
         if (a.point) { Q[hq] = TMP[20]; Q[hq + 1] = TMP[21]; Q[hq + 2] = TMP[22]; Q[hq + 3] = TMP[23]; }
       }
@@ -194,7 +229,7 @@ export function createArms(ctx, hands) {
             if (a.on || a.w > 0) { Q[hq] = TMP[20]; Q[hq + 1] = TMP[21]; Q[hq + 2] = TMP[22]; Q[hq + 3] = TMP[23]; }
           }
         }
-        settleWrist(side, a);
+        settleWrist(side, a, i);
         a.live = a.on;
       }
     }
@@ -204,7 +239,7 @@ export function createArms(ctx, hands) {
    * Wrist anatomy: the turn of the hand about the forearm axis is made by the forearm (pronation,
    * supination), and what is left at the wrist is limited to what a wrist can bend.
    */
-  function settleWrist(side, a) {
+  function settleWrist(side, a, i) {
     const l = side.L * 4, h = side.H * 4;
     const d = side.lowerDir;
     // Captured elbows sometimes fold further than this body can (thicker arms): open them to 150 degrees.
@@ -232,7 +267,13 @@ export function createArms(ctx, hands) {
     else if (tw - a.twRaw < -Math.PI && tw + 2 * Math.PI < 3.9) tw += 2 * Math.PI;
     a.twRaw = tw;
     const want = clamp(tw * 0.9, -1.35, 1.35);
-    a.tw = ctx.snap ? want : a.tw + (want - a.tw) * (1 - damp(0.035, ctx.dt));
+    // The forearm turns towards it at the speed a forearm turns (this runs more than once in a frame: every
+    // run starts from the turn shown in the previous frame). A grip that changes at once (the ball taken from
+    // a dribble, a release, the other solution of a hand turned half way round) used to turn it 100 degrees
+    // in one frame.
+    if (a.twF !== ctx.frame) { a.twF = ctx.frame; a.tw0 = a.tw; }
+    const most = TWIST_RATE * ctx.dt;
+    a.tw = ctx.snap ? want : a.tw0 + clamp((want - a.tw0) * (1 - damp(0.035, ctx.dt)), -most, most);
     tw = a.tw;
     if (Math.abs(tw) > 1e-3) {
       qaxis(V[0], V[1], V[2], tw, TMP, 4);
@@ -262,6 +303,24 @@ export function createArms(ctx, hands) {
       }
       Q[h] = TMP[4]; Q[h + 1] = TMP[5]; Q[h + 2] = TMP[6]; Q[h + 3] = TMP[7];
     }
+    // The limit of the wrist has two sides for a grip that asks for half a turn, and the side can change from
+    // one frame to the next (an over-arm throw as the arm straightens): the hand that results turns no
+    // faster than a hand, like the grip itself, and the palm stays on the ball.
+    if (a.on && a.w >= 1 && handValid && !ctx.snap) {
+      const p = i * 4;
+      const dq = Math.abs(Q[h] * handPrev[p] + Q[h + 1] * handPrev[p + 1] + Q[h + 2] * handPrev[p + 2] + Q[h + 3] * handPrev[p + 3]);
+      const ang = 2 * Math.acos(Math.min(1, dq));
+      const most = handRate() * ctx.dt;
+      if (ang > most * 1.001) {
+        qslerp(handPrev, p, Q, h, most / ang, TMP, 4);
+        qrot(TMP, 4, side.palm[0], side.palm[1], side.palm[2], V, 3);
+        const pn = side.palmNormal;
+        qrot(TMP, 4, -pn[0], -pn[1], -pn[2], V, 6);
+        const rr = a.R + 0.003;
+        solveLimb(Q, P, side.U, side.L, side.H, side.upperLen, side.lowerLen, side.elbowHinge, a.c[0] + V[6] * rr - V[3], a.c[1] + V[7] * rr - V[4], a.c[2] + V[8] * rr - V[5], 0.9995);
+        Q[h] = TMP[4]; Q[h + 1] = TMP[5]; Q[h + 2] = TMP[6]; Q[h + 3] = TMP[7];
+      }
+    }
   }
 
   /**
@@ -283,8 +342,34 @@ export function createArms(ctx, hands) {
     qx -= ax * t; qy -= ay * t; qz -= az * t;
     const el = Math.sqrt(ex * ex + ey * ey + ez * ez);
     const ql = Math.sqrt(qx * qx + qy * qy + qz * qz);
-    // A straight arm has no swivel to keep, and neither has an arm whose line has swung right round.
-    if (el < 0.05 * k || ql < 0.09 * k) return false;
+    // A straight arm has no elbow out of its line to keep, and neither has an arm whose line has swung right
+    // round: what is kept then is the side the elbow hinge looks to. (The solver is free to choose it anew in
+    // every frame for an arm that is nearly straight, and the arm then turned about its own length by more
+    // than 100 degrees in one frame: an over-arm throw as the arm straightens.)
+    if (el < 0.05 * k || ql < 0.09 * k) {
+      if (!handValid) return false;
+      const hg = side.elbowHinge;
+      qrot(Q, side.U * 4, hg[0], hg[1], hg[2], V, 0);
+      t = V[0] * ax + V[1] * ay + V[2] * az;
+      const hx = V[0] - ax * t, hy = V[1] - ay * t, hz = V[2] - az * t;
+      let px = hingePrev[i * 3], py = hingePrev[i * 3 + 1], pz = hingePrev[i * 3 + 2];
+      t = px * ax + py * ay + pz * az;
+      px -= ax * t; py -= ay * t; pz -= az * t;
+      const hl = Math.sqrt(hx * hx + hy * hy + hz * hz), pl = Math.sqrt(px * px + py * py + pz * pz);
+      if (hl < 0.4 || pl < 0.4) return false; // the line itself has swung: nothing to compare
+      const turn = Math.atan2(((hy * pz - hz * py) * ax + (hz * px - hx * pz) * ay + (hx * py - hy * px) * az) / (hl * pl), (hx * px + hy * py + hz * pz) / (hl * pl));
+      const most = SWIVEL_RATE * ctx.dt;
+      if (Math.abs(turn) <= most) return false;
+      const loose = !(a.on || a.w > 0);
+      if (loose) qmulConjA(Q, side.L * 4, Q, side.H * 4, TMP, 0);
+      qaxis(ax, ay, az, turn - Math.sign(turn) * most, TMP, 8);
+      qmul(TMP, 8, Q, side.U * 4, Q, side.U * 4);
+      qmul(TMP, 8, Q, side.L * 4, Q, side.L * 4);
+      qrot(TMP, 8, P[e] - P[s], P[e + 1] - P[s + 1], P[e + 2] - P[s + 2], V, 0);
+      P[e] = P[s] + V[0]; P[e + 1] = P[s + 1] + V[1]; P[e + 2] = P[s + 2] + V[2];
+      if (loose) qmul(Q, side.L * 4, TMP, 0, Q, side.H * 4);
+      return true;
+    }
     const c = (ex * qx + ey * qy + ez * qz) / (el * ql);
     const sn = ((ey * qz - ez * qy) * ax + (ez * qx - ex * qz) * ay + (ex * qy - ey * qx) * az) / (el * ql);
     const ang = Math.abs(Math.atan2(sn, c));
@@ -300,9 +385,13 @@ export function createArms(ctx, hands) {
   /** Call once at the end of a frame. */
   function remember() {
     for (let i = 0; i < 2; i++) {
-      const s = hands[i].U * 3, e = hands[i].L * 3;
+      const s = hands[i].U * 3, e = hands[i].L * 3, h = hands[i].H * 4;
       elbowPrev[i * 3] = P[e] - P[s]; elbowPrev[i * 3 + 1] = P[e + 1] - P[s + 1]; elbowPrev[i * 3 + 2] = P[e + 2] - P[s + 2];
+      handPrev[i * 4] = Q[h]; handPrev[i * 4 + 1] = Q[h + 1]; handPrev[i * 4 + 2] = Q[h + 2]; handPrev[i * 4 + 3] = Q[h + 3];
+      const hg = hands[i].elbowHinge;
+      qrot(Q, hands[i].U * 4, hg[0], hg[1], hg[2], hingePrev, i * 3);
     }
+    handValid = true;
   }
 
   return { constrain, remember };

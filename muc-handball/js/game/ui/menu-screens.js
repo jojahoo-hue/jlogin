@@ -236,13 +236,13 @@ export function buildLoading() {
     name: 'loading',
     node,
     focus: null,
-    /** @param {number} progress 0..1 @param {string} [text] */
+    /** @param {number} progress 0..1 @param {string} [text] a key of STRINGS.loading.steps, or ready-made text */
     set(progress, text) {
       const p = Math.max(0, Math.min(1, Number(progress) || 0));
       fill.style.transform = `scaleX(${p})`;
       pct.textContent = `${Math.round(p * 100)}\u00a0%`;
       node.querySelector('.mh-load-bar').setAttribute('aria-valuenow', String(Math.round(p * 100)));
-      label.textContent = text || L.default;
+      label.textContent = (typeof text === 'string' && Object.prototype.hasOwnProperty.call(L.steps, text) ? L.steps[text] : text) || L.default;
     },
     nextTip() {
       tipIndex = (tipIndex + 1) % L.tips.length;

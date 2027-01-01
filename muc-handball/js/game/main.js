@@ -9,13 +9,16 @@
 import { detectQuality } from './render/pipeline.js';
 import { createHud, createMenus, createControls, createAudio, STRINGS } from './ui/index.js';
 import { EVT, PHASE, QUALITY, makeRoster } from './sim/contracts.js';
-import { createWorld } from './world.js';
-import { createDirector, chooseReplayCamera } from './camera.js';
+import { createWorld, describeError } from './world.js';
+import { createDirector, chooseReplayCamera, broadcastView } from './camera.js';
 import { createTape, createReplayClock } from './replay.js';
 import { createSession, DT } from './session.js';
 import { createStepper, createGovernor } from './timing.js';
 import { installDebug } from './debug.js';
-import { RESULT_DELAY, CANVAS_STYLE, nextFrame, sanitizeChoice, rememberedCategory, crowdBump } from './options.js';
+import { promptSnapshot } from './snapshots.js';
+import { createImmersive } from './immersive.js';
+import { createNotice } from './notice.js';
+import { RESULT_DELAY, CANVAS_STYLE, LOAD_STALL_MS, NOTICE, nextFrame, sanitizeChoice, rememberedCategory, meteredConnection, crowdBump } from './options.js';
 
 /**
  * Starts the game inside `container` (a positioned, sized element that the game fills).
@@ -48,7 +51,8 @@ export async function launchGame(container, options = {}) {
     matches: 0, token: 0, crowd: 0.3, crowdBump: 0,
     inputOverride: null, cameraOverride: null, bot: null,
     dirty: true, ready: false, raf: 0, lastNow: 0, frames: 0, resultShown: false, penaltyRole: '', shown: null, introLive: false,
-    lookName: 'court', scorer: -1, scorerView: { x: 0, y: 1.1, z: 0, vx: 0, vy: 0, vz: 0, holder: -1 },
+    lookName: 'court', scorer: -1,
+    rebuilding: false, rebuildAgain: false, wantQuality: '', pendingStart: null, load: null, touched: false, preloadCategory: '',
   };
 
   // ---- DOM ------------------------------------------------------------------------------------
@@ -69,21 +73,26 @@ export async function launchGame(container, options = {}) {
 
   // ---- UI -------------------------------------------------------------------------------------
   const menus = createMenus(container, {
-    onStart: (o) => { if (G.state === 'menu') startMatch(sanitizeChoice(o)); },
+    // "Jouer" is the visitor's gesture: the moment a phone may go fullscreen and turn to landscape.
+    onStart: (o) => { if (G.state === 'menu') { immersive.enter(); startMatch(sanitizeChoice(o)); } },
     onResume: () => setPaused(false),
-    onRestart: () => { if (G.session || G.state === 'result') { menus.hide(); startMatch(G.choice); } },
-    onQuit: () => { if (typeof options.onExit === 'function') options.onExit(); else if (G.state !== 'menu') toMenu(); },
+    onRestart: () => { if (G.session || G.state === 'result') { immersive.enter(); menus.hide(); startMatch(G.choice); } },
+    onQuit: () => { if (typeof options.onExit === 'function') { immersive.leave(); options.onExit(); } else if (G.state !== 'menu') toMenu(); },
     onMenu: () => toMenu(),
-    onJoin: (result) => { if (typeof options.onJoin === 'function') options.onJoin(result); else console.info('[game] onJoin', result && result.score); },
+    onJoin: (result) => { immersive.leave(); if (typeof options.onJoin === 'function') options.onJoin(result); else console.info('[game] onJoin', result && result.score); },
     onSettings: (s) => applySettings(s),
   });
   const settings = menus.getSettings();
   const audio = createAudio();
   audio.setMuted(!settings.sound);
+  const immersive = createImmersive(container);
+  const notice = createNotice(container);
   let hud = null;
   let controls = null;
-  const loadingLabel = STRINGS.loading.default;
-  menus.showLoading(0.04, loadingLabel);
+  /** Label of a loading step: a key of STRINGS.loading.steps when the UI has it, its generic label otherwise. */
+  const step = (key) => (STRINGS.loading.steps && STRINGS.loading.steps[key] ? key : STRINGS.loading.default);
+  const words = (key) => (STRINGS.notice && STRINGS.notice[key]) || NOTICE[key];
+  menus.showLoading(0.04, step('venue'));
 
   const governor = createGovernor({
     apply: (s) => {
@@ -143,7 +152,9 @@ export async function launchGame(container, options = {}) {
     G.director = createDirector({ camera: world.pipeline.camera, anchors: world.venue.anchors, sun: world.venue.sun });
     governor.reset();
     resize();
-    await world.venue.ready;
+    // The boards wait for their font and repaint by themselves when it comes: a font that stalls
+    // must not keep the game on its loading screen.
+    await Promise.race([world.venue.ready, new Promise((r) => { setTimeout(r, 2500); })]).catch((e) => console.warn('[game] venue', describeError(e)));
     return world;
   }
 
@@ -155,55 +166,93 @@ export async function launchGame(container, options = {}) {
     canvas = null;
   }
 
-  /** A lost WebGL context or a new quality tier: build everything again on a fresh canvas. */
-  async function rebuildWorld(quality, attempt = 0) {
-    const token = ++G.token;
-    const state = G.state;
+  const contextGone = (world) => { try { return world.pipeline.renderer.getContext().isContextLost(); } catch (e) { return true; } };
+
+  /**
+   * A lost WebGL context or a new quality tier: build everything again on a fresh canvas. One
+   * rebuild runs at a time. Whatever happens meanwhile (another quality choice, the context lost
+   * again, the visitor asking for the menu or for a new match) is remembered and served when the
+   * world is back: the rebuild never depends on the match flow, and G.lost always ends false.
+   * @param {string} [quality] the tier wanted; omitted: the tier wanted so far
+   */
+  async function rebuildWorld(quality) {
+    if (quality) G.wantQuality = quality;
     G.lost = true;
-    dropWorld();
-    try {
-      const world = await buildWorld(quality);
-      if (!world || token !== G.token) return;
-      if (G.session) {
-        await world.loadAthletes({ category: G.session.options.category, roster: G.session.roster, key: G.session.rosterKey, prefer: debug.athletes });
-        if (token !== G.token || G.destroyed) return;
-        G.tape = createTape({ poseSize: world.poseSize });
-        world.setCastVisible(true);
-        if (G.replay) endReplay();
-      }
-      await world.precompile();
-      if (token !== G.token || G.destroyed) return;
-      G.lost = false;
-      if (state === 'loading' || state === 'boot') { toMenu(); return; } // the match being loaded is gone
-      G.state = state === 'replay' ? 'play' : state;
-      enterCamera(true);
-      if (G.session) world.present(G.session.latest, 0);
-      G.dirty = true;
-      if (!G.session && G.state === 'menu') preload();
-    } catch (e) {
-      if (attempt < 2 && !G.destroyed) {
-        await new Promise((r) => { setTimeout(r, 700 * (attempt + 1)); });
-        if (token === G.token && !G.destroyed) await rebuildWorld(quality, attempt + 1);
-        return;
-      }
-      console.error('[game] the 3D scene could not be rebuilt', e);
-      if (typeof options.onExit === 'function') options.onExit();
+    if (G.rebuilding) { G.rebuildAgain = true; return; }
+    G.rebuilding = true;
+    if (G.state === 'loading' && !G.pendingStart) {
+      // The match being loaded starts again on the new world (same match: same seed).
+      G.pendingStart = G.choice;
+      G.matches = Math.max(0, G.matches - 1);
     }
+    G.token++; // whatever the old world was loading is void
+    endLoadWatch();
+    let failures = 0;
+    let rounds = 0;
+    let world = null;
+    for (;;) {
+      G.rebuildAgain = false;
+      dropWorld();
+      const wanted = G.wantQuality || resolveQuality();
+      try {
+        world = await buildWorld(wanted);
+        if (!world || G.destroyed) { G.rebuilding = false; return; }
+        const s = G.session;
+        if (s && !G.rebuildAgain) await world.loadAthletes({ category: s.options.category, roster: s.roster, key: s.rosterKey, prefer: debug.athletes });
+        if (!G.destroyed && !G.rebuildAgain) await world.precompile();
+        if (G.destroyed) { G.rebuilding = false; return; }
+        // A second loss of the context, or another tier chosen, while this world was being built.
+        if ((G.rebuildAgain || contextGone(world) || wanted !== G.wantQuality) && ++rounds < 6) continue;
+        if (contextGone(world)) throw new Error('the WebGL context keeps being lost');
+        break;
+      } catch (e) {
+        if (G.destroyed) { G.rebuilding = false; return; }
+        if (++failures > 2) {
+          G.rebuilding = false;
+          console.error('[game] the 3D scene could not be rebuilt', e);
+          if (typeof options.onExit === 'function') { immersive.leave(); options.onExit(); }
+          return;
+        }
+        await new Promise((r) => { setTimeout(r, 700 * failures); });
+        if (G.destroyed) { G.rebuilding = false; return; }
+      }
+    }
+    G.rebuilding = false;
+    G.lost = false;
+    if (G.pendingStart) {
+      const choice = G.pendingStart;
+      G.pendingStart = null;
+      startMatch(choice);
+      return;
+    }
+    if (G.state === 'loading' || G.state === 'boot') { toMenu(); return; }
+    if (G.session) {
+      // The match goes on where it was; a replay in progress is dropped with its tape.
+      G.tape = createTape({ poseSize: world.poseSize });
+      if (world.athletes.length === 14) world.setCastVisible(true);
+      if (G.replay) endReplay();
+      world.present(G.session.latest, 0);
+    }
+    syncCloseUps();
+    enterCamera(true);
+    G.dirty = true;
+    if (!G.session && G.state === 'menu') preload();
   }
 
   function onContextLost(event) {
     event.preventDefault();
-    if (G.destroyed || G.lost || !G.world) return;
-    const quality = G.world.quality;
+    if (G.destroyed || !G.world) return;
+    if (G.rebuilding) { G.rebuildAgain = true; return; } // the world being built has lost its context too
+    if (G.lost) return;
     G.lost = true;
-    setTimeout(() => { if (!G.destroyed) rebuildWorld(quality); }, 350);
+    setTimeout(() => { if (!G.destroyed) rebuildWorld(); }, 350);
   }
 
   function applySettings(s) {
     audio.setMuted(!s.sound);
-    if (!G.world || G.lost) return;
+    if (!G.world && !G.rebuilding) return;
     const quality = resolveQuality(s.quality === 'auto' ? undefined : s.quality);
-    if (quality !== G.world.quality) rebuildWorld(quality);
+    if (quality !== G.wantQuality) rebuildWorld(quality);
   }
 
   // ---- cameras --------------------------------------------------------------------------------
@@ -232,45 +281,123 @@ export async function launchGame(container, options = {}) {
     if (!s) return {};
     const snap = G.shown || s.latest;
     const m = snap.match;
-    const view = { ball: snap.ball, dir: m.possession >= 0 ? m.dir[m.possession] : 0 };
-    if (m.phase === PHASE.GOAL && G.scorer >= 0) {
-      // The ball lies in the net: the picture belongs to the scorer.
-      const p = snap.players[G.scorer];
-      G.scorerView.x = p.x; G.scorerView.z = p.z; G.scorerView.vx = p.vx; G.scorerView.vz = p.vz; G.scorerView.holder = p.id;
-      view.ball = G.scorerView;
-      view.dir = 0;
-    }
+    const view = broadcastView(snap, G.scorer);
     if (G.state === 'result') {
+      // The team that won has the picture (the home team after a draw).
+      const first = m.score[1] > m.score[0] ? 8 : 1;
       let x = 0;
       let z = 0;
-      for (let i = 1; i < 7; i++) { x += snap.players[i].x; z += snap.players[i].z; }
+      for (let i = first; i < first + 6; i++) { x += snap.players[i].x; z += snap.players[i].z; }
       view.subject = { x: x / 6, y: 1.2, z: z / 6 };
       view.players = snap.players;
     }
     return view;
   }
 
+  /** Close-up states (intro cuts, replays, result scene, 7 m views) show the finest bodies near the lens. */
+  function syncCloseUps() {
+    if (!G.world) return;
+    const s = G.session;
+    G.world.setCloseUps(!!s && ((G.state === 'intro' && !G.introLive) || G.state === 'replay' || G.state === 'result' || (G.state === 'play' && s.options.mode === 'penalties')));
+  }
+
   // ---- match ----------------------------------------------------------------------------------
-  /** Loads the bodies of the next match while the visitor reads the menu. */
+  /**
+   * Loads the bodies of the next match while the visitor reads the menu: the team chosen in the
+   * menu (it follows a change of team at once). On a first visit this is a guess: it is not made
+   * on a connection that the browser reports as metered or slow.
+   */
   function preload() {
-    if (!G.world || G.session || debug.preload === false) return;
-    const category = rememberedCategory();
+    if (!G.world || G.lost || G.session || G.state !== 'menu' || debug.preload === false) return;
+    if (G.matches === 0 && !G.touched && meteredConnection()) return;
+    const category = G.matches > 0 && !G.touched ? G.choice.category : rememberedCategory(menus);
+    if (G.preloadCategory && G.preloadCategory !== category) G.world.abandonLoading(); // the other team's bodies are not waited for
+    G.preloadCategory = category;
     const seed = baseSeed + G.matches;
     const token = G.token;
     G.world.loadAthletes({ category, roster: makeRoster(category, seed), key: `${category}:${seed}`, prefer: debug.athletes })
       .then(() => {
-        if (token !== G.token || G.destroyed || G.state !== 'menu' || !G.world) return;
+        if (token !== G.token || G.destroyed || G.state !== 'menu' || !G.world || G.lost || G.world.athleteKey.indexOf(`${category}:${seed}|`) !== 0) return;
         // The teams wait at their throw-off places behind the menu.
         G.preview = createSession({ ...G.choice, category, seed, teams, demo: true }).latest;
         G.world.setCastVisible(true);
         return G.world.precompile();
       })
-      .catch((e) => console.warn('[game] preload', e));
+      .catch((e) => console.warn('[game] preload:', describeError(e)));
+  }
+
+  /** A tap in the main menu: the team shown as chosen is now the visitor's own choice. */
+  function onMenuClick() {
+    if (G.state !== 'menu' || G.destroyed) return;
+    G.touched = true;
+    setTimeout(() => { if (G.state === 'menu' && !G.destroyed && rememberedCategory(menus) !== G.preloadCategory) { G.preview = null; if (G.world) G.world.setCastVisible(false); preload(); } }, 0);
+  }
+  container.addEventListener('click', onMenuClick);
+
+  // ---- a match that is loading: signs of life, a way back, a limit ------------------------------
+  function endLoadWatch() {
+    const w = G.load;
+    G.load = null;
+    notice.hideBack();
+    if (!w) return;
+    clearInterval(w.timer);
+    if (w.observer) { try { w.observer.disconnect(); } catch (e) { /* gone */ } }
+  }
+
+  const stallMs = debug.stall > 0 ? debug.stall : LOAD_STALL_MS;
+  function beginLoadWatch(token) {
+    endLoadWatch();
+    const now = performance.now();
+    const w = { token, start: now, last: now, tick: now, shown: 0.1, real: false, timer: 0, observer: null };
+    // Every file that arrives is a sign of life, whatever the loaders report themselves.
+    try {
+      w.observer = new PerformanceObserver(() => { w.last = performance.now(); });
+      w.observer.observe({ type: 'resource' });
+    } catch (e) { w.observer = null; }
+    w.timer = setInterval(() => {
+      if (G.load !== w) return;
+      if (token !== G.token || G.state !== 'loading' || G.destroyed) { endLoadWatch(); return; }
+      const t = performance.now();
+      if (t - w.tick > 2000) w.last += t - w.tick; // the page slept (tab hidden, phone locked): not a stall
+      w.tick = t;
+      if (t - w.start > 1500) notice.showBack(words('back'), cancelLoading);
+      if (!w.real && w.shown < 0.33) {
+        // The files are on their way and the loaders say nothing yet: the bar creeps, so that
+        // the screen is seen to live (real progress takes over from 36 %).
+        w.shown += (0.34 - w.shown) * 0.03;
+        menus.showLoading(w.shown, step('teams'));
+      }
+      if (t - w.last > stallMs) failMatch(new Error(`nothing arrived for ${Math.round(stallMs / 1000)} s`), token);
+    }, 250);
+    G.load = w;
+  }
+
+  /** The visitor's way out of a match that is loading ("Retour", Escape). The download goes on as the menu's preload. */
+  function cancelLoading() {
+    if (G.state !== 'loading' || !G.load || G.destroyed) return;
+    if (performance.now() - G.load.last > 8000 && G.world) G.world.abandonLoading(); // it looks stuck: the next try starts afresh
+    toMenu();
+  }
+  function onLoadingKey(e) {
+    if (e.key === 'Escape' && G.state === 'loading' && G.load) { e.preventDefault(); cancelLoading(); }
+  }
+  window.addEventListener('keydown', onLoadingKey);
+
+  /** The match cannot start (a file is missing, the download stalled): back to the menu, and say so. */
+  function failMatch(e, token = G.token) {
+    if (token !== G.token || G.destroyed) return;
+    console.error(`[game] the match could not start: ${describeError(e)}`);
+    if (G.world) G.world.abandonLoading();
+    toMenu({ preload: false });
+    notice.showMessage(words('loadFailed'), 90000); // it stays until the visitor tries again
   }
 
   async function startMatch(choice) {
-    if (G.destroyed || !G.world) return;
+    if (G.destroyed || (!G.world && !G.lost)) return;
     const token = ++G.token;
+    endLoadWatch();
+    notice.hideMessage();
+    notice.setTag('');
     G.choice = choice;
     G.state = 'loading';
     G.stateTime = 0;
@@ -278,10 +405,20 @@ export async function launchGame(container, options = {}) {
     G.session = G.shown = G.replay = null;
     G.resultShown = G.introLive = G.paused = false;
     G.scorer = -1;
+    G.pendingStart = null;
+    // Nothing of the match before (a replay cut short by "Recommencer") may leak into this one:
+    // neither its depth of field, nor its captions and goal splash (their timers are wall-clock).
+    if (G.world) { G.world.pipeline.setDepthOfField({ enabled: false }); G.world.setCloseUps(false); }
+    if (hud && G.matches > 0) {
+      hud.dispose();
+      hud = createHud(container, { teams, kits: club.kits });
+    }
     audio.unlock();
     audio.resume();
-    menus.showLoading(0.1, loadingLabel);
+    menus.showLoading(0.1, step('teams'));
     if (hud) hud.setVisible(false);
+    if (controls) { controls.setContext('none'); controls.setSkippable(false); }
+    if (G.lost) { G.pendingStart = choice; return; } // the world is being rebuilt: it starts this match when it is back
     const seed = baseSeed + G.matches;
     G.matches++;
     let bot = null;
@@ -294,25 +431,32 @@ export async function launchGame(container, options = {}) {
     }
     if (token !== G.token || G.destroyed) return;
     const session = createSession({ ...choice, seed, teams }, { bot });
+    beginLoadWatch(token);
     try {
+      if (G.preloadCategory && G.preloadCategory !== session.options.category) G.world.abandonLoading();
+      G.preloadCategory = session.options.category;
       await G.world.loadAthletes({
         category: session.options.category, roster: session.roster, key: session.rosterKey, prefer: debug.athletes,
-        onProgress: (v) => { if (token === G.token && G.state === 'loading') menus.showLoading(0.1 + 0.75 * v, loadingLabel); },
+        onProgress: (v) => {
+          if (token !== G.token || G.state !== 'loading') return;
+          if (G.load) { G.load.last = performance.now(); G.load.real = true; }
+          menus.showLoading(Math.max(G.load ? G.load.shown : 0, 0.1 + 0.75 * v), step('teams'));
+        },
       });
       if (token !== G.token || G.destroyed) return;
       G.world.setCastVisible(true);
       G.world.present(session.latest, 0, { markers: false });
-      menus.showLoading(0.9, loadingLabel);
+      menus.showLoading(0.9, step('warmup'));
       await nextFrame();
       if (token !== G.token || G.destroyed) return;
       await G.world.precompile();
     } catch (e) {
-      if (token !== G.token || G.destroyed) return;
-      console.error('[game] the match could not start', e);
-      toMenu();
+      failMatch(e, token);
       return;
     }
     if (token !== G.token || G.destroyed) return;
+    endLoadWatch();
+    immersive.awake(true);
     G.session = session;
     G.shown = session.latest;
     G.tape = createTape({ poseSize: G.world.poseSize });
@@ -323,7 +467,7 @@ export async function launchGame(container, options = {}) {
     const skipIntro = session.options.mode === 'penalties' || debug.intro === false || debug.t > 0;
     G.state = skipIntro ? 'play' : 'intro';
     G.stateTime = 0;
-    G.world.setCloseUps(!skipIntro);
+    syncCloseUps();
     hud.setVisible(skipIntro);
     controls.setContext('none');
     controls.setSkippable(!skipIntro);
@@ -348,14 +492,20 @@ export async function launchGame(container, options = {}) {
     for (let i = 0; i < shown; i++) advance(DT, true);
   }
 
-  function toMenu() {
+  function toMenu(opts = {}) {
     G.token++;
+    endLoadWatch();
+    notice.hideMessage();
+    notice.setTag('');
+    immersive.awake(false);
     G.session = null;
     G.replay = null;
     G.shown = null;
+    G.pendingStart = null;
     G.state = 'menu';
     G.stateTime = 0;
     G.paused = false;
+    G.touched = false;
     audio.resume();
     if (hud) hud.setVisible(false);
     if (controls) { controls.setContext('none'); controls.setSkippable(false); }
@@ -366,7 +516,7 @@ export async function launchGame(container, options = {}) {
     }
     enterCamera(true);
     menus.showMain(G.matches > 0 ? { mode: G.choice.mode, category: G.choice.category, difficulty: G.choice.difficulty, halfSeconds: G.choice.halfSeconds } : undefined);
-    preload();
+    if (opts.preload !== false) preload();
     G.dirty = true;
   }
 
@@ -398,13 +548,16 @@ export async function launchGame(container, options = {}) {
     const from = Math.max(range.start + 0.02, r.releaseTime - 1.5);
     const to = Math.min(range.end, r.goalTime + 0.6);
     if (to - from < 0.9 || G.tape.count < 8) return false;
+    const path = []; // where the ball goes: the seat is judged on everything it will have to follow
+    for (let t = from; t <= to; t += 0.1) { const b = G.tape.ballAt(t); path.push({ x: b.x, y: b.y, z: b.z }); }
     const camera = chooseReplayCamera({
-      anchors: G.world.venue.anchors, sun: G.world.venue.sun, side: r.side, shooter: r.shooter, players: r.players, shooterId: r.shooterId, variety: r.index + (debug.rcam | 0),
+      anchors: G.world.venue.anchors, sun: G.world.venue.sun, side: r.side, shooter: r.shooter, players: r.players, shooterId: r.shooterId, variety: r.index + (debug.rcam | 0), path,
     });
     G.replay = { clock: createReplayClock({ from, to, slowFrom: r.releaseTime - 0.3, speed: 0.75, slowSpeed: 0.34 }), camera, info: r };
     G.state = 'replay';
     G.stateTime = 0;
-    G.world.setCloseUps(true);
+    syncCloseUps();
+    notice.setTag(STRINGS.hud.replay || '');
     hud.setVisible(false);
     controls.setContext('none');
     controls.setSkippable(true);
@@ -417,7 +570,8 @@ export async function launchGame(container, options = {}) {
     G.replay = null;
     G.state = 'play';
     G.stateTime = 0;
-    G.world.setCloseUps(false);
+    syncCloseUps();
+    notice.setTag('');
     G.world.pipeline.setDepthOfField({ enabled: false });
     hud.setVisible(true);
     controls.setSkippable(false);
@@ -459,7 +613,7 @@ export async function launchGame(container, options = {}) {
       const running = G.state !== 'intro' || d.introOnCourt;
       if (G.state === 'intro' && running && !G.introLive) {
         G.introLive = true;
-        world.setCloseUps(false);
+        syncCloseUps();
         hud.setVisible(true);
         controls.setSkippable(false);
       }
@@ -473,12 +627,13 @@ export async function launchGame(container, options = {}) {
       G.shown = snap;
       world.present(snap, dt, { markers: G.state === 'play' || (G.state === 'intro' && running) });
       if (running) world.capture(G.tape, snap.time, snap.ball);
-      hud.update(s.latest);
-      if (G.state !== 'result') controls.setContext(running ? s.latest.user.context : 'none');
+      const told = promptSnapshot(s.latest);
+      hud.update(told);
+      if (G.state !== 'result') controls.setContext(running ? told.user.context : 'none');
       if (G.state === 'intro' && d.introDone) {
         G.state = 'play';
         G.introLive = false;
-        world.setCloseUps(false);
+        syncCloseUps();
         hud.setVisible(true);
         controls.setSkippable(false);
         enterCamera(false);
@@ -494,7 +649,7 @@ export async function launchGame(container, options = {}) {
         if (s.finished && G.state === 'play') {
           G.state = 'result';
           G.stateTime = 0;
-          world.setCloseUps(true);
+          syncCloseUps();
           controls.setContext('none');
           enterCamera(true);
         }
@@ -533,7 +688,8 @@ export async function launchGame(container, options = {}) {
     const dt = Math.min(0.25, raw);
     G.lastNow = now;
     if (G.hidden || G.lost || !G.world) return;
-    const still = G.paused || G.blocked || frozen;
+    // A phone held upright hides the match behind the rotate hint: the match waits. The menus stay alive.
+    const still = G.paused || frozen || (G.blocked && (inMatch() || G.state === 'result'));
     if (still) {
       if (G.dirty && !G.lost) { if (G.director) G.director.update(0, cameraView()); draw(0); }
       return;
@@ -554,8 +710,13 @@ export async function launchGame(container, options = {}) {
     window.removeEventListener('resize', resize);
     window.removeEventListener('orientationchange', resize);
     document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('keydown', onLoadingKey);
+    container.removeEventListener('click', onMenuClick);
+    endLoadWatch();
     detach();
     G.session = null;
+    immersive.dispose();
+    notice.dispose();
     if (controls) controls.dispose();
     if (hud) hud.dispose();
     menus.dispose();
@@ -569,9 +730,10 @@ export async function launchGame(container, options = {}) {
   try {
     await nextFrame(); // let the loading screen paint before the heavy work
     if (G.destroyed) return { destroy };
-    const world = await buildWorld(resolveQuality(settings.quality === 'auto' ? undefined : settings.quality));
+    G.wantQuality = resolveQuality(settings.quality === 'auto' ? undefined : settings.quality);
+    const world = await buildWorld(G.wantQuality);
     if (!world) return { destroy };
-    menus.showLoading(0.6, loadingLabel);
+    menus.showLoading(0.6, step('lights'));
     await nextFrame();
     await world.precompile();
     if (G.destroyed) return { destroy };

@@ -2,6 +2,7 @@
 // the stick rotated into world axes, the fixed-step clock, the frame-time governor, the replay tape
 // and the match session (events, replays, half-turned shoot-out).
 import test from 'node:test';
+import { promptSnapshot } from '../js/game/snapshots.js';
 import assert from 'node:assert/strict';
 import { lerpAngle, lerpPhase, makeBlend, blendSnapshots, turnSnapshot, turnEvent, stickToInput, makeResult } from '../js/game/snapshots.js';
 import { createStepper, createGovernor, GOVERNOR_LADDER } from '../js/game/timing.js';
@@ -115,7 +116,9 @@ test('the governor steps down fast, climbs back carefully and ignores stalls', (
   assert.equal(g.level(), 1);
   assert.ok(t > 0.6 && t < 3.5, `steps down after about a second of slow frames (${t.toFixed(2)} s)`);
   assert.deepEqual(applied[applied.length - 1], g.setting());
-  for (let i = 0; i < 35 * 60; i++) g.sample(1 / 35);
+  // a machine that every step makes faster, but never fast enough, ends at the bottom of the ladder
+  const cost = [60, 52, 46, 40, 36, 32, 29];
+  for (let i = 0; i < 40 * 60; i++) g.sample(cost[g.level()] / 1000);
   assert.equal(g.level(), GOVERNOR_LADDER.length - 1, 'a slow machine ends at the bottom of the ladder');
   assert.equal(g.setting().reflection, 0);
   assert.ok(g.setting().scale >= 0.5);
@@ -145,6 +148,45 @@ function fakeAthlete(id) {
     value: 0,
   };
 }
+
+test('the governor gives the picture back when a lower resolution buys nothing', () => {
+  // Display-locked frame intervals of a device whose frame costs cost(level) milliseconds.
+  const run = (costAt, seconds, vsync = 1000 / 60, options = {}) => {
+    const g = createGovernor(options);
+    let t = 0;
+    let lowest = 0;
+    while (t < seconds) {
+      const ms = Math.max(vsync, Math.ceil(costAt(g.level(), t) / vsync - 1e-9) * vsync);
+      g.sample(ms / 1000);
+      t += ms / 1000;
+      lowest = Math.max(lowest, g.level());
+    }
+    return { g, lowest };
+  };
+  // iOS Low Power Mode: the browser shows 30 frames per second whatever a frame costs.
+  let r = run(() => 6, 120, 1000 / 30);
+  assert.equal(r.g.level(), 0, 'a 30 fps cap keeps the full resolution');
+  assert.ok(r.lowest <= 3, `the trial descent is short (down to level ${r.lowest})`);
+  assert.equal(r.g.setting().scale, 1);
+  assert.equal(r.g.setting().reflection, 1);
+  assert.ok(r.g.state().held && r.g.state().changes <= 4, `and it is not tried again and again (${r.g.state().changes} changes)`);
+  // A phone limited by its processor: 25 ms at every level.
+  r = run(() => 25, 120);
+  assert.equal(r.g.level(), 0, 'a CPU-bound phone keeps the full resolution');
+  // A phone limited by its graphics chip still gets its cheaper settings, and stays there.
+  const fill = [30, 24.6, 20.4, 16.5, 13.8, 11.4, 9.6];
+  r = run((level) => fill[level], 120);
+  assert.ok(r.g.level() >= 2 && r.g.level() <= 3, `a fill-bound phone settles low (level ${r.g.level()})`);
+  // The cap goes away (Low Power Mode switched off), then real slowness comes: the ladder works again.
+  r = run(() => 6, 30, 1000 / 30);
+  assert.equal(r.g.level(), 0);
+  const g = r.g;
+  for (let i = 0; i < 600; i++) g.sample(1 / 60);
+  assert.equal(g.state().held, false, 'smooth frames release the hold');
+  let t = 0;
+  while (t < 60) { const ms = Math.ceil(56 * [1, 0.82, 0.68, 0.55, 0.46, 0.38, 0.32][g.level()] / (1000 / 60) - 1e-9) * (1000 / 60); g.sample(ms / 1000); t += ms / 1000; }
+  assert.ok(g.level() >= 3, `and a really slow picture is still cured (level ${g.level()})`);
+});
 
 test('the replay tape gives back what was shown, at any speed', () => {
   const athletes = Array.from({ length: 14 }, (_, i) => fakeAthlete(i));
@@ -275,4 +317,33 @@ test('the shoot-out is presented towards x < 0 and the pad reaches the simulatio
   const input = s.inputFromPad({ sx: 1, sy: 0, a: false, b: true }, { rx: 0, rz: -1, fx: -1, fz: 0 });
   assert.equal(input.aimH, 1);
   assert.equal(input.b, true);
+});
+
+test('7 m: no prompt and no shot button before the thrower stands at the line with the ball', () => {
+  for (const role of ['shooter', 'keeper']) {
+    const s = createSession({ mode: 'penalties', category: 'F', difficulty: 'easy', seed: 3 });
+    let walking = 0;
+    let ready = 0;
+    let guard = 0;
+    while (ready < 30 && guard++ < 60 * 30) {
+      s.step(null);
+      const snap = s.latest;
+      const m = snap.match;
+      if (m.phase !== PHASE.RESTART || !m.penalties || m.penalties.userRole !== role) { if (ready || walking > 600) break; continue; }
+      const told = promptSnapshot(snap);
+      if (snap.ball.holder !== m.restart.takerId) {
+        walking++;
+        assert.equal(told.user.context, 'none', 'no button while the thrower walks in');
+        assert.equal(told.match.penalties.userRole, '', 'no "your turn" either');
+        assert.equal(told.match.score, m.score, 'the rest of the snapshot is the same');
+        assert.notEqual(snap.match.penalties.userRole, '', 'the snapshot of the simulation is not touched');
+      } else {
+        ready++;
+        assert.equal(told, snap, 'the thrower is ready: the snapshot is shown as it is');
+      }
+    }
+    if (role === 'shooter') assert.ok(walking > 60 && ready === 30, `a walk-in (${walking} ticks), then the prompt (${ready})`);
+  }
+  const match = createSession({ mode: 'match', category: 'F', difficulty: 'easy', halfSeconds: 30, seed: 3, demo: true });
+  for (let i = 0; i < 300; i++) { match.step(null); assert.equal(promptSnapshot(match.latest), match.latest); }
 });

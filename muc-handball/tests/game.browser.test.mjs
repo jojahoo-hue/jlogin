@@ -1,6 +1,8 @@
 // The assembled game in a real browser (headless Chromium, software WebGL): whole automatic matches
 // without a console message on two quality tiers, the menu flow, the stick against the screen,
-// pause on a hidden tab, resize, WebGL context loss, destroy + relaunch, stand-in fallback.
+// pause on a hidden tab, resize, WebGL context loss, destroy + relaunch, stand-in fallback; and what
+// goes wrong around a match: files that fail or stall, a rebuild overtaken by the visitor, a restart
+// in the middle of a replay; the fullscreen request of a phone; the detailed bodies of close-ups.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -347,4 +349,280 @@ test('stand-in figures on request, and as a fallback when the real athletes fail
     assert.equal(ctx.logs.length, 1, ctx.logs.join('\n'));
     assert.match(ctx.logs[0], /\[warning\].*stand-ins/);
   });
+});
+
+// ---- what goes wrong around a match, and the comforts of a phone -------------------------------
+/** Like `open`, with routes and init scripts installed before the game page loads. */
+const prepared = (setup, query, fn, size = {}) => withPage({ root, urlPath: '/css/game.css', width: size.width || 480, height: size.height || 270, timeout: LONG }, async (page, ctx) => {
+  await setup(page, ctx);
+  ctx.logs.length = 0;
+  await page.goto(`${ctx.server.url}/dev/game.html?${query}`, { waitUntil: size.waitUntil || 'load' });
+  await waitReady(page, LONG);
+  return fn(page, ctx);
+});
+const press = (page, label) => page.evaluate((src) => {
+  const b = [...document.querySelectorAll('.mh-menus button')].find((x) => new RegExp(src, 'i').test(x.textContent.trim()) && x.offsetParent !== null);
+  if (!b) throw new Error(`no button "${src}" among: ${[...document.querySelectorAll('.mh-menus button')].filter((x) => x.offsetParent !== null).map((x) => x.textContent.trim()).join(' | ')}`);
+  b.click();
+}, label);
+const around = (page) => page.evaluate(() => {
+  const shown = (sel) => { const e = document.querySelector(sel); return !!e && getComputedStyle(e).display !== 'none'; };
+  const text = (sel) => { const e = document.querySelector(sel); return e ? e.textContent : ''; };
+  const percent = /(\d+)\s*%/.exec(document.querySelector('.mh-menus').textContent || '');
+  return {
+    state: window.__game.info().state, screen: document.querySelector('.mh-menus').dataset.screen || '',
+    message: shown('.mh-notice') ? text('.mh-notice') : '', back: shown('.mh-notice-back') ? text('.mh-notice-back') : '',
+    tag: shown('.mh-notice-tag') ? text('.mh-notice-tag') : '', percent: percent ? Number(percent[1]) : -1,
+  };
+});
+
+test('a phone goes fullscreen and landscape on "Jouer"; a browser without these stays silent', { timeout: LONG }, async () => {
+  const stub = (kind) => async (page) => {
+    await page.addInitScript((k) => {
+      const real = window.matchMedia.bind(window);
+      window.matchMedia = (q) => (/pointer:\s*coarse/.test(q) ? { matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} } : real(q));
+      window.__calls = [];
+      if (k === 'none') {
+        delete Element.prototype.requestFullscreen;
+        delete Element.prototype.webkitRequestFullscreen;
+        Object.defineProperty(screen, 'orientation', { value: undefined, configurable: true });
+        Object.defineProperty(navigator, 'wakeLock', { value: undefined, configurable: true });
+        return;
+      }
+      let full = null;
+      Element.prototype.requestFullscreen = function request() { window.__calls.push(`fullscreen:${this.id}`); if (k === 'refused') return Promise.reject(new TypeError('refused')); full = this; return Promise.resolve(); };
+      Object.defineProperty(Document.prototype, 'fullscreenElement', { get() { return full; }, configurable: true });
+      Document.prototype.exitFullscreen = function exit() { window.__calls.push('exitFullscreen'); full = null; return Promise.resolve(); };
+      screen.orientation.lock = (v) => { window.__calls.push(`lock:${v}`); return k === 'refused' ? Promise.reject(new DOMException('no', 'NotSupportedError')) : Promise.resolve(); };
+      screen.orientation.unlock = () => { window.__calls.push('unlock'); };
+      Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request(type) {
+        window.__calls.push(`wake:${type}`);
+        return k === 'refused' ? Promise.reject(new DOMException('no', 'NotAllowedError')) : Promise.resolve({ release() { window.__calls.push('wakeRelease'); return Promise.resolve(); }, addEventListener() {} });
+      } } });
+    }, kind);
+  };
+  for (const kind of ['granted', 'refused', 'none']) {
+    await prepared(stub(kind), 'quality=low&seed=3&intro=0&governor=0', async (page, ctx) => {
+      assert.deepEqual(await page.evaluate(() => window.__calls), [], 'nothing is asked before the visitor presses');
+      await press(page, '^jouer');
+      await state(page, ['play']);
+      await page.waitForTimeout(200);
+      const calls = await page.evaluate(() => window.__calls);
+      if (kind === 'granted') assert.deepEqual(calls, ['fullscreen:game', 'lock:landscape', 'wake:screen'], 'fullscreen, then landscape, and the screen stays on');
+      if (kind === 'refused') assert.deepEqual(calls, ['fullscreen:game', 'wake:screen'], 'a refusal is the end of it');
+      if (kind === 'none') assert.deepEqual(calls, []);
+      await page.evaluate(() => window.__game.menu());
+      if (kind === 'granted') assert.ok((await page.evaluate(() => window.__calls)).includes('wakeRelease'), 'the screen may sleep again in the menu');
+      assert.deepEqual(ctx.logs, [], `${kind}: silent`);
+    });
+  }
+});
+
+test('a body file that fails to load: back to the menu with a message, and the next press works', { timeout: LONG }, async () => {
+  let broken = true;
+  await prepared(async (page) => {
+    await page.route(/assets\/athletes\/[fm]-l\d\.bin/, (route) => (broken ? route.fulfill({ status: 404, body: 'gone' }) : route.continue()));
+  }, 'quality=low&seed=3&intro=0&governor=0&preload=0', async (page, ctx) => {
+    await press(page, '^jouer');
+    await page.waitForFunction(() => { const e = document.querySelector('.mh-notice'); return e && getComputedStyle(e).display !== 'none'; }, null, { timeout: 60000 });
+    const failed = await around(page);
+    assert.equal(failed.state, 'menu');
+    assert.equal(failed.screen, 'main');
+    assert.match(failed.message, /chargement a échoué.*réessaie/i);
+    assert.ok(ctx.logs.some((l) => /\[error\] \[game\] the match could not start: .*f-l\d\.bin: HTTP 404/.test(l)), `the console names the file:\n${ctx.logs.join('\n')}`);
+    broken = false;
+    await press(page, '^jouer');
+    await state(page, ['play']);
+    const ok = await around(page);
+    assert.equal(ok.message, '', 'the message goes with the next try');
+    assert.equal((await info(page)).render.athleteCount, 14);
+  });
+});
+
+test('a download that stalls: the bar lives, "Retour" leads out, and the wait has an end', { timeout: LONG }, async () => {
+  let stalled = true;
+  const held = [];
+  await prepared(async (page) => {
+    await page.route(/assets\/athletes\/[fm]-l\d\.bin/, (route) => { if (stalled) held.push(route); else route.continue(); });
+  }, 'quality=low&seed=3&intro=0&governor=0&preload=0&stall=5000', async (page, ctx) => {
+    await press(page, '^jouer');
+    await page.waitForTimeout(600);
+    const early = await around(page);
+    assert.equal(early.state, 'loading');
+    assert.equal(early.back, '', 'no button for a loading that lasts a moment');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.mh-notice-back')).display !== 'none', null, { timeout: 20000 });
+    const later = await around(page);
+    assert.match(later.back, /retour/i);
+    assert.ok(later.percent > early.percent && later.percent < 36, `the bar moves while the files are on their way (${early.percent} % -> ${later.percent} %)`);
+    await page.click('.mh-notice-back');
+    const left = await around(page);
+    assert.equal(left.state, 'menu');
+    assert.equal(left.back, '');
+    assert.equal(left.message, '', 'leaving is not a failure');
+    // The visitor tries again and waits this time: the wait ends by itself.
+    await press(page, '^jouer');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.mh-notice')).display !== 'none', null, { timeout: 40000 });
+    const gaveUp = await around(page);
+    assert.equal(gaveUp.state, 'menu');
+    assert.match(gaveUp.message, /chargement a échoué/i);
+    // Escape leaves a loading match too.
+    await press(page, '^jouer');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.mh-notice-back')).display !== 'none', null, { timeout: 20000 });
+    await page.keyboard.press('Escape');
+    assert.equal((await around(page)).state, 'menu');
+    // The network is back.
+    stalled = false;
+    for (const route of held.splice(0)) route.continue().catch(() => {});
+    await press(page, '^jouer');
+    await state(page, ['play']);
+    assert.equal((await info(page)).render.athleteCount, 14);
+    assert.deepEqual(ctx.logs.filter((l) => !/nothing arrived for 5 s/.test(l)), []);
+  });
+});
+
+test('a font that never arrives does not hold the game on its loading screen', { timeout: LONG }, async () => {
+  await prepared(async (page) => {
+    await page.route(/assets\/fonts\/barlow-condensed-latin-800-italic/, () => { /* never answered */ });
+  }, 'quality=low&seed=3&governor=0&preload=0', async (page) => {
+    assert.equal((await info(page)).state, 'menu');
+  }, { waitUntil: 'commit' }); // the page's own load event waits for the font
+});
+
+test('a rebuild overtaken by the visitor always ends on a live world: second tier, "Recommencer", second context loss', { timeout: LONG }, async () => {
+  await open('auto=1&quality=&seed=4&intro=0&governor=0&half=60', async (page, ctx) => {
+    await state(page, ['play']);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.mh-menus.is-open[data-screen="pause"]');
+    await press(page, '^réglages');
+    await page.waitForSelector('.mh-menus[data-screen="settings"]');
+    const first = (await info(page)).quality;
+    const [there, back] = first === 'low' ? ['^moyenne', '^légère'] : ['^légère', first === 'medium' ? '^moyenne' : '^haute'];
+    // Two choices in a row, then "Recommencer" while the world is still being rebuilt.
+    await press(page, there);
+    assert.equal((await info(page)).lost, true);
+    await press(page, back);
+    await press(page, '^retour');
+    await page.waitForSelector('.mh-menus[data-screen="pause"]');
+    await press(page, '^recommencer');
+    await page.waitForFunction(() => { const i = window.__game.info(); return !i.lost && !i.rebuilding && i.state === 'play' && i.tick > 20; }, null, { timeout: 200000 });
+    let i = await info(page);
+    assert.equal(i.quality, first, 'the last tier chosen is the one that runs');
+    assert.equal(i.render.athleteCount, 14);
+    assert.equal(await page.evaluate(() => document.querySelectorAll('canvas.mh-canvas').length), 1);
+    // The context is lost, and lost again on the canvas that replaces it.
+    await page.evaluate(() => new Promise((resolve) => {
+      const g = window.__game;
+      const lose = (w) => w.pipeline.renderer.getContext().getExtension('WEBGL_lose_context').loseContext();
+      const old = g.internals.world;
+      lose(old);
+      const timer = setInterval(() => {
+        const w = g.internals.world;
+        if (!w || w === old || !g.info().rebuilding) return;
+        clearInterval(timer);
+        lose(w);
+        resolve();
+      }, 4);
+    }));
+    await page.waitForFunction(() => { const g = window.__game; const i = g.info(); return !i.lost && !i.rebuilding && !!g.internals.world; }, null, { timeout: 200000 });
+    const tick = (await info(page)).tick;
+    await page.waitForFunction((t) => window.__game.info().tick > t + 20, tick, { timeout: 60000 });
+    i = await info(page);
+    assert.equal(i.state, 'play');
+    assert.equal(await page.evaluate(() => window.__game.internals.world.pipeline.renderer.getContext().isContextLost()), false, 'the picture is alive');
+    assert.equal(await page.evaluate(() => document.querySelectorAll('canvas.mh-canvas').length), 1);
+    // "Menu" during a rebuild, then "Jouer": the match starts when the world is back.
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.mh-menus.is-open[data-screen="pause"]');
+    await press(page, '^réglages');
+    await press(page, there);
+    await page.evaluate(() => window.__game.menu());
+    await press(page, '^jouer');
+    await page.waitForFunction(() => { const i = window.__game.info(); return !i.lost && i.state === 'play' && i.tick > 20; }, null, { timeout: 200000 });
+    assert.deepEqual(ctx.logs.filter((l) => !/Context Lost|context lost|CONTEXT_LOST/i.test(l)), []);
+  });
+});
+
+test('close-ups show the best bodies of the tier on phones too; open play does not', { timeout: LONG }, async () => {
+  for (const tier of ['low', 'medium']) {
+    await open(`auto=1&demo=1&quality=${tier}&freeze=1&seed=2&governor=0&half=30`, async (page, ctx) => {
+      const measure = () => page.evaluate(() => {
+        const g = window.__game;
+        const counts = g.internals.world.athletes.map((a) => {
+          let t = 0;
+          a.object3d.traverse((o) => {
+            if (!o.isMesh || !o.geometry) return;
+            for (let p = o; p; p = p.parent) if (!p.visible) return;
+            t += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+          });
+          return Math.round(t);
+        });
+        return { fine: g.info().fine, max: Math.max(...counts), min: Math.min(...counts), state: g.info().state, camera: g.info().camera.mode };
+      });
+      // The second cut of the intro: on the floor, next to the players.
+      await page.evaluate(() => window.__game.stepFrames(190));
+      const close = await measure();
+      assert.equal(close.state, 'intro');
+      assert.ok(close.fine >= 1 && close.fine <= (tier === 'medium' ? 4 : 14), `${tier}: ${close.fine} athletes on their best mesh`);
+      if (tier === 'medium') assert.ok(close.max > 20000, `medium shows the detailed body (${close.max} triangles)`);
+      assert.ok(close.max > close.min * 1.2, `${tier}: the near ones are finer (${close.min} to ${close.max} triangles)`);
+      await page.evaluate(() => { const g = window.__game; g.skip(); g.stepFrames(150); });
+      const play = await measure();
+      assert.equal(play.state, 'play');
+      assert.equal(play.fine, 0, 'the match itself is played on the match mesh');
+      assert.ok(play.max < (tier === 'medium' ? 6000 : 3500), `${tier}: ${play.max} triangles per athlete in play`);
+      assert.deepEqual(ctx.logs, []);
+    });
+  }
+});
+
+test('"Recommencer" in the middle of a replay leaves nothing of it on the new match', { timeout: LONG }, async () => {
+  await open('auto=1&demo=1&quality=low&freeze=1&seed=4&intro=0&governor=0&half=60', async (page, ctx) => {
+    const reached = await page.evaluate(() => { const g = window.__game; for (let k = 0; k < 6000 && g.info().state !== 'replay'; k++) g.stepFrames(1, false); return g.stepFrames(30); });
+    assert.equal(reached.state, 'replay');
+    const during = await around(page);
+    assert.match(during.tag, /ralenti/i, 'a replay says that it is one');
+    await page.evaluate(() => { window.__oldHud = document.querySelector('.mh-hud'); });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.mh-menus.is-open[data-screen="pause"]');
+    await press(page, '^recommencer');
+    await page.waitForFunction(() => window.__game.info().state === 'play' && window.__game.info().tick === 0, null, { timeout: 200000 });
+    const i = await page.evaluate(() => window.__game.stepFrames(50));
+    assert.equal(i.replay, null);
+    assert.deepEqual(i.score, [0, 0]);
+    const after = await around(page);
+    assert.equal(after.tag, '');
+    const hud = await page.evaluate(() => ({ count: document.querySelectorAll('.mh-hud').length, fresh: document.querySelector('.mh-hud') !== window.__oldHud, text: [...document.querySelectorAll('.mh-hud .is-on')].map((e) => e.textContent).join(' | ') }));
+    assert.equal(hud.count, 1);
+    assert.ok(hud.fresh, 'the new match has its own HUD: no caption or goal splash of the old one can linger');
+    assert.doesNotMatch(hud.text, /\bBUT\b/, 'no goal splash on a match that has no goal');
+    assert.deepEqual(ctx.logs, []);
+  });
+});
+
+test('behind the menu the bodies of the chosen team are loaded; a change of team is followed at once; a metered connection waits for a tap', { timeout: LONG }, async () => {
+  const bodies = (list, c) => list.filter((u) => new RegExp(`assets/athletes/${c}-l\\d\\.bin`).test(u)).length;
+  for (const metered of [false, true]) {
+    const requests = [];
+    await prepared(async (page) => {
+      page.on('request', (r) => requests.push(r.url()));
+      if (metered) await page.addInitScript(() => { Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: true, effectiveType: '4g' } }); });
+    }, 'quality=low&seed=3&intro=0&governor=0', async (page, ctx) => {
+      await page.waitForTimeout(1500);
+      if (metered) {
+        assert.equal(bodies(requests, 'f') + bodies(requests, 'm'), 0, 'data saver: nothing is guessed');
+      } else {
+        await page.waitForFunction(() => window.__game.info().render.athleteCount === 14, null, { timeout: 60000 });
+        assert.ok(bodies(requests, 'f') > 0 && bodies(requests, 'm') === 0, 'the team shown as chosen is loaded, not the other');
+      }
+      await press(page, '^masculine');
+      await page.waitForFunction(() => window.__game.info().render.athleteCount === 14 && window.__game.internals.world.athleteKey.startsWith('M:'), null, { timeout: 60000 });
+      assert.ok(bodies(requests, 'm') > 0, 'the men are loaded as soon as they are chosen');
+      if (metered) assert.equal(bodies(requests, 'f'), 0, 'and the women never were');
+      const before = requests.length;
+      await press(page, '^jouer');
+      await state(page, ['play']);
+      assert.equal(bodies(requests.slice(before), 'm') + bodies(requests.slice(before), 'f'), 0, 'the match starts on what the menu loaded');
+      assert.deepEqual(ctx.logs, []);
+    });
+  }
 });

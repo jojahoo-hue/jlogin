@@ -37,6 +37,7 @@ function makePlayer(e, category) {
     steps: 0, holdT: 0, dribbled: false, gathered: false, planted: false, dribblePeriod: 0.5,
     inArea: false, sinceLand: 9, areaR: 0, noCatchT: 0, armHold: 0, landedWithBall: false, stanceLock: 0,
     contactT: 0, contactBy: -1, stealT: 0,
+    userAct: false, // the pass or shot in progress was ordered by a button press of the user (personal statistics)
     // --- AI scratch ---
     aiMode: 0, aiT: 0, aiX: 0, aiZ: 0, aiThink: 0, aiTarget: -1, aiSeed: 0, aiFlag: 0,
     homeX: 0, homeZ: 0, engage: false, blockT: -1, wantBlock: false,
@@ -124,10 +125,22 @@ export function createState(options = {}) {
     fetcher: -1,
     lastShotSpeed: 0,
     finalSignal: false,
+    endsChanged: false, // half-time: true once the teams stand on their new ends
     pen: null,
     goalT: 0, scoredBy: -1,
   };
   return M;
+}
+
+/** Seconds without any input after which the assists play for the user (easy and normal). */
+export const USER_IDLE = 1.1;
+
+/**
+ * True when what the controlled player does at this moment is the user's doing: he or she has touched the
+ * controls within the last USER_IDLE seconds. The personal statistics only count such actions.
+ */
+export function userActive(M) {
+  return M.userTeam >= 0 && M.user.idleT < USER_IDLE;
 }
 
 /** Queues an event for drainEvents(). */

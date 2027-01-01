@@ -1,0 +1,64 @@
+{
+ "findings": [
+  {
+   "title": "Players levitate 1 to 2 m above the floor or are drawn lying/flying metres from where they stand, for 0.5 to 4 s, in 6 of 8 scanned matches",
+   "module": "anim",
+   "severity": "blocker",
+   "evidence": "Pictures: /tmp/claude-0/s/147725518373/scratchpad/work/review/match/img/float1-sheet.png, img/drag1-sheet.png, img/drag2-sheet.png, and today's img2/float-sheet.png (VIS n°5 hanging above the heads) and img2/f4f5.png rows 2 (MUC player stretched flat on the floor after a goal, still there 0.6 s later). Numbers (float.py over the scans in the same folder, rerun by me, same result): casualM5 4 episodes 4.7 s in total (feet up to 6.51 m from the root), passF21 16 episodes 9.3 s, demoF3 2 (0.92 s, lift 1.65 m), demoM7 5 (0.58 s, lift 1.72 m), randF33 7 (lift 2.12 m), shootM2 2 (keeper 1.68 s at half-time); casualF11, idleM4 and the three shoot-outs: none. Rendered root equals sim position (0 error), so the sim is not moving them: the pose is. Cause: js/game/render/athlete/anim/upper.js catch branch attaches the hands to the raw aim point (about l.381) with no reach limit, then settle.js l.146-162 and smooth.js l.120-145 move the hips to satisfy the hands (hip offset not capped). The sim also raises 'catch' for balls 3 to 4 m high, and a catch arm stays raised >= 1 s in 12 of 3524 catches over 40 soak matches (up to 6.2 s).",
+   "suggestion": "Clamp every catch/attach hand target to the reach envelope of the shoulder (arm length times about 0.95) before IK, cap the hip offset (about 0.25 m) and forbid foot lift when the sim says y = 0 and state is not jump/dive. Add a test over a scanned match: no foot higher than 0.6 m while sim y = 0, no foot farther than 1.3 m from the root."
+  },
+  {
+   "title": "At every pass reception the hands wait behind the body and snap about 0.7 m to the ball in one frame",
+   "module": "sim",
+   "severity": "major",
+   "evidence": "Picture: /tmp/claude-0/s/147725518373/scratchpad/work/review/match/img/catch1-sheet.png. Numbers (analyse.py, demoF3 scan): palm jump at the catch tick median 0.68 m, above 0.5 m in 55 of 71 catches; palm to ball centre before the catch median 0.89 m. Cause: js/game/sim/team.js raiseCatch() l.119-132 aims the hands at the ball position projected at most 0.3 s ahead and clamped at the player's own axis (tau clamp 0..0.3 of the vector player minus ball), while the catch is decided at HOLD.catch in js/game/sim/handling.js l.312-320 (checkCatches); anim/upper.js l.360-384 follows that aim faithfully.",
+   "suggestion": "Aim at the point of the ball's path closest to localToWorld(HOLD.catch) (in front of the chest), or in the anim layer keep the catch target at least 0.35 x body scale in front of the chest and blend the last 0.1 s to the ball."
+  },
+  {
+   "title": "Replays from behind the goal (18 of 26 seen) never show the ball entering the goal",
+   "module": "game",
+   "severity": "major",
+   "evidence": "Pictures: /tmp/claude-0/s/147725518373/scratchpad/work/review/match/img/rhi-sheet.png (high tier), img/goal-sheetR.png, and img2/goalAll.jpg taken at 02:43 with the current camera.js (last third of the replay shows the net roof with the keeper under it, the ball is never seen crossing the line; first frames look washed out, view-to-sun angle down to 25.2 to 25.9 degrees in replays). Numbers (replay.py): ball ndcY between -1.0 and -2.4 at the NET event in 18 of 18 behindGoal replays; about 38 % of replay frames have the ball in the bottom 20 % of the picture or outside. Cause: js/game/camera.js replay() l.259-283: with the camera at (+-23.5, 3.5, 0) the look target is pushed 7.5 m towards the centre (l.263-275) and the lens is long (about 4.5 m of height at the subject), so a ball arriving under the camera leaves the frame by the bottom. One lowSide replay also lost the ball (ndcX 6.2, randF33 t=96.28).",
+   "suggestion": "For the behindGoal seat, widen the lens as the ball comes within about 8 m (keep both ball and goal line in frame) or prefer cornerStand/cornerSea for the last second; add a test: ball inside the frame at the NET mark for every seat."
+  },
+  {
+   "title": "At every 7 m throw in a match the attacking wings wait 0.7 m outside the side line",
+   "module": "sim",
+   "severity": "minor",
+   "evidence": "Picture: /tmp/claude-0/s/147725518373/scratchpad/work/review/match/img2/f4f5.png top row (dev/game.html?auto=1&bot=casual&cat=F&seed=11&difficulty=easy&half=60, tick 4500, 7 m for VIS): both VIS wings stand on the strip between the side line and the boards. Numbers: casualF11 tick 4500 VIS 8 at (-16.46, +10.61), VIS 12 at (-17.15, -10.70) with a 10 m half width; offcourt.py: demoM7 1 throw 4.0 player-seconds, casualF11 2 throws 8.0, idleM4 3 throws 12.1, max 0.70 m; soak.mjs (40 AI matches): 23 of 24 seven-metre throws; up to 0.6 m at free throws near the corner. Cause: js/game/sim/index.js restartOthers() l.139 `pointAtGoalDistance(p.x, p.z, side, lim + 0.2, _pt)` pushes a corner player radially out to 9.8 m with no clamp to the court.",
+   "suggestion": "After that call clamp _pt.z to +-(COURT.halfWidth - 0.5) and recompute _pt.x on the arc (or slide the player along the 9 m line towards the middle)."
+  },
+  {
+   "title": "Half-time: the camera keeps following the dead ball and shows an empty floor for the whole break",
+   "module": "game",
+   "severity": "minor",
+   "evidence": "Picture: /tmp/claude-0/s/147725518373/scratchpad/work/review/match/img2/f4f5.png rows 2 to 4 (dev/game.html?auto=1&demo=1&cat=F&seed=3&difficulty=normal&half=60, ticks 4050 onwards, one frame per 0.6 s, game's own camera): 10 frames in a row (6 s) with only a ball on bare floor, up to and under the MI-TEMPS card. Also img/half-sheet.png (casualF11: camera follows the ball into an empty corner). Numbers (inframe.py): half-time frames with at most one player in frame: demoF3 211 of 211 (nobody), randF33 76 of 211, casualF11 68 of 211, other five matches 0. Cause: js/game/camera.js broadcast() follows view.ball in every phase (no half-time case in the file). The final whistle is fine: the result camera frames the players.",
+   "suggestion": "In the halfTime phase aim the broadcast camera at the centroid of the court players (as result() already does with view.subject) or at the centre circle with a wide lens."
+  }
+ ],
+ "covered": [
+  "Method: 11 deterministic scans (8 matches women/men, AI vs AI and bots casual/idle/alwaysPass/random/shoot, 3 shoot-outs) read numerically through window.__game, plus about 25 contact sheets in /tmp/claude-0/s/147725518373/scratchpad/work/review/match/img and img2; running log in /tmp/claude-0/s/147725518373/scratchpad/work/review/match/FINDINGS.md. Only js/game/camera.js changed after the scans; cited lines rechecked at the end.",
+  "Ball in the hand: palm to held ball gap above 4 cm in 1 of 3395 frames; rendered ball equals sim ball; no teleport between shoot-out throws (ball is carried back continuously).",
+  "Throws: throwing hand 0.19 to 0.27 m from the ball centre at the release tick, jump shot and block read correctly close up (img2/jump-sheet.png).",
+  "Feet: a foot flagged planted travels 0.000 m median and 0.02 to 0.03 m at the 99th percentile over 21 700 contacts in 3 matches (above 5 cm in 0.2 to 0.6 %); defenders side-step with a low shuffle. No moonwalk found beyond what the anim report states.",
+  "Facing: rendered yaw equals sim facing; 650 of 29 872 fast ticks face more than 110 degrees away from travel, all decelerating turns.",
+  "Players inside each other or the goal: root to root under 0.30 m in 0 ticks of 8 matches; under 0.42 m only in jump/block contacts; keepers enter the net volume only to fetch the ball after a goal.",
+  "Keeper reaction: moves 0.1 to 0.3 s after release, before the ball arrives (flight about 0.42 s); save sequence img2/save-sheet.png reads right (arm to the top corner, ARRET then POTEAU).",
+  "HUD referee messages match the events in all scans (throw-off, 7 m, free throw, throw-in, goalkeeper throw, passive play warning and call, 3 seconds, 2 minutes, half-time, end, end of shoot-out). Lingering texts in stepped captures are wall-clock timers of ui/hud-messages.js, not defects.",
+  "Restart set-ups apart from the 7 m wings: taker on the spot, 7 m thrower at 7.15 m, keeper 2.4 m off the line, nobody inside 9 m; throw-off after a goal (keeper fetches the ball, lobs it to the centre) looks right.",
+  "Suspension (img2/susp-sheet.png): 2 minutes shown with a penalty clock under the score, the player walks to the side line, waits there and returns.",
+  "Control marker: never on the other team nor off the court.",
+  "Live camera: ball outside the safe frame in 0 frames in 7 of 8 matches (one 1.9 s run in one match); goal sequence follows the scorers; final whistle: result camera frames the celebrating players then the result menu (img2/end-sheet.png).",
+  "Replay timing: starts 1.9 s after the goal, lasts 5.6 to 5.9 s, shows the right action from the wind-up; cornerStand seat keeps the ball in frame.",
+  "Shoot-out seen from the game, desktop and phone size (img2/pen-sheet.png, img2/penK-sheet.png): thrower at 7 m, reticle and power bar, BUT splash, score dots, roles swap, ARRETE after the save; no levitation in the three shoot-out scans.",
+  "Goal reaction wiring: NET event drives venue.netImpact and the crowd level (js/game/main.js l.377-381, 506-510); positional attack at broadcast scale reads as handball (6-0 defence, passing, jump shot, CONTRE)."
+ ],
+ "notCovered": [
+  "Men's matches close up: checked by numbers and one broadcast sheet only, no close sequences.",
+  "Fast break, throw-in and free-throw close views, rebound and turnover close views: numbers and broadcast-scale sheets only.",
+  "High tier picture quality beyond one replay sheet; sound; real-time play with wall-clock HUD timers (all captures are stepped, so on-screen duration of messages and tips was not judged).",
+  "Two loose ends not pursued: runs of about 0.83 s once per user match where MUC holds the ball but the controlled player is another one; and in AI vs AI soak 23 of 397 throw-offs and 2 of 64 free throws have an opponent closer than 2.5 m.",
+  "Sun haze in the first frames of behindGoal replays on the low tier (view-to-sun angle about 25 degrees): seen, not quantified as a separate finding.",
+  "Processes still running that are not mine (another agent's node --test suite under work/look) were left untouched."
+ ]
+}

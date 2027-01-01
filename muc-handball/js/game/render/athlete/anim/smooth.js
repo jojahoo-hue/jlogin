@@ -19,6 +19,10 @@ const ACC = [
   760, 950, 1400, 2400,
 ];
 const HIP_ACC = 42; // metres per second squared
+// Furthest the shown hips may be from where the layers want them (metres). The fade of a larger offset
+// would itself need more than HIP_ACC, be cut short every frame and never end: bodies stayed metres away
+// from their place for seconds. A jump of the target beyond this is a change of place, not a pop to hide.
+const HIP_OFF_MAX = 0.3;
 const BRAKE = 2; // how much harder than its limit a joint may brake
 
 function qlog(q, qi, o) {
@@ -139,6 +143,17 @@ export function createSmoother(nb) {
       hipDur = Math.min(0.26, 0.09 + Math.sqrt(hipO[0] * hipO[0] + hipO[1] * hipO[1] + hipO[2] * hipO[2]) * 0.9);
       w = 1;
     }
+    if (w > 0) {
+      const ox = cx - hip[0], oy = cy - hip[1], oz = cz - hip[2];
+      const ol = Math.sqrt(ox * ox + oy * oy + oz * oz);
+      if (ol > HIP_OFF_MAX) {
+        // (the speed kept is the limited one: what the cap takes away is not motion the hips go on with)
+        const s = HIP_OFF_MAX / ol;
+        cx = hip[0] + ox * s; cy = hip[1] + oy * s; cz = hip[2] + oz * s;
+        hipO[0] = ox * s; hipO[1] = oy * s; hipO[2] = oz * s;
+        hipTau = 0; hipDur = 0.26;
+      }
+    }
     hipV[0] = vx; hipV[1] = vy; hipV[2] = vz;
     hipS[0] = cx; hipS[1] = cy; hipS[2] = cz;
     if (w > 0) { hip[0] = cx; hip[1] = cy; hip[2] = cz; changed = true; }
@@ -181,6 +196,11 @@ export function createSmoother(nb) {
   function adoptHip(hip, target, dt) {
     if (dt > 1e-6) {
       for (let c = 0; c < 3; c++) hipV[c] = (hip[c] - (hipS[c] - hipV[c] * dt)) / dt;
+      // As for the bones: a constraint that threw the hips a long way in one frame does not leave the
+      // filter with more speed than it can brake in a few frames (it overshot by the same distance again).
+      const v = Math.sqrt(hipV[0] * hipV[0] + hipV[1] * hipV[1] + hipV[2] * hipV[2]);
+      const cap = HIP_ACC * dt * BRAKE * 1.5;
+      if (v > cap) { hipV[0] *= cap / v; hipV[1] *= cap / v; hipV[2] *= cap / v; }
     }
     hipS[0] = hip[0]; hipS[1] = hip[1]; hipS[2] = hip[2];
     hipO[0] = hip[0] - target[0]; hipO[1] = hip[1] - target[1]; hipO[2] = hip[2] - target[2];

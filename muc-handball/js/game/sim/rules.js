@@ -9,6 +9,87 @@ import { RULES } from './tuning.js';
 import { setPossession, dropBall, tossBall, tossSpeed, forceGive, resolveShot } from './handling.js';
 
 const _pt = { x: 0, z: 0 };
+const KICK = { LW: [0.9, -8.8], LB: [1.6, -5.5], CB: [0.5, 0], RB: [1.6, 5.5], RW: [0.9, 8.8], PV: [3.2, 1.8] };
+
+/** Where a player stands for a throw-off (own half, the keeper in the goal). */
+export function kickoffSpot(M, p, out) {
+  const d = M.dir[p.team];
+  if (p.isGK) { out.x = -d * 19; out.z = 0; return out; }
+  const k = KICK[p.role] || KICK.CB;
+  out.x = -d * k[0];
+  out.z = k[1] * d;
+  return out;
+}
+
+/**
+ * Puts everybody where a half begins, for a throw-off by `throwing`: that team a few steps behind its
+ * throw-off spots, the other one in front of its goal area, the keepers in their goals, the ball on the
+ * centre spot. Used before the first whistle and when the teams have changed ends.
+ */
+export function placeKickoff(M, throwing) {
+  for (let i = 0; i < 14; i++) {
+    const p = M.players[i];
+    const d = M.dir[p.team];
+    if (!p.onCourt) { p.x = -d * 5 - (i % 7) * 0.2; p.z = -10.7; continue; } // suspended: by the bench
+    kickoffSpot(M, p, _pt);
+    if (p.team === throwing || p.isGK) { p.x = _pt.x - d * (p.isGK ? 0.5 : 2.5); p.z = _pt.z; } else {
+      // The other team starts near its own 9 m and walks into its defence.
+      p.x = -d * 10; p.z = (p.slot - 2.5) * 2.4 * d;
+    }
+    p.facing = d > 0 ? 0 : Math.PI;
+  }
+  const b = M.ball;
+  b.x = 0; b.z = 0; b.y = b.radius; b.px = 0; b.py = b.radius; b.pz = 0;
+  b.vx = 0; b.vy = 0; b.vz = 0; b.wx = 0; b.wy = 0; b.wz = 0;
+  b.rest = true; b.rolling = false; b.kind = KIND.NONE; b.to = -1; b.noHitT = 0;
+  M.brains[0].focusX = 0; M.brains[1].focusX = 0;
+}
+
+/**
+ * Half-time, a moment after the whistle: the teams change ends. Nobody walks 30 m in the few seconds of
+ * the pause, so this is a cut (the half-time card is on the screen): everybody stands ready for the
+ * second half on the new side, as before the first whistle.
+ */
+const CUT_MIN = 3; // m, the least anybody on the court is moved by the change of ends
+const _cutX = new Array(14).fill(0);
+const _cutZ = new Array(14).fill(0);
+
+function changeEnds(M) {
+  M.endsChanged = true;
+  M.dir[0] = -M.dir[0];
+  M.dir[1] = -M.dir[1];
+  for (let i = 0; i < 14; i++) {
+    const p = M.players[i];
+    p.y = 0; p.vx = 0; p.vy = 0; p.vz = 0;
+    if (p.hasBall) dropBall(M, p); // (somebody caught the ball after the whistle: it goes back to the centre spot)
+    if (p.stance !== STANCE.FREE) setStance(p, STANCE.FREE);
+    if (p.arm !== ARM.FREE) setArm(p, ARM.FREE);
+    p.inArea = false; p.sinceLand = 9; p.areaR = 0; p.stanceLock = 0; p.noCatchT = 0; p.armHold = 0;
+    p.engage = false; p.gkState = 0; p.blockT = -1; p.aiMode = 0;
+  }
+  for (let i = 0; i < 14; i++) { _cutX[i] = M.players[i].x; _cutZ[i] = M.players[i].z; }
+  placeKickoff(M, 1);
+  // A cut for everybody: the layers that draw the match blend a small move (under 2.2 m) and cut a large
+  // one. Somebody who happens to stand near the new place is put further back and walks up with the others.
+  for (let i = 0; i < 14; i++) {
+    const p = M.players[i];
+    if (!p.onCourt || p.isGK || hyp(p.x - _cutX[i], p.z - _cutZ[i]) >= CUT_MIN) continue;
+    // The place nearest to the new one that is CUT_MIN away from the old one, in the own half and out of the area.
+    const tx = p.x; const tz = p.z;
+    const a0 = Math.atan2(tz - _cutZ[i], tx - _cutX[i]);
+    let best = 1e9;
+    for (let k = 0; k < 16; k++) {
+      const a = a0 + (k * Math.PI) / 8;
+      const x = _cutX[i] + Math.cos(a) * (CUT_MIN + 0.05);
+      const z = _cutZ[i] + Math.sin(a) * (CUT_MIN + 0.05);
+      const own = -M.dir[p.team] * x;
+      if (own < 0.6 || own > 12.5 || Math.abs(z) > 9.3) continue;
+      const d = hyp(x - tx, z - tz);
+      if (d < best) { best = d; p.x = x; p.z = z; }
+    }
+  }
+  M.brains[0].focusZ = 0; M.brains[1].focusZ = 0;
+}
 
 function setPhase(M, phase) {
   M.phase = phase;
@@ -289,8 +370,7 @@ function endHalf(M) {
   M.fetcher = -1;
   M.possession = -1;
   if (M.half === 1) {
-    M.dir[0] = -M.dir[0];
-    M.dir[1] = -M.dir[1];
+    M.endsChanged = false; // the teams change ends during the pause (changeEnds)
     emit(M, EVT.HALF_TIME, { score: [M.score[0], M.score[1]] });
     setPhase(M, PHASE.HALF_TIME);
   } else {
@@ -355,6 +435,7 @@ export function updateRules(M, dt) {
       }
       break;
     case PHASE.HALF_TIME:
+      if (!M.endsChanged && M.phaseT >= RULES.halfCut) changeEnds(M);
       if (M.phaseT >= RULES.halfPause) {
         M.half = 2;
         M.clockReal = 0;

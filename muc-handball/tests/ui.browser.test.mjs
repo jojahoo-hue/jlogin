@@ -1,0 +1,217 @@
+// The game UI in a real browser (headless Chromium), through dev/ui.html: no WebGL, so this is quick.
+// Each test guards a defect found by review: a match starting behind the rotate screen, the coaching
+// line over the middle of the picture, HUD text too small on a phone, a result veil hiding the 3D
+// scene, a repeated title, and the accessors the integration layer needs.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { withPage } from '../tools/browser.mjs';
+import { STRINGS } from '../js/game/ui/strings.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const TIMEOUT = 120000;
+const PHONES = [[844, 390], [667, 375]];
+
+/** One browser for a test; `go(query, width, height)` loads dev/ui.html as a first-time visitor. */
+const session = (fn, opts = {}) => withPage({ root, urlPath: '/dev/ui.html', width: 844, height: 390, timeout: TIMEOUT, ...opts }, async (page, ctx) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); // positions are measured, not mid-transition
+  const go = async (query, width, height) => {
+    await page.evaluate(() => { try { localStorage.clear(); } catch (e) { /* no storage */ } });
+    if (width) await page.setViewportSize({ width, height });
+    await page.goto(`${ctx.server.url}/dev/ui.html?${query}`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.__ready === true, null, { timeout: TIMEOUT });
+    await page.waitForTimeout(60);
+  };
+  await fn(page, go, ctx);
+  assert.deepEqual(ctx.logs, [], 'no console error or warning');
+});
+
+test('portrait phone: the game is told it is blocked from the start, and the sound waits too', { timeout: TIMEOUT }, async () => {
+  await session(async (page, go) => {
+    await go('screen=hud&scene=attack&run=1&touch=1', 390, 844);
+    // A subscriber that arrives after the controls were created (the integration layer does) must
+    // learn at once that the rotate hint hides the game; before the fix it heard nothing until
+    // the first rotation and the match ran behind the hint.
+    const first = await page.evaluate(() => {
+      window.__got = [];
+      window.__ui.controls.onBlocked((b) => window.__got.push(b));
+      const hint = document.querySelector('.mh-rotate');
+      return { got: window.__got.slice(), attr: document.getElementById('game').dataset.mhBlocked || '', hint: getComputedStyle(hint).display };
+    });
+    assert.deepEqual(first.got, [true], 'told at subscription');
+    assert.equal(first.attr, '1');
+    assert.notEqual(first.hint, 'none', 'the rotate hint is shown');
+
+    await page.mouse.click(195, 300); // the gesture that unlocks the audio
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => window.__ui.audio.state()), 'suspended', 'no sound behind the rotate hint');
+    assert.deepEqual(await page.evaluate(() => ({ ...window.__ui.controls.read() })), { sx: 0, sy: 0, a: false, b: false });
+
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(500);
+    const land = await page.evaluate(() => ({ got: window.__got.slice(), attr: document.getElementById('game').dataset.mhBlocked || '', audio: window.__ui.audio.state() }));
+    assert.deepEqual(land, { got: [true, false], attr: '', audio: 'running' });
+
+    // Paused in landscape, then a turn to portrait and back: the pause still holds the sound.
+    await page.evaluate(() => window.__ui.audio.suspend());
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(300);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(500);
+    const paused = await page.evaluate(() => ({ got: window.__got.slice(), audio: window.__ui.audio.state() }));
+    assert.deepEqual(paused, { got: [true, false, true, false], audio: 'suspended' });
+  }, { width: 390, height: 844, args: ['--autoplay-policy=document-user-activation-required'] });
+});
+
+test('landscape: a new subscriber hears nothing and the root is not marked blocked', { timeout: TIMEOUT }, async () => {
+  await session(async (page, go) => {
+    await go('screen=hud&scene=attack&touch=1', 844, 390);
+    const r = await page.evaluate(() => { const got = []; window.__ui.controls.onBlocked((b) => got.push(b)); return { got, attr: document.getElementById('game').dataset.mhBlocked || '' }; });
+    assert.deepEqual(r, { got: [], attr: '' });
+  });
+});
+
+test('the coaching line stays in the right-hand quarter of the picture and off the controls', { timeout: TIMEOUT }, async () => {
+  await session(async (page, go) => {
+    const cases = [];
+    for (const [w, h] of [...PHONES, [568, 320]]) {
+      for (const q of ['scene=attack', 'scene=defence', 'scene=engagement', 'mode=penalties&scene=pen-shoot', 'mode=penalties&scene=pen-keep']) cases.push([`screen=hud&${q}&touch=1`, w, h]);
+    }
+    cases.push(['screen=hud&scene=attack', 1280, 720], ['screen=hud&mode=penalties&scene=pen-keep', 1280, 720], ['screen=hud&mode=penalties&scene=pen-shoot&input=pad', 844, 390]);
+    for (const [query, w, h] of cases) {
+      await go(query, w, h);
+      const m = await page.evaluate(() => {
+        const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+        const shown = (e) => { const s = getComputedStyle(e); return e.getClientRects().length > 0 && s.visibility !== 'hidden' && Number(s.opacity) > 0.05; };
+        const tip = document.querySelector('.mh-tip');
+        const others = [...document.querySelectorAll('.mh-pause, .mh-btn, .mh-prompt-t, .mh-prompt-h, .mh-keys-row, .mh-sb, .mh-pens, .mh-user-row, .mh-stick')].filter(shown);
+        return { on: tip.classList.contains('is-on'), text: tip.textContent, tip: box(tip), others: others.map((e) => ({ cls: e.className, ...box(e) })) };
+      });
+      const label = `${query} at ${w}x${h}`;
+      assert.ok(m.on && m.text.length > 20, `${label}: the tip is shown`);
+      // Right-hand quarter only: in the 7 m views of a small phone the goal reaches 72 % of the width.
+      assert.ok(m.tip.l >= w * 0.75 - 0.5, `${label}: tip starts at ${m.tip.l.toFixed(0)} px, left of the right-hand quarter (${(w * 0.75).toFixed(0)})`);
+      assert.ok(m.tip.r <= w && m.tip.t >= 0 && m.tip.b <= h * 0.6, `${label}: tip inside the screen, upper part (${JSON.stringify(m.tip)})`);
+      for (const o of m.others) {
+        const apart = o.l >= m.tip.r || o.r <= m.tip.l || o.t >= m.tip.b || o.b <= m.tip.t;
+        assert.ok(apart, `${label}: the tip covers ${o.cls}`);
+      }
+    }
+  });
+});
+
+test('phone: no visible HUD or button text under 10 px', { timeout: TIMEOUT }, async () => {
+  await session(async (page, go) => {
+    for (const [w, h] of PHONES) {
+      for (const q of ['scene=attack', 'scene=charge', 'scene=defence', 'scene=passive', 'scene=foul', 'mode=penalties&scene=pen-shoot', 'mode=penalties&scene=pen-keep']) {
+        await go(`screen=hud&${q}&touch=1`, w, h);
+        const texts = await page.evaluate(() => [...document.querySelectorAll('.mh-hud *, .mh-controls *')]
+          .filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()))
+          .filter((e) => { const s = getComputedStyle(e); return e.getClientRects().length > 0 && s.visibility !== 'hidden'; })
+          .map((e) => [Math.round(parseFloat(getComputedStyle(e).fontSize) * 10) / 10, e.textContent.trim().slice(0, 30)]));
+        assert.ok(texts.length >= 8, `${q} at ${w}x${h}: the HUD has text (${texts.length})`);
+        const small = texts.filter((t) => t[0] < 10);
+        assert.deepEqual(small, [], `${q} at ${w}x${h}: text under 10 px`);
+        // The sub-label must still fit inside its round button.
+        const fit = await page.evaluate(() => [...document.querySelectorAll('.mh-btn')].filter((b) => getComputedStyle(b).opacity !== '0').map((b) => {
+          const r = b.getBoundingClientRect(); const hint = b.querySelector('.mh-btn-h'); const label = b.querySelector('.mh-btn-l');
+          const range = document.createRange();
+          range.selectNodeContents(hint && hint.textContent ? hint : label);
+          const cx = r.left + r.width / 2; const cy = r.top + r.height / 2;
+          // Every line of text, corner by corner, against the circle.
+          const far = Math.max(...[...range.getClientRects()].flatMap((q) => [[q.left, q.top], [q.right, q.top], [q.left, q.bottom], [q.right, q.bottom]]).map(([x, y]) => Math.hypot(x - cx, y - cy)));
+          return { text: (hint && hint.textContent) || label.textContent, far, radius: r.width / 2 };
+        }));
+        for (const f of fit) assert.ok(f.far <= f.radius, `${q} at ${w}x${h}: "${f.text}" leaves its button (${f.far.toFixed(1)} > ${f.radius.toFixed(1)})`);
+      }
+    }
+  });
+});
+
+test('result screen: two different headings, and a veil that lets the 3D scene show', { timeout: TIMEOUT }, async () => {
+  await session(async (page, go) => {
+    const read = () => page.evaluate(() => {
+      const layer = document.querySelector('.mh-menus');
+      const bg = getComputedStyle(layer);
+      const alphas = [...bg.backgroundImage.matchAll(/rgba?\(([^)]+)\)/g)].map((m) => { const p = m[1].split(',').map(Number); return p.length > 3 ? p[3] : 1; });
+      const colour = bg.backgroundColor.match(/rgba?\(([^)]+)\)/)[1].split(',').map(Number);
+      const ghost = getComputedStyle(document.querySelector('.mh-res-actions .mh-b-ghost')).backgroundColor.match(/rgba?\(([^)]+)\)/)[1].split(',').map(Number);
+      const card = document.querySelector('.mh-cta').getBoundingClientRect();
+      const left = document.querySelector('.mh-res-left').getBoundingClientRect();
+      return {
+        kicker: document.querySelector('.mh-res-k').textContent, title: document.querySelector('.mh-res-h').textContent,
+        alphas, colourAlpha: colour.length > 3 ? colour[3] : 1, ghostAlpha: ghost.length > 3 ? ghost[3] : 1,
+        cardLeft: card.left, leftRight: left.right, width: innerWidth,
+      };
+    });
+    for (const [w, h] of [[844, 390], [1280, 720]]) {
+      for (const result of ['win', 'lose', 'draw', 'pens', 'watched']) {
+        await go(`screen=result&result=${result}`, w, h);
+        const r = await read();
+        assert.notEqual(r.kicker.toLowerCase(), r.title.toLowerCase(), `${result}: the small line and the title say the same thing`);
+        if (result === 'watched') assert.equal(r.title, STRINGS.result.over);
+        // Two columns: dark behind the text on the left, nearly clear on the right where only the
+        // opaque invitation card and two solid buttons stand over the scene.
+        assert.ok(r.alphas.length >= 3, `${result} at ${w}x${h}: a gradient veil (${JSON.stringify(r.alphas)})`);
+        assert.ok(r.alphas[0] >= 0.7 && r.alphas[0] <= 0.9, `text side dark enough for white text: ${r.alphas[0]}`);
+        assert.ok(r.alphas[r.alphas.length - 1] <= 0.25, `scene side clear: ${r.alphas[r.alphas.length - 1]}`);
+        assert.ok(r.ghostAlpha >= 0.6, `Rejouer and Menu keep a solid backing: ${r.ghostAlpha}`);
+        assert.ok(r.cardLeft >= r.width / 2 - 1, 'the card starts at the middle, where the veil has cleared');
+      }
+    }
+    // One column (narrow window, phone in portrait): the text crosses the whole width, so the veil is even.
+    await go('screen=result&result=lose', 390, 844);
+    const narrow = await read();
+    assert.ok(narrow.alphas.length === 0 && narrow.colourAlpha >= 0.7 && narrow.colourAlpha <= 0.85, `even veil in one column: ${JSON.stringify(narrow)}`);
+  });
+});
+
+test('menus: getChoice() follows the main menu, showLoading() takes a step key', { timeout: TIMEOUT }, async () => {
+  await session(async (page, go) => {
+    await go('screen=main', 844, 390);
+    const first = await page.evaluate(() => window.__ui.menus.getChoice());
+    assert.deepEqual(first, { mode: 'match', category: 'F', difficulty: 'easy', halfSeconds: 120 });
+    await page.evaluate((label) => { [...document.querySelectorAll('.mh-seg-b')].find((b) => b.textContent === label).click(); }, STRINGS.menu.categories.M);
+    const second = await page.evaluate(() => { const m = window.__ui.menus; const c = m.getChoice(); c.category = 'X'; return { copy: m.getChoice(), stored: JSON.parse(localStorage.getItem('muc-hb-choice')).category }; });
+    assert.deepEqual(second, { copy: { mode: 'match', category: 'M', difficulty: 'easy', halfSeconds: 120 }, stored: 'M' });
+
+    const label = (p, text) => page.evaluate(([a, b]) => { window.__ui.menus.showLoading(a, b === null ? undefined : b); return document.querySelector('.mh-load-label').textContent; }, [p, text]);
+    assert.equal(await label(0.2, 'venue'), STRINGS.loading.steps.venue);
+    assert.equal(await label(0.5, 'teams'), STRINGS.loading.steps.teams);
+    assert.equal(await label(0.6, 'Préparation des maillots'), 'Préparation des maillots');
+    assert.equal(await label(0.9, null), STRINGS.loading.default);
+  });
+});
+
+test('a coaching line swept away at once does not count as seen and comes back', { timeout: TIMEOUT }, async () => {
+  await session(async (page, go) => {
+    await go('screen=hud&mode=penalties&scene=pen-shoot&touch=1', 844, 390);
+    // A second HUD on its own root, driven by hand: the role is announced for one frame, taken back
+    // (players still walking to their marks), then announced for good.
+    const r = await page.evaluate(async () => {
+      const { createHud } = await import('../js/game/ui/hud.js');
+      const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+      localStorage.removeItem('muc-hb-tips');
+      const box = document.createElement('div');
+      box.style.cssText = 'position:fixed;inset:0';
+      document.body.append(box);
+      const hud = createHud(box, {});
+      const on = window.__ui.feed.snapshot;
+      const off = { ...on, user: { ...on.user, context: 'none' } };
+      const tip = box.querySelector('.mh-tip');
+      const views = () => (JSON.parse(localStorage.getItem('muc-hb-tips') || '{}').shooter || 0);
+      const out = { context: on.user.context };
+      hud.update(on); out.first = [tip.classList.contains('is-on'), views()];
+      hud.update(off); out.swept = views();
+      await wait(300); out.gone = tip.classList.contains('is-on');
+      hud.update(on); out.back = [tip.classList.contains('is-on'), views()];
+      await wait(1400); // long enough to be read
+      hud.update(off); await wait(300);
+      hud.update(on); out.after = [tip.classList.contains('is-on'), views()];
+      hud.dispose(); box.remove();
+      return out;
+    });
+    assert.deepEqual(r, { context: 'shooter', first: [true, 1], swept: 0, gone: false, back: [true, 1], after: [false, 1] });
+  });
+});

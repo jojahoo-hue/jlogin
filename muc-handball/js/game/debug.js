@@ -61,7 +61,8 @@ export function installDebug(G, api) {
       const m = s ? s.latest.match : null;
       const d = G.director;
       const out = {
-        state: G.state, paused: G.paused, blocked: G.blocked, lost: G.lost, frozen: !!api.frozen, frames: G.frames,
+        state: G.state, paused: G.paused, blocked: G.blocked, lost: G.lost, rebuilding: !!G.rebuilding, frozen: !!api.frozen, frames: G.frames,
+        fine: G.world ? G.world.fineCount : 0,
         quality: G.world ? G.world.quality : null,
         render: G.world ? G.world.info() : null,
         governor: api.governor.state(),

@@ -4,6 +4,7 @@
 //   &mode=penalties     the 7 m shoot-out script        &scene=<name>          freeze on one scene
 //   &t=<seconds>        time inside the scene           &run=1                 keep animating after the jump
 //   &result=win|lose|draw|pens|watched                  &tab=rules             help tab
+//   &step=venue|lights|teams|warmup|ready               label of the loading screen (&p=0..1 its progress)
 //   &sim=1              the REAL simulation instead of the script (with screen=hud): played with the
 //                       controls of this page, or by a test bot with &bot=casual|alwaysShoot|random|idle
 //                       (7 m: reader|sensible|mash|idle); &difficulty= &cat= &seed= &half=<seconds>;
@@ -239,7 +240,7 @@ async function main() {
     menus.showHelp();
     if (q.get('tab') === 'rules') { const tabs = root.querySelectorAll('.mh-tab'); if (tabs[1]) tabs[1].click(); }
   } else if (screen === 'settings') menus.showSettings();
-  else if (screen === 'loading') menus.showLoading(Number(q.get('p') || 0.62), 'Préparation des joueuses');
+  else if (screen === 'loading') menus.showLoading(Number(q.get('p') || 0.62), q.get('step') || 'teams');
   else if (screen === 'result') menus.showResult(RESULTS[q.get('result')] || RESULTS.win);
   else if (screen === 'sounds') soundBoard(audio);
 

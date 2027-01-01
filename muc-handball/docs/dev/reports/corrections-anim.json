@@ -1,0 +1,72 @@
+{
+ "status": "partial",
+ "summary": "Five of the six findings are fixed at the root in the anim module, each with a test that fails on the earlier code; lead-11 is only partly done (release improved, landing and saves judged, 7 m tell and floor pick-up not looked at).\n\nFinal checks on the final code: `node --test tests/anim.*.test.mjs` 18/18; whole suite `node --test tests/*.test.mjs` 191/191; two automatic matches in `dev/game.html` (demo, low tier, 844x390, about 1000 stepped frames each) with 0 console errors and 0 three.js warnings (only the software renderer's own GL driver messages). The site script was not run: no site file was touched. Nothing of mine is left running. Nothing from memory was used.\n\n- **match-1 / code-1 (levitation, dragged bodies):** three causes stacked. A catch attached the hands to the raw aim and the hips followed a ball that was not held; the hip filter inherited the jump's speed; and a hip offset above about 0.5 m never faded. All fixed; players stay on the floor within 0.3 m of the sim position.\n- **lead-6 (one-frame steps, celebration):** nine separate mechanisms found and fixed (none was the pop filter). Worst arm-bone turn in a frame went from 131 to 63 degrees, worst foot velocity step from 15.5 to 11.6 m/s. The celebration is rewritten with a knee bend, a small jump and pumping fists or open arms (three variants). One step remains where a dive meets the floor.\n- **code-5 (yaw wrap):** fixed with a wrapped comparison.\n- **code-9 (frame-rate test):** replaced by `tests/anim.rates.test.mjs`, which compares the same match at five frame rates.\n- **lead-11:** the over-arm release now has the trunk leaning 15 to 20 degrees into the throw instead of standing tall.\n\nOne suite run in the middle showed two failures in `tests/game.browser.test.mjs` (a 280 s timeout on the font test, and a \"BUT !\" banner left after \"Recommencer\"); both passed in the next run and neither touches animation code, so I take them as the game owner's work in flux.\n\nNotes are current in /tmp/claude-0/s/147725518373/scratchpad/work/anim/NOTES.md; scratch tools and pictures are in /tmp/claude-0/s/147725518373/scratchpad/work/anim/fx/.",
+ "results": [
+  {
+   "id": "match-1",
+   "verdict": "fixed",
+   "evidence": "Reproduced: reviewer's s_float.mjs on seeds 3, 11, 21 gave 5 episodes (player 11 at t=22.42 with feet 1.75 m up for 0.85 s; player 4 with the pelvis 2.67 m away); my scanner over 8 matches gave 43 episodes, feet up to 2.03 m, pelvis up to 3.0 m high. Cause in three parts: (a) upper.js catch attached both hands to the raw aim and arms.js let the hips follow a ball that is not held, while the legs could only take back 0.22 m; (b) smooth.js adoptHip gave the hip filter the jump's speed; (c) a hip offset above about 0.5 m never faded, so bodies stayed metres away for seconds. Fixes: upper.js catchPoint() clamps the catch target to what a standing body reaches and the hands wait in front of the chest otherwise; arms.js assist() moves the hips only for a held ball; animator.js caps the horizontal hip displacement (HIP_REACH 0.35) and gives the legs back whatever the hands lifted; smooth.js caps the hip offset (0.3 m) and the inherited speed. After: s_float.mjs 3 11 21 gives 0 episodes and 0 frames with the pelvis over 0.8 m away; my scanner on the final code: F seeds 3 and 11 no bad frame (lowest foot at most 0.19 m, pelvis at most 0.17 m off); M hard seeds 2 and 7: 6 frames in 2 short episodes, lowest foot 0.29 m (keeper leg save on the run). New test tests/anim.ground.test.mjs (5 tests: synthetic out-of-reach catches, a catch within reach still gets both palms on the ball, hip filter, yaw wrap, whole matches); with the old behaviour restored 4 of the 5 fail. In the game page: a catch aimed 2 m away on the floor shows the keeper bending to the ball with feet on the floor (fx/game/catch-game.png). The reviewers' exact lob (seed 3, ticks 1338-1404) could not be replayed in the browser: the sim has changed since and that seed no longer produces it."
+  },
+  {
+   "id": "code-1",
+   "verdict": "fixed",
+   "evidence": "Same defect as match-1, same fix and same test (tests/anim.ground.test.mjs). The reviewer's own script s_float.mjs on seeds 3, 11, 21 now reports 0 episodes of 0.1 s or more and 0 frames with the pelvis more than 0.8 m from the sim position (before: 5 episodes, feet 1.75 m up, pelvis 2.67 m away). The missed-pass case (receiver keeps arm 'catch' with the aim 20 m away) now shows hands waiting in front of the chest and the body in place; the sim side of it is in requests."
+  },
+  {
+   "id": "lead-6",
+   "verdict": "fixed",
+   "evidence": "Measured with fx/steps.mjs and fx/maxima.mjs (largest one-frame change of a bone's local rotation and of a joint's velocity, all demos, four bodies). Before: arm bone 131 degrees, arm joint 30 m/s, leg joint 15.5 m/s. After: 63 degrees, 18.4 m/s, 11.6 m/s. The named cases: catch forearm 98 to 39 (F/R) and 111 to 56 (M/L); dive 128 to 33; M/L hipShot at 1.27 s 129 to 48; jump-shot landing feet 15.5 to 7.2 m/s; carry stop 15.4 to 3.6. Causes fixed: arms.js forearm twist now rate-limited; hand on the ball turns at a limited rate with the palm kept on the ball, applied again after the wrist limit (its two sides flipped 120 degrees); a nearly straight arm keeps the side its elbow hinge looks to (it spun 100-146 degrees about its length); animator.js no longer inertialises an arm held on the ball across a state change; the off hand gathers in 0.15 s; upper.js dribbling hand meets the rising ball; a limb swapped by the sim mid-reach eases onto its collider in 0.12 s; plantFeet guards a slow body's free foot against jumps of its place and blends foot height after a landing; stances.js block-jump legs reach the floor at touchdown. Celebration rewritten in stances.js: knee bend of 8.5 cm, a jump of 7-10 cm, fist from beside the head to a straight arm, three variants; seen on sheets fx/img2/cel-0.png, cel-1.png, cel-2.png. New test tests/anim.steps.test.mjs (step limits over all demos, and the celebration must move); both tests fail on the earlier code. Not fixed: when a dive meets the floor one foot moves 17 cm and a hand changes speed by 17-18 m/s in one frame; throw to free in the air still gives 15 m/s and 47 degrees."
+  },
+  {
+   "id": "lead-11",
+   "verdict": "deferred",
+   "evidence": "Partly done; the rest is deferred to the anim owner's next pass, with one part for the sim owner. Done: over-arm release on the floor (upper.js): the trunk now leans about 15-20 degrees into the throw with the arm in line, the hips stay back, the rise onto the toes is reduced at the release, the follow-through is tempered. Before and after sheets: fx/img2/rel-side-F.png and fx/img2/rel2.png (F side view, M left-hander three-quarter). Judged by eye on fx/img2/rest.png and found to read right: jump shot with its landing (both feet down, knees bent, runs on), high save (arm to the ball, trunk leaning), low save (leg out, body sinks). Not looked at: the 7 m wind-up tell and the floor pick-up close-up. Still reads wrong: the set shot has no stride (feet side by side), and the ball sits nearly still above the head for about 0.1 s before leaving at 80 km/h, which is the sim's hold path; the squat after a low save is deep and lasts 0.3 s."
+  },
+  {
+   "id": "code-5",
+   "verdict": "fixed",
+   "evidence": "Real: the reviewer's c3_yawwrap.mjs gave 19 steps for a standing player facing pi, and my test gave 31 unpins. animator.js plantFeet now wraps the difference between the body's yaw and the planted foot's yaw to [-pi, pi] before comparing. After: c3_yawwrap.mjs reports 0 foot travel and a highest foot of 3.4 cm; test 4 of tests/anim.ground.test.mjs (facings 0, 1, pi and -pi+0.004 with jitter: 0 unpins, lift under 5 cm) fails before the fix and passes after."
+  },
+  {
+   "id": "code-9",
+   "verdict": "fixed",
+   "evidence": "Real: the old 30 Hz against 60 Hz test in tests/anim.demos.test.mjs could not fail on a frame-rate defect; it is removed. New tests/anim.rates.test.mjs: (1) the same demo match shown at 60, 30, 120, 59.3 and 144 Hz must be sound at every rate (finite, palm on the ball, feet not under the floor, joints, grounded) and pelvis, wrists and ankles at common instants must agree with 60 Hz within limits set at about twice today's values (today at 30 Hz: medians 0.3 / 0.5 / 0.7 cm, 90 % under 2.7 / 3.8 / 8.6 cm); (2) the pop filter must take the same time to catch up with a jump at 30, 60 and 120 Hz (0.233 / 0.217 / 0.208 s). Mutation runs: four planted rate-dependent defects are caught; a frame-count clock in the inertialisation and three small damper changes are not."
+  }
+ ],
+ "files": [
+  "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/upper.js",
+  "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/arms.js",
+  "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/animator.js",
+  "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/smooth.js",
+  "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/settle.js",
+  "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/stances.js",
+  "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/studio.js",
+  "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/dev/harness.js",
+  "/home/user/jlogin/muc-handball/tests/anim.demos.test.mjs",
+  "/home/user/jlogin/muc-handball/tests/anim.ground.test.mjs",
+  "/home/user/jlogin/muc-handball/tests/anim.rates.test.mjs",
+  "/home/user/jlogin/muc-handball/tests/anim.steps.test.mjs",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/anim/NOTES.md"
+ ],
+ "requests": [
+  "sim owner (js/game/sim/team.js raiseCatch, handling.js): a catch is raised for balls no body reaches (3-4 m up, or on the floor 2 m away) and is aimed at the player's own axis rather than at the point where checkCatches takes the ball (HOLD.catch, 0.32 m in front). The anim layer now clamps and waits, but the hands would be right earlier if the aim were the take point and no catch were raised for an unreachable ball.",
+  "sim owner (missed pass, code reviewer F6): a receiver keeps arm 'catch' with the aim 20 m or more away for up to 21 s after a pass goes astray. Shown now as hands waiting in front of the chest; the arm state should be dropped.",
+  "sim owner (js/game/sim/body.js reachInfo): the reaching limb is chosen from the side of the aim on every tick, so when the ball crosses the body mid-reach the collider jumps from one hand (or foot) to the other in one tick. Please latch the side for the duration of a reach. The anim layer eases the new limb in over 0.12 s, so the shown hand is short of its collider during that time.",
+  "sim owner (js/game/sim/body.js heldBallTarget, over-arm throw): the ball is held nearly still above the head for about 0.1 s and then leaves at 80 km/h. A hand path that starts further behind the head and accelerates through the release would let the release read as a throw; the upright look of the set shot comes partly from this.",
+  "sim owner: at the end of a dive the slide stops in one tick (4.6 m/s to 0), and at a landing the gait phase can tell the landing foot to swing at once. Both leave visible steps the anim layer can only soften.",
+  "game owner (tests/game.browser.test.mjs): in one of my three whole-suite runs 'a font that never arrives does not hold the game on its loading screen' timed out at 280 s and '\"Recommencer\" in the middle of a replay leaves nothing of it on the new match' found 'BUT !' still on screen; both passed in the next run. Possibly flaky under load or caught mid-edit."
+ ],
+ "weaknesses": [
+  "The reviewers' original lob case was not seen fixed in the browser: the sim changed and seed 3 no longer produces it. The evidence is the synthetic test, the scanners and one floor-ball catch in the game page.",
+  "A step remains where a dive meets the floor (a foot moves 17 cm, a hand changes speed by 17-18 m/s in one frame), and at throw to free in the air (15 m/s, 47 degrees). The step test's limits (82 degrees, 23 and 13.5 m/s) sit above these, so it guards against the old defects returning, not against these.",
+  "The foot guard only works under 2.5 m/s: at first it also ran on fast bodies and put both feet of a running defender 27 cm up for two frames (found by my scanner, fixed). A foot-place jump on a fast runner is therefore not guarded.",
+  "M matches on hard still show the lowest foot up to 0.29 m for a few frames (keeper leg save on the run).",
+  "When the sim swaps the reaching limb, the new hand takes 0.12 s to reach its collider: a save in that window can be shown with the hand off the ball's contact point.",
+  "The hip caps (0.35 m reach, 0.3 m filter offset) are safety nets: a future layer that asks for something impossible will be clipped silently instead of showing up.",
+  "The frame-rate test does not catch every rate defect (a frame-count clock in the inertialisation and small damper changes pass). Ankle agreement between 30 and 60 Hz went from 6.3 to 8.6 cm at the 90th percentile during this pass (limit 11).",
+  "Celebration: the feet stay flat during the little jump, and in the game page it was only seen partly hidden behind the goal banner; the three variants were judged on studio sheets.",
+  "lead-11 is incomplete: the 7 m wind-up tell and the floor pick-up close-up were not looked at; the set shot has no stride; the squat after a low save is deep.",
+  "The release change (trunk lean, hips back) was judged on two sheets only (F right-hander side view, M left-hander three-quarter), not in a match.",
+  "The site test script was not run, since no site file was touched."
+ ]
+}

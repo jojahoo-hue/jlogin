@@ -24,7 +24,7 @@ export function makeAthlete(entry, category = 'F') {
 /**
  * Runs one loop of a scripted demo at 60 Hz and calls onFrame(frame) after each update.
  * @param {string} name demo name
- * @param {{category?: 'F'|'M', hand?: 'R'|'L', dt?: number}} opts
+ * @param {{category?: 'F'|'M', hand?: 'R'|'L', dt?: number, id?: number}} opts (id: the player, it seeds the variants)
  * @param {(f: {t: number, i: number, player: object, ball: object, athlete: object, anim: object, dt: number}) => void} onFrame
  */
 export function runDemo(name, opts, onFrame) {
@@ -33,7 +33,7 @@ export function runDemo(name, opts, onFrame) {
   const dt = opts.dt || 1 / 60;
   const demo = makeDemo(name, { category, hand });
   const height = category === 'M' ? 1.88 : 1.75;
-  const athlete = makeAthlete({ ...makeRoster(category, 1)[3], id: 4, height, hand }, category);
+  const athlete = makeAthlete({ ...makeRoster(category, 1)[3], id: opts.id ?? 4, height, hand }, category);
   const frame = { t: 0, i: 0, player: null, ball: null, athlete, anim: athlete.anim, dt };
   const n = Math.round(demo.duration / dt) - 2;
   for (let i = 0; i < n; i++) {

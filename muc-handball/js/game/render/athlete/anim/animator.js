@@ -25,6 +25,17 @@ const V = new Float64Array(16);
 const ID = new Float64Array([0, 0, 0, 1]);
 const HB = [0, 0, 0];
 const AIR = { jump: 1, dive: 1, down: 1 };
+// Furthest a hand on the ball or on a collider may take the hips of a standing or running body from
+// where the stance puts them, horizontally (reference metres).
+const HIP_REACH = 0.35;
+// A free foot whose place changes its speed by more than this in one frame of 1/60 s (m/s) has not moved: its place was
+// changed. (A running foot changes its speed by 5 m/s in such a frame, and by twice that in a frame twice as long.)
+const FOOT_JUMP = 7;
+// Fastest travel of a free foot against its body at a stand, m/s (a runner's foot swings forward at about 1.5 times the speed of the run)
+const FOOT_SWING = 4;
+// The guard works on a body that stands or nearly so. (On a defender who ran at 4.6 m/s it took the quick steps for
+// jumps and held a foot back: both feet were 27 cm up for two frames.)
+const FOOT_GUARD_SPEED = 2.5;
 
 // Seconds over which the difference to the previous pose fades after a change of state.
 function blendTime(from, to, isArm) {
@@ -62,7 +73,7 @@ export function createAnimator(rig, sampler, opts = {}) {
   const base = { Q, hip, ball: new Float64Array(6), contactLen: [1, 1], move: 0, phase: 0 };
   const world = { x: 0, y: 0, z: 0, yaw: 0, cos: 1, sin: 0 };
   const vel = new Float64Array(8); // springs: vx, vz (fast), vx, vz (slow, its rate is the acceleration)
-  const feet = [0, 1].map(() => ({ pinned: false, wx: 0, wz: 0, yaw: 0, rel: 1, relDur: 0.12, ox: 0, oz: 0, lift: 0, x: 0, y: 0, z: 0, lwx: 0, lwz: 0, goal: false, hadGoal: false, solve: false, force: false, gw: 0, gx: 0, gy: 0, gz: 0 }));
+  const feet = [0, 1].map(() => ({ pinned: false, wx: 0, wz: 0, yaw: 0, rel: 1, relDur: 0.12, ox: 0, oz: 0, lift: 0, x: 0, y: 0, z: 0, lwx: 0, lwz: 0, lwy: 0, oy: 0, oyT: 0, goal: false, hadGoal: false, solve: false, force: false, gw: 0, gx: 0, gy: 0, gz: 0, tv: false, tx: 0, tz: 0, tvx: 0, tvz: 0 }));
   const sides = [rig.L, rig.R];
   const T = opts.hand === 'L' ? rig.L : rig.R; // throwing side
   const O = T === rig.L ? rig.R : rig.L;
@@ -77,11 +88,11 @@ export function createAnimator(rig, sampler, opts = {}) {
   // Look-at: yaw, pitch (chest space) and weight, each with a velocity.
   const lookS = new Float64Array(6);
   // Safety net against pops (see smooth.js) and the constraints it must not undo.
-  const mk = () => ({ on: false, live: false, w: 0, R: 0.09, c: new Float64Array(3), g: new Float64Array(3), f: new Float64Array(3), gs: new Float64Array(3), fs: new Float64Array(3), goal: false, gw: 0, gx: 0, gy: 0, gz: 0, px: 0, py: 0, pz: 0, soft: false, light: false, wasSoft: false, tw: 0, twRaw: 0, rq: new Float64Array(4), rv: false });
+  const mk = () => ({ on: false, live: false, w: 0, R: 0.09, c: new Float64Array(3), g: new Float64Array(3), f: new Float64Array(3), gs: new Float64Array(3), fs: new Float64Array(3), goal: false, gw: 0, gx: 0, gy: 0, gz: 0, px: 0, py: 0, pz: 0, soft: false, light: false, wasSoft: false, tw: 0, tw0: 0, twF: -1, twRaw: 0, rq: new Float64Array(4), rv: false });
 
   const ctx = {
     rig, Q, P, hip, base, T, O, tx: T.sx, seed,
-    p: null, dt: 0, time: (seed * 1.618) % 7, phase: (seed * 0.37) % 1, period: 0,
+    p: null, dt: 0, frame: 0, time: (seed * 1.618) % 7, phase: (seed * 0.37) % 1, period: 0,
     speed: 0, mvx: 0, mvz: 0, rawVx: 0, shuffle: false, air: false, snap: true, stanceChanged: false,
     ballHeld: false, live: false, ballR: 0.09, bm: new Float64Array(3), aim: new Float64Array(3),
     att: [mk(), mk()], fingerGoal: new Float64Array(6), hipDrop: 0, tiptoe: 0, rise: 0, need: new Float64Array(4), throwS: 0, throwF: 0, legs: 'gait',
@@ -130,12 +141,17 @@ export function createAnimator(rig, sampler, opts = {}) {
         // Coming back to the floor (landing, end of a leg save): the foot moves to its place, it does not jump there.
         ft.pinned = false; ft.rel = 0; ft.relDur = 0.14; ft.lift = 0;
         ft.ox = ft.lwx - twx; ft.oz = ft.lwz - twz;
+        // (and from the height it has: the gait may have this foot high in its swing at that moment)
+        ft.oy = started ? ft.lwy - Math.max(ty, side.ballY - 0.004) : 0; ft.oyT = 0;
       }
       if (ft.pinned && want && speed < GAIT_MIN_SPEED) {
         // Standing: take a small step when the body has drifted or turned away from the planted foot.
         const other = feet[1 - f];
         const err = Math.hypot(ft.wx - twx, ft.wz - twz);
-        if ((err > 0.14 * k || Math.abs(world.yaw - ft.yaw) > 0.6) && other.pinned && other.rel >= 1) { want = false; ft.lift = 0.045 * k; ft.relDur = 0.26; }
+        // (the simulation keeps the facing in [-pi, pi]: a player who faces -X crosses the seam all the time)
+        let turn = world.yaw - ft.yaw;
+        turn -= 2 * Math.PI * Math.round(turn / (2 * Math.PI));
+        if ((err > 0.14 * k || Math.abs(turn) > 0.6) && other.pinned && other.rel >= 1) { want = false; ft.lift = 0.045 * k; ft.relDur = 0.26; }
       }
       if (ft.pinned && want) {
         // A planted foot left too far from the hips (first step after standing, sudden turn): step now.
@@ -150,6 +166,19 @@ export function createAnimator(rig, sampler, opts = {}) {
       }
       let wx = twx, wz = twz, lift = 0;
       if (!ft.pinned) {
+        if (started && !fromAir && dt > 0 && ft.tv && speed < FOOT_GUARD_SPEED) {
+          // The place the gait gives a free foot can change at once (a runner who stops: the foot that swings is
+          // given its standing place, 25 cm away, in one frame). The foot then goes there as a step does.
+          const m1 = ft.rel < 1 ? 1 - smooth(Math.min(1, ft.rel + dt / ft.relDur)) : 0;
+          const nx = twx + ft.ox * m1, nz = twz + ft.oz * m1;
+          const vx = (nx - ft.tx) / dt, vz = (nz - ft.tz) / dt;
+          // (nor does a free foot travel faster under its body than a leg swings)
+          if (Math.hypot(vx - ft.tvx, vz - ft.tvz) > FOOT_JUMP * Math.max(1, dt * 60) || Math.hypot(vx - ctx.p.vx, vz - ctx.p.vz) > FOOT_SWING + 1.7 * speed) {
+            ft.rel = 0; ft.ox = ft.tx - twx; ft.oz = ft.tz - twz;
+            ft.relDur = clamp(Math.hypot(ft.ox, ft.oz) / 2.5, 0.1, 0.2);
+            ft.lift = Math.max(ft.lift, 0.02 * k); ft.force = true;
+          }
+        }
         if (ft.rel < 1) {
           ft.rel = Math.min(1, ft.rel + dt / ft.relDur);
           const m = 1 - smooth(ft.rel);
@@ -163,9 +192,19 @@ export function createAnimator(rig, sampler, opts = {}) {
       }
       if (ft.pinned) { wx = ft.wx; wz = ft.wz; }
       if (!started) { ft.pinned = want; ft.wx = twx; ft.wz = twz; ft.yaw = world.yaw; ft.rel = 1; wx = twx; wz = twz; }
+      if (dt > 0) { ft.tv = started && !fromAir; ft.tvx = (wx - ft.tx) / dt; ft.tvz = (wz - ft.tz) / dt; }
+      ft.tx = wx; ft.tz = wz;
       ft.x = toModelX(wx, wz);
       ft.z = toModelZ(wx, wz);
       ft.y = Math.max(ty + lift, side.ballY - 0.004);
+      if (ft.oy !== 0) {
+        // (a foot that is planted at once still comes down onto its place, it is not put there)
+        ft.oyT += dt / 0.13;
+        if (ft.oyT >= 1) ft.oy = 0;
+        else ft.y = Math.max(ft.y + ft.oy * (1 - smooth(ft.oyT)), side.ballY - 0.004);
+      }
+      // A leg save on the run: the body is on the other leg while a foot is out at the ball, that foot stays down.
+      if (feet[1 - f].goal && !ft.goal) ft.y = Math.min(ft.y, side.ballY + 0.02 * k);
     }
   }
 
@@ -261,7 +300,7 @@ export function createAnimator(rig, sampler, opts = {}) {
       const o = side.BA * 3, a = side.FO * 3;
       qrot(Q, side.FO * 4, side.ballFromAnkle[0], side.ballFromAnkle[1], side.ballFromAnkle[2], V, 0);
       P[o] = P[a] + V[0]; P[o + 1] = P[a + 1] + V[1]; P[o + 2] = P[a + 2] + V[2];
-      ft.lwx = toWorldX(P[o], P[o + 2]); ft.lwz = toWorldZ(P[o], P[o + 2]);
+      ft.lwx = toWorldX(P[o], P[o + 2]); ft.lwz = toWorldZ(P[o], P[o + 2]); ft.lwy = P[o + 1];
       ft.hadGoal = ft.goal;
     }
   }
@@ -307,6 +346,15 @@ export function createAnimator(rig, sampler, opts = {}) {
       // New difference between what was shown and what the layers now ask for.
       for (let j = 0; j < NB; j++) qmulConjB(prevLocal, j * 4, local, j * 4, offQ, j * 4);
       offHip[0] = prevHip[0] - hip[0]; offHip[1] = prevHip[1] - hip[1]; offHip[2] = prevHip[2] - hip[2];
+      // An arm whose hand is held on the ball before and after the change is placed by that constraint, not by
+      // the layers: what it showed differs from what they ask by the work of the constraint, which is done
+      // again on the new pose. (Adding it twice made the hand turn round the ball and back in two frames at
+      // the start of a throw.)
+      for (let i = 0; i < 2; i++) {
+        const a = ctx.att[i];
+        if (!(a.live && a.on && a.w >= 1 && !a.soft)) continue;
+        for (const j of [hands[i].U, hands[i].L, hands[i].H]) { offQ[j * 4] = offQ[j * 4 + 1] = offQ[j * 4 + 2] = 0; offQ[j * 4 + 3] = 1; }
+      }
       offT = 0; offDur = change;
     } else {
       offT += dt;
@@ -335,7 +383,7 @@ export function createAnimator(rig, sampler, opts = {}) {
     if (dt > 0.1) dt = 0.1;
     if (started && Math.hypot(p.x - world.x, p.z - world.z) > 2.5) reset();
     ctx.snap = !started;
-    ctx.p = p; ctx.dt = dt;
+    ctx.p = p; ctx.dt = dt; ctx.frame++;
     ctx.time += dt;
     world.x = p.x; world.y = p.y > 0 ? p.y : 0; world.z = p.z;
     world.yaw = Math.PI / 2 - p.facing;
@@ -444,10 +492,24 @@ export function createAnimator(rig, sampler, opts = {}) {
 
     // 4. Constraints.
     ctx.tiptoe = 0.07 * k * ctx.rise;
+    const hx0 = hip[0], hy0 = hip[1], hz0 = hip[2];
     constrainHands(dt, 0);
-    if (gait) plantFeet(dt, speed);
-    else { feet[0].pinned = false; feet[1].pinned = false; }
-    solveLegs(gait, 0.22 * k);
+    let lifted = 0;
+    if (gait) {
+      // The body is where the simulation has it, on its feet: a hand that must be somewhere may take the
+      // hips a short way along (a lunge, a stretch), never away from the place, and whatever it lifted
+      // them by the legs take back (solveLegs) as far as it takes for the feet to stay on the floor.
+      const ox = hip[0] - hx0, oz = hip[2] - hz0;
+      const o = Math.hypot(ox, oz), max = HIP_REACH * k;
+      if (o > max) {
+        const cx = ox * (max / o - 1), cz = oz * (max / o - 1);
+        hip[0] += cx; hip[2] += cz;
+        for (let j = 0; j < NB; j++) { P[j * 3] += cx; P[j * 3 + 2] += cz; }
+      }
+      lifted = Math.max(0, hip[1] - hy0);
+      plantFeet(dt, speed);
+    } else { feet[0].pinned = false; feet[1].pinned = false; }
+    solveLegs(gait, 0.22 * k + lifted);
     ctx.need[3] = 0;
     constrainHands(dt, 1);
     if (gait && ctx.need[3] > 0.003) {
@@ -457,7 +519,7 @@ export function createAnimator(rig, sampler, opts = {}) {
       const nx = clamp(ctx.need[0], -m, m), ny = clamp(ctx.need[1], -m, Math.max(0, lastDrop)), nz = clamp(ctx.need[2], -m, m);
       hip[0] += nx; hip[1] += ny; hip[2] += nz;
       for (let j = 0; j < NB; j++) { P[j * 3] += nx; P[j * 3 + 1] += ny; P[j * 3 + 2] += nz; }
-      solveLegs(gait, ny > 0 ? 0 : 0.22 * k);
+      solveLegs(gait, ny > 0 ? 0 : 0.22 * k + Math.max(0, hip[1] - hy0));
       constrainHands(dt, 1);
     }
     applyLook(dt);

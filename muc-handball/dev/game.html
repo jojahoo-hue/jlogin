@@ -24,6 +24,7 @@
 //   &seed=<n>  &quality=low|medium|high|ultra  &athletes=standin
 //   &t=<seconds simulated before the first frame>  &freeze=1 (nothing moves until __game.stepFrames)
 //   &cam=<venue anchor>  &intro=0  &touch=1  &governor=0  &rcam=<n> (shifts the choice of replay seat)
+//   &stall=<ms without a byte before a loading match gives up (45000)>  &preload=0 (no bodies loaded behind the menu)
 import { CLUB } from '../js/config.js';
 import { launchGame } from '../js/game/main.js';
 
@@ -37,6 +38,7 @@ const options = {
     seed: num('seed'), t: num('t') || 0, freeze: q.get('freeze') === '1', cam: q.get('cam') || '',
     athletes: q.get('athletes') === 'standin' ? 'standin' : 'real', bot: q.get('bot') || '',
     governor: q.get('governor') !== '0', intro: q.get('intro') !== '0', touch: q.get('touch') === '1', rcam: num('rcam') || 0,
+    stall: num('stall') || 0, preload: q.get('preload') !== '0',
   },
 };
 if (q.get('quality')) options.quality = q.get('quality');

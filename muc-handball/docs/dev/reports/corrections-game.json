@@ -1,0 +1,148 @@
+{
+ "status": "done",
+ "summary": "Game module fix pass: 20 of 21 findings fixed in my files, 1 deferred (visiteur-3, root fix belongs to the body loader; local mitigations in place). Final checks, all run after the last edit: tests/game.*.test.mjs 39/39 (22 Node + 17 browser, 9 of them new); whole suite `node --test tests/*.test.mjs` 191/191; the site's own script /tmp/claude-0/s/147725518373/scratchpad/work/site/test.mjs ends \"ALL OK\" (244 ok lines, its \"real game\" section included); whole automatic matches in dev/game.html on the low and high tiers with an empty console (no error, no three.js warning), plus partial matches on medium with a clean console. No em/en dash in my 17 files, no process left running, git never used. Main changes: main.js (one serialised world rebuild independent of the match flow, load watch with a way back and a limit, failure line, clean restart, fullscreen/landscape on the start gesture, winners framed, half-time framing, 7 m prompt timing, step labels and replay tag), camera.js (replay lens that keeps the ball to the net from every seat, sun rule that really applies to the behind-goal seat, broadcastView, shorter intro), world.js (detail 0 in close-ups on every tier, judged by apparent size, capped per tier), timing.js (governor descents are probes), new immersive.js and notice.js, options.js, snapshots.js, debug.js, dev/game.html (&stall, &preload). Notes are current in /tmp/claude-0/s/147725518373/scratchpad/work/game/NOTES.md; evidence pictures and scripts in /tmp/claude-0/s/147725518373/scratchpad/work/game/fix/. Nothing from memory was used (the snapshot was empty).",
+ "results": [
+  {
+   "id": "lead-8",
+   "verdict": "fixed",
+   "evidence": "Each UI request checked in code and in a browser. Already honoured: 7 m aim (stickToInput sets aimH = +-sx and aimV = -sy together; browser test 'the stick follows the screen in a match and in both 7 m roles' passes), controls.setSkippable in intro and replays, audio suspend/resume/mute/crowd, css/game.css linked in dev/game.html head. Missing and now added: fullscreen + landscape lock + wake lock from the Jouer/Recommencer gesture (new js/game/immersive.js, silent where unsupported), and controls.onBlocked now only stops the match and result scene, the menu stays alive (main.js frame()). Verified through the real index.html in a 390x844 touch context (fix/imm2.mjs): fullscreenElement is the game mount, tick stays 0 behind the rotate hint ('match waits'). New browser test 'a phone goes fullscreen and landscape on \"Jouer\"; a browser without these stays silent' (granted / refused / absent)."
+  },
+  {
+   "id": "lead-9",
+   "verdict": "fixed",
+   "evidence": "Ran node /tmp/claude-0/s/147725518373/scratchpad/work/site/test.mjs after my last edit: ALL OK, EXIT 0, 244 ok lines, including 'real game: main.js loads and launchGame takes over the overlay', 'no request to another host', 'no console error in the first seconds'. (At the start of my pass the script aborted in its section 2, which assumed js/game/main.js absent; the site owner repaired that at 03:20, so nothing is left to report on the page side.) Game side: launchGame returns { destroy }, rejects after destroy on WebGL/boot failure (existing destroy/relaunch test passes), onJoin gets makeResult = { mode, score: [club, visitors], won, ... }. Match-time asset failures no longer bounce silently (see robustesse-2)."
+  },
+  {
+   "id": "lead-10",
+   "verdict": "fixed",
+   "evidence": "Reproduced by reading world.js (fine only on high/ultra). Fix in world.js applyDetail: in close-ups (intro cuts, replays, result scene, 7 m views) athletes inside the picture whose apparent distance through a 36 degree lens is under 9 m (hysteresis 10 m) get detail 0 on every tier, nearest first, capped per tier (low 14, medium 4, high 8, ultra 14). Apparent size, not raw distance: a replay lens of 13 degrees shows players 18 m away at 40 % of the frame height. Measured (640x360, seed 2): medium replay 4 athletes on the 29,209 triangle mesh, 524k triangles per frame at most (218k in play); medium intro 2 fine, 380k; low up to 12 athletes on level 2 (4,190 triangles), 140k per frame; high 8 fine, 899k. In play fine = 0. Pictures fix/r1-sheet.png, fix/e1-sheet.png. New browser test 'close-ups show the best bodies of the tier on phones too; open play does not' (low and medium). Frame time could only be judged by triangle count here (software GL)."
+  },
+  {
+   "id": "visiteur-1",
+   "verdict": "fixed",
+   "evidence": "Confirmed: no requestFullscreen / orientation.lock / wakeLock anywhere. New js/game/immersive.js, called from the menus' onStart and onRestart (user gesture) on coarse pointers only: container.requestFullscreen (or webkit), then screen.orientation.lock('landscape'); released on 'Retour au site' and onJoin; navigator.wakeLock 'screen' during a match, re-acquired on visibilitychange. Every failure is swallowed, so iOS keeps today's hint. Evidence: fix/imm.mjs with stubs: touch -> ['fullscreen:game','lock:landscape','wake:screen'], refused -> no lock, no console message; APIs absent -> nothing, clean console; desktop -> wake lock only. fix/imm2.mjs through the real page: real fullscreen obtained in headless Chromium. Browser test added. Not tested on a real Android or iPhone."
+  },
+  {
+   "id": "visiteur-2",
+   "verdict": "fixed",
+   "evidence": "Option (a) of the suggestion: the 2 MB level 0 file that medium downloads is now drawn (close-ups, 4 nearest athletes in the picture), and low draws its level 2 in close-ups (see lead-10 numbers and test). What remains undrawn is level 3 on medium/high/ultra (f-l3.bin 233 KB): manifest.tiers belongs to BODY, request made."
+  },
+  {
+   "id": "match-3",
+   "verdict": "fixed",
+   "evidence": "Reproduced with fix/replaycam.mjs before the fix: ball outside the frame at the NET mark in 54 of 54 behind-goal replays (ndcY -1.2 to -2.5). Two roots in camera.js: (1) replay() pushed the look target 7.5 m away with a long lens, (2) the behind-goal seat's sun angle was NaN (its target had no y), so the back-light rule never applied to it. Fix: lens computed from the true distance to the ball (opens to 60 degrees), near limit 5.5 m, a fit loop keeps the ball inside the frame and above the skip button; chooseReplayCamera judges each seat on the whole ball path; replaySeats() exported. After: 131 replays of 6 matches, every seat forced, 0 frames with the ball outside, ball in frame at NET in all; no chosen seat within 30 degrees of the sun. Pictures fix/r2-sheet.png (behind goal, ball seen entering the net) and fix/r1-sheet.png. New Node test 'goal replays: from every seat the ball is in the picture all the way into the net, and the chosen seat never faces the sun' (real sim matches, 844x390 and 1280x720)."
+  },
+  {
+   "id": "robustesse-2",
+   "verdict": "fixed",
+   "evidence": "Reproduced (silent bounce to the menu). Fix in main.js failMatch(): console.error with a readable reason (world.js describeError turns a raw image Event into 'error event on <url>'), the hung/failed job is abandoned, back to the menu, and the line 'Le chargement a échoué. Vérifie ta connexion, puis réessaie.' (new js/game/notice.js, role=alert) stays until the next try. Reviewer's scripts re-run from copies: t03_fail.mjs body404 and skin404 -> menu + message; t20_transient -> tap 1 message, tap 2 plays. Picture fix/fail-sheet.png. Browser test 'a body file that fails to load: back to the menu with a message, and the next press works'. Not done here (other owners): a failed skin or hair texture still blocks the match instead of degrading (BODY), and the stand-in fallback needs the same body files."
+  },
+  {
+   "id": "robustesse-3",
+   "verdict": "fixed",
+   "evidence": "Reproduced by reading (no timeout, bar fixed at 10 %). Fix in main.js (load watch): while a match loads, the bar creeps from 10 % towards 34 % until real progress takes over; after 1.5 s a 'Retour' button appears (top left; Escape does the same) and leads back to the menu while the download goes on as the menu's preload; if nothing arrives (PerformanceObserver resource entries and loader progress are the signs of life) for 45 s, the match fails into the message path of robustesse-2; a sleeping tab is not counted. fix/fail.mjs bodyhang: 11 % -> 16 % -> 23 %, Retour shown, then menu + message; bodyslow: Retour -> menu, network back -> plays. Browser test 'a download that stalls: the bar lives, \"Retour\" leads out, and the wait has an end' (dev page has &stall=<ms>). The two loaders themselves still have no AbortController (BODY, ANIM: requests)."
+  },
+  {
+   "id": "robustesse-4",
+   "verdict": "fixed",
+   "evidence": "Reproduced with the reviewer's t07_governor.mjs (30 fps cap -> level 6 for good). Fix in timing.js: a descent is a probe; it remembers the level and smoothed frame time it started from, and if 3 steps (or the bottom) have not gained 1.5 ms it returns to the starting level and holds it while the frame time stays in that regime (released by fast frames or a clear worsening). Same script after: '30 fps cap -> final level 0, 4 changes', 'CPU bound 25 ms -> final level 0', 90 Hz/12 ms -> level 0, fill-bound 30 ms still settles at level 3, 60 Hz/9 ms and 120 Hz untouched. New Node test 'the governor gives the picture back when a lower resolution buys nothing'; the old test's slow machine is now one that each step really speeds up. Not checked on a real iPhone."
+  },
+  {
+   "id": "code-3",
+   "verdict": "fixed",
+   "evidence": "Root: rebuildWorld depended on G.token and left G.lost true. Rewritten in main.js as one serialised loop independent of the match flow (G.rebuilding, G.rebuildAgain, G.wantQuality, G.pendingStart): toMenu works at once, a match asked during the rebuild starts when the world is back, G.lost always ends false. Reviewer's scripts from copies: b_rebuild.mjs restart -> lost false, state play, ticks advancing; b_rebuild.mjs menu -> menu, then Jouer -> play tick 812. Browser test 'a rebuild overtaken by the visitor always ends on a live world: second tier, \"Recommencer\", second context loss'."
+  },
+  {
+   "id": "lead-4",
+   "verdict": "fixed",
+   "evidence": "main.js now passes the step keys of STRINGS.loading.steps (venue, lights, teams, warmup) to menus.showLoading, falling back to the generic label if absent (picture fix/fail-sheet.png shows 'LES DEUX ÉQUIPES'); replays carry STRINGS.hud.replay ('Ralenti') as a tag top left (notice.setTag, pictures fix/r1-sheet.png); options.js rememberedCategory(menus) uses menus.getChoice() and only falls back to the storage key when the method is missing."
+  },
+  {
+   "id": "lead-5",
+   "verdict": "fixed",
+   "evidence": "Result scene: the camera subject is now the winners' court players (home team after a draw); picture fix/e1-sheet.png (0-1 defeat: the visitors celebrating are framed). Intro: cuts shortened from 2.8/2.6/1.4 s to 2.4/1.8/1.3 s (5.5 s in all, measured 332 frames), the line-up cut is now 1.8 s and still skippable; picture fix/i1-sheet.png was taken before the shortening. I did not re-stage the line-up itself (poses belong to the animation layer)."
+  },
+  {
+   "id": "visiteur-3",
+   "verdict": "deferred",
+   "evidence": "Real: the menu preloads the default team. The root fix (load what both teams share first, detail levels lazily) is in the body loader (js/game/render/athlete/body/assets.js, BODY), see requests. Local mitigations in main.js: the preload follows the team chosen in the menu at once (no chaining behind the other team's job), and on a first visit nothing is guessed when the browser reports Save-Data or a 2g/3g connection until the visitor taps. Browser test 'behind the menu the bodies of the chosen team are loaded; a change of team is followed at once; a metered connection waits for a tap'. On an unmetered first visit a visitor who picks Masculine still pays the women's download already started."
+  },
+  {
+   "id": "visiteur-9",
+   "verdict": "fixed",
+   "evidence": "Signal found in the sim: during the walk-in the phase is 'restart' and ball.holder differs from restart.takerId; the countdown starts when they are equal. snapshots.js promptSnapshot() gives the HUD and the controls a copy without userRole and with context 'none' until then (main.js). Picture fix/p1-sheet.png (844x390 touch): no prompt and no TIR button at 1 s and 3 s, both appear at 5 s with the countdown at 3. Node test '7 m: no prompt and no shot button before the thrower stands at the line with the ball'. This is a mitigation in the integration layer; the clean owner is SIM or UI (requests)."
+  },
+  {
+   "id": "match-5",
+   "verdict": "fixed",
+   "evidence": "Confirmed by sim trace (dead ball in a corner, then teleported to the centre). camera.js broadcastView(): at half-time the broadcast camera follows the centroid of the 12 court players with the lens opened 1.5 times and a damped pan (view.soft, no jump when the ball is reset; this also removed a 7 m camera jump the existing whole-match test now checks through the same function). Picture fix/h1-sheet.png: players in frame under the MI-TEMPS card for the whole break (taken at factor 1.4, a few players at the edge). Node test 'half-time: the broadcast camera leaves the dead ball for the players, with a wider lens'."
+  },
+  {
+   "id": "robustesse-5",
+   "verdict": "fixed",
+   "evidence": "onContextLost during a rebuild sets G.rebuildAgain, and the loop also checks isContextLost() on the new context before declaring the world live (bounded rounds, then onExit). Reviewer's t04_ctxloss.mjs twice from a copy: gl ['lost','lost','live'], 'canvas ctx lost: false', ticks advancing 6 s later. Covered by the rebuild browser test (second loss on the replacing canvas)."
+  },
+  {
+   "id": "robustesse-6",
+   "verdict": "fixed",
+   "evidence": "applySettings no longer returns during a rebuild: the last tier wanted is kept in G.wantQuality and the loop builds again when it differs. Reviewer's t18_spam.mjs from a copy: 'Haute then Légère 80 ms later -> q:\"low\"' (was high), stored quality low, Recommencer x3 ok. Covered by the rebuild browser test ('the last tier chosen is the one that runs')."
+  },
+  {
+   "id": "robustesse-7",
+   "verdict": "fixed",
+   "evidence": "main.js buildWorld: Promise.race([world.venue.ready, 2.5 s]). Reviewer's t03_fail.mjs fonthang from a copy: ready true, menu after 7.8 s, then Jouer -> intro with 14 real athletes. Browser test 'a font that never arrives does not hold the game on its loading screen' (6 s)."
+  },
+  {
+   "id": "code-7",
+   "verdict": "fixed",
+   "evidence": "startMatch now undoes what a replay set: depth of field off, close-ups off, replay dropped, replay tag cleared, and a fresh HUD (the HUD has no clear(), its splash and captions run on wall-clock timers). Reviewer's b_dof.mjs from a copy (high tier): the frame after Recommencer differs from the same frame with depth of field forced off by 0.3 % RMSE (was visibly blurred). Browser test '\"Recommencer\" in the middle of a replay leaves nothing of it on the new match' (new HUD node, no element of the goal splash shown, tag gone)."
+  },
+  {
+   "id": "code-8",
+   "verdict": "fixed",
+   "evidence": "Same fix as lead-10 / visiteur-2: detail 0 is each tier's own best level in close-ups, so medium draws level 0 and low draws level 2 (test and numbers under lead-10). Left: level 3 on medium/high/ultra is downloaded and never drawn (233 KB), request to BODY to drop it from manifest.tiers."
+  },
+  {
+   "id": "page-6",
+   "verdict": "fixed",
+   "evidence": "Same fix as robustesse-2. Reviewer's a10.mjs f-l2.bin from a copy, through the real landing page: after the tap the menu is back and the line 'Le chargement a échoué. Vérifie ta connexion, puis réessaie.' is still on screen 30 s later (screenshot fix/rv/shots/fail-tap-f-l2.bin.png); the line is placed bottom centre where the main menu has nothing to press. The words live in options.js NOTICE as a fallback; STRINGS.notice.* wins if the UI owner adds it (request)."
+  }
+ ],
+ "files": [
+  "/home/user/jlogin/muc-handball/js/game/main.js",
+  "/home/user/jlogin/muc-handball/js/game/camera.js",
+  "/home/user/jlogin/muc-handball/js/game/world.js",
+  "/home/user/jlogin/muc-handball/js/game/timing.js",
+  "/home/user/jlogin/muc-handball/js/game/options.js",
+  "/home/user/jlogin/muc-handball/js/game/snapshots.js",
+  "/home/user/jlogin/muc-handball/js/game/debug.js",
+  "/home/user/jlogin/muc-handball/js/game/immersive.js",
+  "/home/user/jlogin/muc-handball/js/game/notice.js",
+  "/home/user/jlogin/muc-handball/dev/game.html",
+  "/home/user/jlogin/muc-handball/tests/game.logic.test.mjs",
+  "/home/user/jlogin/muc-handball/tests/game.camera.test.mjs",
+  "/home/user/jlogin/muc-handball/tests/game.browser.test.mjs",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/game/NOTES.md"
+ ],
+ "requests": [
+  "BODY (assets/athletes/manifest.json): remove level 3 from the medium, high and ultra tiers (f-l3.bin / m-l3.bin, about 233 KB each, downloaded and built for 14 athletes, never drawn: world.js only uses detail 0 and 1 there). Low uses both of its levels now.",
+  "BODY (js/game/render/athlete/body/assets.js): load the match level first and the close-up level lazily, with byte progress and an AbortController timeout; this is the root fix of visiteur-3 and of the loader side of robustesse-3. A skin or hair texture that fails should degrade (flat colour) instead of rejecting the whole team, and rejections should be Error objects naming the file.",
+  "ANIM (js/game/render/athlete/motion/library.js): same timeout / abort on motion.bin (robustesse-3, motionhang).",
+  "UI (js/game/ui/strings.js): take over the two fallback strings of js/game/options.js NOTICE as STRINGS.notice.loadFailed ('Le chargement a échoué. Vérifie ta connexion, puis réessaie.') and STRINGS.notice.back ('Retour'); main.js already prefers STRINGS.notice.* when present.",
+  "UI (hud.js, menus.js): expose hud.clear() (main.js recreates the HUD on every restart for lack of it); a 'Retour' of its own on the match loading screen and a failure line in the main menu would let js/game/notice.js shrink to the replay tag.",
+  "SIM or UI: own the 7 m walk-in: either the simulation reports user.context 'none' and no penalties.userRole until ball.holder === restart.takerId, or the HUD/controls wait for that; today js/game/snapshots.js promptSnapshot() does it in the integration layer.",
+  "SITE (js/site.js): nothing failing. For information, the game now asks for fullscreen on its own mount element from the Jouer tap on touch devices; the overlay's own buttons outside the mount are hidden while fullscreen lasts (the game has its own 'Retour au site')."
+ ],
+ "weaknesses": [
+  "Nothing was tried on a real phone: fullscreen, landscape lock and wake lock were exercised with stubs and with headless Chromium (real fullscreen, no orientation lock); iOS Safari is expected to ignore them silently and keep the rotate hint.",
+  "Frame cost of the detailed bodies in close-ups was judged by triangle counts only (software rendering here): a medium replay peaks at about 524k triangles per frame (4 athletes of 29k, drawn in several passes) against 218k in play; if real mid-range phones stutter in replays, lower FINE_LIMIT.medium in world.js from 4 to 2.",
+  "visiteur-3 is only mitigated: on an unmetered first visit the women's bodies are still preloaded before a visitor picks the men's team.",
+  "The 45 s stall limit and the 'Retour' button cannot abort the underlying fetches (the loaders are not mine): a hung request stays open until the browser gives up; a retry starts a fresh job.",
+  "If a rebuild fails three times and the page gave no onExit, the game stays without a picture (unchanged behaviour; the site always passes onExit).",
+  "The failure line and the 'Retour' button are inline-styled DOM from the integration layer (notice.js), not part of the UI module's design system; they look consistent in the screenshots but are a second source of UI.",
+  "The half-time picture can leave a few players at the edge of the frame when the teams are spread over 20 m (lens factor 1.5, capped at 60 degrees).",
+  "promptSnapshot allocates a few small objects per frame during the 7 m walk-in (about 4.7 s per throw).",
+  "The intro was shortened but not re-staged; the contact sheet fix/i1-sheet.png predates the shortening, and the line-up still shows similar standing poses.",
+  "The summary and results are written in English for the workflow, although the workspace's CLAUDE.md asks for French in replies to the user."
+ ]
+}

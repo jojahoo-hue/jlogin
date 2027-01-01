@@ -14,8 +14,13 @@ const smooth = (t) => { const k = clamp(t, 0, 1); return k * k * (3 - 2 * k); };
 /** Frame-rate independent damping factor for a time constant tau (seconds). */
 const damp = (dt, tau) => (dt <= 0 ? 0 : 1 - Math.exp(-dt / tau));
 
+/** A replay camera never aims at the ground closer than this (metres): it would film its own feet. */
+const REPLAY_NEAR = 5.5;
+/** Widest lens of a replay camera, degrees (the venue shows its goal anchors at 58). */
+const REPLAY_WIDE = 60;
+
 /** Durations of the intro cuts, seconds. */
-export const INTRO = Object.freeze({ bay: 2.8, floor: 2.6, settle: 1.4 });
+export const INTRO = Object.freeze({ bay: 2.4, floor: 1.8, settle: 1.3 }); // 5.5 s in all: the line-up is a glance, not a wait
 export const INTRO_TOTAL = INTRO.bay + INTRO.floor + INTRO.settle;
 
 /**
@@ -68,6 +73,29 @@ function segmentDistance(px, pz, ax, az, bx, bz) {
 }
 
 /**
+ * The seats a goal replay can be filmed from, best first when nothing speaks against them.
+ * @param {object} o
+ * @param {object} o.anchors venue.anchors
+ * @param {number} o.side +1 | -1: the goal at x = side * 20
+ * @param {{x: number, z: number}} o.shooter where the shot was released
+ * @returns {{name: string, at: {x: number, y: number, z: number}, target: object, base: number}[]}
+ */
+export function replaySeats({ anchors, side, shooter }) {
+  const A = anchors;
+  const goal = { x: side * 20, y: 1.2, z: 0 };
+  const mid = { x: (shooter.x + goal.x) / 2, y: 1.3, z: shooter.z / 2 };
+  // Lateral offset of the low cameras: on the side of the court the shooter is not on.
+  const lat = shooter.z > 0 ? -1 : 1;
+  return [
+    { name: 'behindGoal', at: side > 0 ? A.goalRight : A.goalLeft, target: { x: shooter.x, y: 1.4, z: shooter.z }, base: 1.0 },
+    { name: 'cornerStand', at: side > 0 ? A.cornerNW : A.cornerNE, target: mid, base: 0.95 },
+    { name: 'lowSide', at: { x: shooter.x - side * 1.5, y: 1.25, z: clamp(shooter.z + lat * 7.5, -11, 11) }, target: mid, base: 0.95 },
+    { name: 'cornerSea', at: side > 0 ? A.cornerSW : A.cornerSE, target: mid, base: 0.85 },
+    { name: 'touchLine', at: { x: clamp(mid.x, -14, 14), y: A.tvLow.y, z: A.tvLow.z }, target: mid, base: 0.8 },
+  ].filter((c) => c.at);
+}
+
+/**
  * Chooses the camera of a goal replay by rules: the subject must be visible (nobody standing in the
  * line of sight), nothing may be close to the lens, and the camera must not look towards the low sun.
  * @param {object} o
@@ -78,25 +106,21 @@ function segmentDistance(px, pz, ax, az, bx, bz) {
  * @param {{x: number, z: number}[]} o.players the 14 players at the release
  * @param {number} [o.shooterId] index in players to ignore in the visibility test
  * @param {number} [o.variety] rotates the preference between equally good cameras
+ * @param {{x: number, y: number, z: number}[]} [o.path] where the ball goes during the replay: the
+ *        sun rule then holds for everything the camera will follow, not only for the shot
  * @returns {{name: string, x: number, y: number, z: number, score: number, sunDeg: number}}
  */
-export function chooseReplayCamera({ anchors, sun, side, shooter, players, shooterId = -1, variety = 0 }) {
-  const A = anchors;
-  const goal = { x: side * 20, y: 1.2, z: 0 };
-  const mid = { x: (shooter.x + goal.x) / 2, y: 1.3, z: shooter.z / 2 };
-  // Lateral offset of the low cameras: on the side of the court the shooter is not on.
-  const lat = shooter.z > 0 ? -1 : 1;
-  const candidates = [
-    { name: 'behindGoal', at: side > 0 ? A.goalRight : A.goalLeft, target: shooter, base: 1.0 },
-    { name: 'cornerStand', at: side > 0 ? A.cornerNW : A.cornerNE, target: mid, base: 0.95 },
-    { name: 'lowSide', at: { x: shooter.x - side * 1.5, y: 1.25, z: clamp(shooter.z + lat * 7.5, -11, 11) }, target: mid, base: 0.95 },
-    { name: 'cornerSea', at: side > 0 ? A.cornerSW : A.cornerSE, target: mid, base: 0.85 },
-    { name: 'touchLine', at: { x: clamp(mid.x, -14, 14), y: A.tvLow.y, z: A.tvLow.z }, target: mid, base: 0.8 },
-  ];
+export function chooseReplayCamera({ anchors, sun, side, shooter, players, shooterId = -1, variety = 0, path = null }) {
   let best = null;
-  candidates.forEach((c, i) => {
-    if (!c.at) return;
-    const deg = sunAngle(c.at, c.target, sun);
+  replaySeats({ anchors, side, shooter }).forEach((c, i) => {
+    let deg = sunAngle(c.at, c.target, sun);
+    if (path) {
+      for (const p of path) {
+        // Closer than this the camera looks past the ball, down at the floor (see replay()).
+        if (Math.hypot(p.x - c.at.x, p.z - c.at.z) < REPLAY_NEAR) continue;
+        deg = Math.min(deg, sunAngle(c.at, { x: p.x, y: clamp(p.y, 0.6, 2.4), z: p.z }, sun));
+      }
+    }
     let score = c.base;
     if (deg < 38) score -= (38 - deg) * 0.08; // back-lit: strongly discouraged
     let nearest = 99;
@@ -116,6 +140,45 @@ export function chooseReplayCamera({ anchors, sun, side, shooter, players, shoot
     if (!best || score > best.score) best = { name: c.name, x: c.at.x, y: c.at.y, z: c.at.z, score, sunDeg: deg };
   });
   return best;
+}
+
+const _group = { x: 0, y: 1.1, z: 0, vx: 0, vy: 0, vz: 0, holder: -1 };
+const _view = { ball: null, dir: 0, wide: 1, soft: false, subject: null, players: null };
+
+/**
+ * What the broadcast camera follows in a snapshot: the ball, except when the ball says nothing.
+ * After a goal the ball lies in the net and the picture belongs to the scorer; at half-time the
+ * ball is dead wherever it stopped (or already back on the centre spot) and the picture belongs to
+ * the players, seen from further back.
+ * @param {object} snap the Snapshot shown
+ * @param {number} [scorer] id of the player who has just scored, -1 otherwise
+ * @returns {{ball: object, dir: number, wide: number, soft: boolean}} the view for director.update (the same object every time)
+ */
+export function broadcastView(snap, scorer = -1) {
+  const m = snap.match;
+  _view.ball = snap.ball;
+  _view.dir = m.possession >= 0 ? m.dir[m.possession] : 0;
+  _view.wide = 1;
+  _view.soft = false;
+  _view.subject = null; // the caller's own additions (result scene) do not outlive the frame
+  _view.players = null;
+  if (m.phase === 'goal' && scorer >= 0 && snap.players[scorer]) {
+    const p = snap.players[scorer];
+    _group.x = p.x; _group.z = p.z; _group.vx = p.vx; _group.vz = p.vz; _group.holder = p.id;
+    _view.ball = _group;
+    _view.dir = 0;
+  } else if (m.phase === 'halfTime') {
+    let x = 0;
+    let z = 0;
+    let n = 0;
+    for (let i = 0; i < snap.players.length; i++) if (i % 7) { x += snap.players[i].x; z += snap.players[i].z; n++; } // the 12 court players
+    _group.x = x / (n || 1); _group.z = z / (n || 1); _group.vx = 0; _group.vz = 0; _group.holder = 0;
+    _view.ball = _group;
+    _view.dir = 0;
+    _view.wide = 1.5;
+    _view.soft = true;
+  }
+  return _view;
 }
 
 /**
@@ -141,6 +204,7 @@ export function createDirector({ camera, anchors, sun }) {
   let cut = true;
   let lookName = 'court';
   let focusDistance = 20;
+  let wideNow = 1; // damped opening of the broadcast lens asked by the view (breaks in play)
 
   /** Share of the picture height taken by a player standing at the point of interest. */
   function playerShare() {
@@ -170,6 +234,8 @@ export function createDirector({ camera, anchors, sun }) {
       focus.z += (tz - focus.z) * damp(dt, 0.6);
     }
     const share = playerShare();
+    const wideWant = clamp(view.wide || 1, 1, 1.5);
+    wideNow = cut ? wideWant : wideNow + (wideWant - wideNow) * damp(dt, 0.7);
     let widen = 1; // a high lob opens the lens instead of leaving through the top of the picture
     for (let pass = 0; pass < 4; pass++) {
       pos.x = clamp(focus.x * 0.5, -9, 9);
@@ -179,8 +245,9 @@ export function createDirector({ camera, anchors, sun }) {
       look.y = 1.0 + Math.max(0, b.y - 2.6) * 0.4;
       look.z = focus.z;
       const dist = Math.hypot(look.x - pos.x, look.y - pos.y, look.z - pos.z);
-      fov = clamp(2 * Math.atan(1.8 / (2 * share * dist)) / DEG, 16, 40) * widen;
+      fov = Math.min(60, clamp(2 * Math.atan(1.8 / (2 * share * dist)) / DEG, 16, 40) * widen * wideNow);
       focusDistance = dist;
+      if (view.soft) break; // a group of players, not the ball: the damped pan is enough
       // The ball is never lost: when it nears the edge of the frame the point of interest jumps after it.
       project(pos, look, fov, aspect, b, ndc);
       const ox = Math.abs(ndc.x) - 0.7;
@@ -260,16 +327,16 @@ export function createDirector({ camera, anchors, sun }) {
     const at = params.at || A.goalRight;
     const s = (view && view.subject) || (view && view.ball) || look;
     pos.x = at.x; pos.y = at.y; pos.z = at.z;
-    // Never look down at one's own feet: the target stays at least 7.5 m away on the ground (a ball
-    // that ends in the net under a camera behind the goal is watched from the goal mouth).
+    // Never look down at one's own feet: the target stays at least REPLAY_NEAR away on the ground (a
+    // ball that ends in the net under a camera behind the goal is watched over the goal mouth).
     let sx = s.x;
     let sz = s.z;
     const gd = Math.hypot(sx - pos.x, sz - pos.z);
-    if (gd < 7.5) {
+    if (gd < REPLAY_NEAR) {
       const cx = -pos.x;
       const cz = -pos.z;
       const cl = Math.hypot(cx, cz) || 1; // towards the centre of the court
-      const push = 7.5 - gd;
+      const push = REPLAY_NEAR - gd;
       sx += (cx / cl) * push;
       sz += (cz / cl) * push;
     }
@@ -277,11 +344,26 @@ export function createDirector({ camera, anchors, sun }) {
     look.x += (sx - look.x) * k;
     look.y += (clamp(s.y, 0.6, 2.4) - look.y) * k;
     look.z += (sz - look.z) * k;
-    const dist = Math.hypot(look.x - pos.x, look.y - pos.y, look.z - pos.z);
-    // A long lens: about 4.5 m of height in the frame at the subject, a little more on phones.
-    const want = clamp(2 * Math.atan((aspect > 2 ? 2.0 : 2.3) / Math.max(2.5, dist)) / DEG, 13, 56);
+    // A long lens, about 4.5 m of height in the frame at the ball (a little more on phones). The
+    // distance is the one to the ball itself: a ball that comes to the camera opens the lens, so
+    // the shot is followed all the way into the net.
+    const dist = Math.hypot(s.x - pos.x, clamp(s.y, 0.6, 2.4) - pos.y, s.z - pos.z);
+    const want = clamp(2 * Math.atan((aspect > 2 ? 2.0 : 2.3) / Math.max(2.5, dist)) / DEG, 13, REPLAY_WIDE);
     fov = cut ? want : fov + (want - fov) * damp(dt, 0.5);
-    focusDistance = dist;
+    // The ball is never lost: whatever the damping does, it stays inside the picture, above the
+    // "skip" button. First the lens opens; if the widest lens is not enough the camera turns.
+    for (let pass = 0; pass < 6; pass++) {
+      project(pos, look, fov, aspect, s, ndc);
+      const out = ndc.depth > 0.2 ? Math.max(Math.abs(ndc.x) / 0.8, -ndc.y / 0.66, ndc.y / 0.84) : 9;
+      if (out <= 1) break;
+      const need = out < 9 ? 2 * Math.atan(Math.tan(fov * DEG / 2) * out) / DEG : 999;
+      if (need <= REPLAY_WIDE) { fov = need; break; }
+      fov = REPLAY_WIDE;
+      look.x += (s.x - look.x) * 0.4;
+      look.y += (clamp(s.y, 0.3, 2.6) - look.y) * 0.4;
+      look.z += (s.z - look.z) * 0.4;
+    }
+    focusDistance = Math.hypot(look.x - pos.x, look.y - pos.y, look.z - pos.z);
   }
 
   function result(dt, view) {
@@ -374,9 +456,12 @@ export function createDirector({ camera, anchors, sun }) {
 
     /**
      * @param {number} dt seconds
-     * @param {{ball?: object, dir?: number, subject?: {x: number, y: number, z: number}}} [view]
-     *        ball: the BallSnap shown; dir: attack direction (+1, -1, 0) of the team in possession;
-     *        subject: what a replay or the result orbit looks at
+     * @param {{ball?: object, dir?: number, subject?: {x: number, y: number, z: number}, wide?: number}} [view]
+     *        ball: the BallSnap shown (or whatever the broadcast camera must follow instead);
+     *        dir: attack direction (+1, -1, 0) of the team in possession;
+     *        subject: what a replay or the result orbit looks at;
+     *        wide: opens the broadcast lens by this factor (1 to 1.5), for the breaks in play;
+     *        soft: what is followed is not the ball (a group of players): pan to it, never jump
      */
     update(dt, view = {}) {
       clock += Math.max(0, dt);

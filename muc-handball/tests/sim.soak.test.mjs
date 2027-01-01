@@ -70,6 +70,8 @@ test('soak: AI against AI, both categories, three difficulties', () => {
       assert.equal(res.snapshot.match.phase, PHASE.FULL_TIME, `${tag}: reached full time`);
       assert.ok(res.ticks / 60 < 480, `${tag}: lasted ${f(res.ticks / 60, 0)} s`);
       assert.ok(res.stats.maxRestart <= 8, `${tag}: restart pending ${f(res.stats.maxRestart)} s`);
+      // A free ball is never left lying on the floor while the clock runs (a missed pass used to be).
+      assert.ok(res.stats.maxStill <= 1.5, `${tag}: the ball lay still for ${f(res.stats.maxStill)} s during the play`);
       addMatch(agg, match, res);
     }
     lines.push(row(difficulty, agg));
@@ -141,6 +143,8 @@ test('soak: scripted user inputs never break an invariant', () => {
         const res = runMatch(match, BOTS[name](seed));
         assert.deepEqual(res.errors, [], `${name} ${difficulty} seed ${seed}: invariants`);
         assert.equal(res.snapshot.match.phase, PHASE.FULL_TIME);
+        // An idle user is not on the ball at once, but nobody waits for him or her for ever.
+        assert.ok(res.stats.maxStill <= 3, `${name} ${difficulty} seed ${seed}: the ball lay still for ${f(res.stats.maxStill)} s during the play`);
         goals += res.snapshot.match.score[0]; against += res.snapshot.match.score[1];
         shots += res.snapshot.stats.teams[0].shots;
         viol += res.stats.events.violation || 0;

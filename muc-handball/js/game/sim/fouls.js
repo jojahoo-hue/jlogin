@@ -2,7 +2,7 @@
 // dribble, the attack stopped by a free throw, a clear chance destroyed (7 m), charging.
 
 import { ARM, STANCE, EVT, PHASE, RESTART, COURT, goalDistance } from './contracts.js';
-import { PLAN, emit, setArm, setAim, hyp } from './state.js';
+import { PLAN, emit, setArm, setAim, hyp, userActive } from './state.js';
 import { knockLoose } from './handling.js';
 import { startRestart, freeThrowSpot, suspend } from './rules.js';
 import { segDist, _seg } from './team.js';
@@ -110,7 +110,7 @@ export function updateContacts(M, dt) {
         const sgn = M.rng() < 0.5 ? 1 : -1;
         knockLoose(M, c, c.vx * 0.3 + sx * sgn * 2.5 - ((who.x - c.x) / dl) * -1.2, 1.5, c.vz * 0.3 + sz * sgn * 2.5 - ((who.z - c.z) / dl) * -1.2, 'steal');
         emit(M, EVT.STEAL, { by: who.id, from: c.id });
-        if (userDef) M.stats.user.steals++;
+        if (userDef && userActive(M)) M.stats.user.steals++;
       } else if (r < prob + sk.foulRate * 0.45) {
         defensiveFoul(M, who, c);
       }

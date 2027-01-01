@@ -6,7 +6,10 @@ import {
   validateSnapshot, goalDistance, COURT, PHASE, RESTART, BALLS, makeRoster,
 } from '../js/game/sim/contracts.js';
 import { startRestart, freeThrowSpot, suspend } from '../js/game/sim/rules.js';
-import { BOTS, IDLE, stepUntil, freeBall, clearFloor, giveBall, inPlay as inPlayOf } from '../js/game/sim/testkit.js';
+import { orderPass } from '../js/game/sim/actions.js';
+import { CATCH_TOP } from '../js/game/sim/handling.js';
+import { RULES } from '../js/game/sim/tuning.js';
+import { BOTS, IDLE, runMatch, stepUntil, freeBall, clearFloor, giveBall, inPlay as inPlayOf } from '../js/game/sim/testkit.js';
 
 const inPlay = (opts) => inPlayOf(createMatch, opts);
 
@@ -209,9 +212,18 @@ test('7 m throw: from the 7 m line, a shot, everybody else behind the 9 m line',
   const m = inPlay({ seed: 8 });
   const M = m.debug;
   const side = M.dir[1];
+  // The wings of the throwing team are in the corners, inside the 9 m: they must get out of it without
+  // leaving the court.
+  M.players[8].x = side * 18.8; M.players[8].z = -8.8 * side;
+  M.players[12].x = side * 18.8; M.players[12].z = 8.8 * side;
   startRestart(M, RESTART.SEVEN_METRE, 1, 0, 0, { taker: 10 });
   m.drainEvents();
-  const ev = stepUntil(m, (MM, e) => e.some((x) => x.type === 'release'), undefined, 12);
+  let offCourt = 0;
+  const ev = stepUntil(m, (MM, e) => {
+    for (const p of MM.players) if (!p.isGK && p.onCourt && p.id !== 10 && (Math.abs(p.z) > COURT.halfWidth + 0.05 || Math.abs(p.x) > COURT.halfLength + 0.05)) offCourt++;
+    return e.some((x) => x.type === 'release');
+  }, undefined, 12);
+  assert.equal(offCourt, 0, `nobody waits outside the court (${offCourt} player-ticks)`);
   const rel = ev.find((e) => e.type === 'release');
   assert.equal(rel.kind, 'shot');
   assert.equal(rel.by, 10);
@@ -376,12 +388,47 @@ test('halves: half-time, change of ends, second throw-off by team 1, full time w
   const ev = [];
   let n = 0;
   let dirAtStart = null;
+  let prev = m.snapshot();
+  let halfTick = -1;
+  let secondHalf = null; // snapshot at the whistle that starts the second half
+  const cuts = []; // ticks at which somebody was moved more than 1 m at once
   while (m.debug.phase !== PHASE.FULL_TIME && n++ < 60 * 120) {
     m.step();
-    if (!dirAtStart) dirAtStart = m.snapshot().match.dir.slice();
-    for (const e of m.drainEvents()) ev.push(e);
+    const now = m.snapshot();
+    if (!dirAtStart) dirAtStart = now.match.dir.slice();
+    for (const e of m.drainEvents()) {
+      ev.push(e);
+      if (e.type === 'halfTime') {
+        halfTick = now.tick;
+        assert.deepEqual(now.match.dir, dirAtStart, 'the ends do not change at the whistle itself');
+      }
+      if (e.type === 'whistle' && e.kind === 'start' && halfTick >= 0 && !secondHalf) secondHalf = now;
+    }
+    let moved = 0;
+    for (let i = 0; i < 14; i++) if (Math.hypot(now.players[i].x - prev.players[i].x, now.players[i].z - prev.players[i].z) > 1) moved++;
+    if (moved) cuts.push({ tick: now.tick, moved, phase: now.match.phase, dir: now.match.dir.slice() });
+    prev = now;
   }
   const s = m.snapshot();
+  // Change of ends: one cut for everybody during the half-time pause, never a teleport at the whistle, and
+  // both teams stand in their throw-off formation on the new ends when the second half starts.
+  assert.equal(cuts.length, 1, `one repositioning in the match (${JSON.stringify(cuts)})`);
+  assert.equal(cuts[0].phase, PHASE.HALF_TIME);
+  assert.ok(cuts[0].moved >= 12, `everybody at the same tick (${cuts[0].moved})`);
+  const cutAfter = (cuts[0].tick - halfTick) * DT;
+  assert.ok(cutAfter > 0.5 && cutAfter < RULES.halfPause - 1, `${cutAfter.toFixed(2)} s after the whistle, under the half-time card`);
+  assert.deepEqual(cuts[0].dir, [-dirAtStart[0], -dirAtStart[1]], 'the ends change at the cut');
+  assert.ok(secondHalf, 'the second half was whistled');
+  for (const p of secondHalf.players) {
+    const d = secondHalf.match.dir[p.team];
+    if (p.role === 'GK') { assert.ok(Math.abs(p.x + d * 19) < 1.5 && Math.abs(p.z) < 1.5, `keeper ${p.id} in the new goal`); continue; }
+    if (p.id !== secondHalf.match.restart.takerId) assert.ok(-d * p.x > -0.7, `player ${p.id} in the own half (${p.x.toFixed(1)})`);
+    for (const q of secondHalf.players) {
+      if (q.id <= p.id || q.team !== p.team || q.role === 'GK') continue;
+      const gap = Math.hypot(p.x - q.x, p.z - q.z);
+      assert.ok(gap > 1.5, `players ${p.id} and ${q.id} stand ${gap.toFixed(2)} m apart (no clump)`);
+    }
+  }
   assert.equal(s.match.phase, PHASE.FULL_TIME);
   assert.equal(s.match.half, 2);
   assert.equal(Math.round(s.match.clock), 1800);
@@ -402,4 +449,80 @@ test('halves: half-time, change of ends, second throw-off by team 1, full time w
   for (let i = 0; i < 120; i++) m.step();
   assert.equal(m.snapshot().match.score.join('-'), tickGoals);
   assert.deepEqual(validateSnapshot(m.snapshot()), []);
+});
+
+test('a pass that misses its receiver becomes a free ball, and somebody goes and gets it', () => {
+  const m = inPlay({ seed: 4 });
+  const M = m.debug;
+  clearFloor(M, [0, 2, 3, 4, 7]);
+  const p = giveBall(M, 3, -10, 0);
+  const q = M.players[4];
+  q.x = -3; q.z = 0.5; q.vx = 0; q.vz = 0;
+  M.players[2].x = -10; M.players[2].z = -6;
+  stepUntil(m, () => orderPass(M, p, 4), undefined, 1);
+  m.drainEvents();
+  stepUntil(m, (MM, e) => e.some((x) => x.type === 'release' && x.kind === 'pass'), undefined, 2);
+  // The receiver is suddenly elsewhere: the ball flies past the place it was thrown to.
+  q.x = -3; q.z = 8; q.noCatchT = 0.6;
+  const due = M.tick + Math.ceil(M.ball.eta / DT);
+  stepUntil(m, (MM) => !(MM.ball.state === 'flight' && MM.ball.holder < 0), undefined, 3);
+  assert.equal(M.ball.state, 'loose', 'a pass nobody caught is a loose ball');
+  assert.equal(M.ball.to, -1);
+  assert.ok((M.tick - due) * DT < 0.5, `declared loose ${((M.tick - due) * DT).toFixed(2)} s after it was due`);
+  stepUntil(m, (MM) => MM.brains[0].chaser >= 0, undefined, 0.3);
+  // Somebody picks it up (or it leaves the court); it never lies there with everybody watching.
+  let still = 0;
+  let worst = 0;
+  const ev = stepUntil(m, (MM, e) => {
+    const b = MM.ball;
+    still = MM.phase === PHASE.PLAY && b.holder < 0 && Math.hypot(b.vx, b.vy, b.vz) < 0.3 ? still + DT : 0;
+    worst = Math.max(worst, still);
+    return e.some((x) => x.type === 'catch' || x.type === 'restart');
+  }, undefined, 8);
+  assert.ok(worst < 1.5, `the ball lay still for ${worst.toFixed(2)} s`);
+  assert.ok(ev.some((e) => e.type === 'catch' || e.type === 'out'), 'picked up, or out of the court');
+});
+
+test('the arms raised for a catch aim at the point where the ball is taken, in front of the chest', () => {
+  const m = createMatch({ userTeam: -1, seed: 5, halfSeconds: 40, category: 'F' });
+  const M = m.debug;
+  const aim = Array.from({ length: 14 }, () => null);
+  const err = [];
+  const forward = [];
+  let n = 0;
+  while (M.phase !== PHASE.FULL_TIME && n++ < 60 * 120) {
+    m.step();
+    for (const e of m.drainEvents()) {
+      if (e.type !== 'catch' || !e.pass || !aim[e.by]) continue;
+      const p = M.players[e.by];
+      const a = aim[e.by];
+      err.push(Math.hypot(a.x - M.ball.x, a.y - M.ball.y, a.z - M.ball.z));
+      forward.push(((a.x - a.px) * Math.cos(a.facing) + (a.z - a.pz) * Math.sin(a.facing)) / p.scale);
+    }
+    for (const p of M.players) {
+      if (p.arm !== 'catch' || p.hasBall) { aim[p.id] = null; continue; }
+      assert.ok(p.aimY <= p.y + CATCH_TOP * p.scale + 1e-9, `tick ${M.tick}: player ${p.id} reaches for a ball at ${p.aimY.toFixed(2)} m, higher than the arms go`);
+      aim[p.id] = { x: p.aimX, y: p.aimY, z: p.aimZ, px: p.x, pz: p.z, facing: p.facing };
+    }
+  }
+  err.sort((a, b) => a - b);
+  forward.sort((a, b) => a - b);
+  assert.ok(err.length > 25, `${err.length} passes caught`);
+  const median = err[err.length >> 1];
+  const p90 = err[Math.floor(err.length * 0.9)];
+  // (Before: the aim was the point where the ball would reach the axis of the body, 0.65 m behind the
+  // place where it is taken; the hands waited behind the back and jumped to the ball.)
+  assert.ok(median < 0.05 && p90 < 0.15, `aim to the ball when it is taken: median ${median.toFixed(2)} m, 9 in 10 under ${p90.toFixed(2)} m`);
+  assert.ok(forward[forward.length >> 1] > 0.4 && forward[Math.floor(forward.length * 0.1)] > 0.25, `in front of the chest (median ${forward[forward.length >> 1].toFixed(2)} m forward)`);
+});
+
+test('after a goal the keeper walks out of the net: nobody is moved by more than a stride in one tick', () => {
+  for (const seed of [1, 2]) {
+    const m = createMatch({ seed, category: 'F', difficulty: 'normal', halfSeconds: 40, userTeam: -1 });
+    const r = runMatch(m, null);
+    assert.ok(r.snapshot.match.score[0] + r.snapshot.match.score[1] >= 2, 'goals were scored');
+    assert.deepEqual(r.errors, []);
+    assert.ok(r.stats.maxStep < 0.25, `largest move in one tick ${r.stats.maxStep.toFixed(2)} m`);
+    assert.equal(r.stats.cuts, 1, 'one cut, at half-time');
+  }
 });

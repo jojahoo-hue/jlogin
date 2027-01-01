@@ -1,0 +1,86 @@
+{
+ "findings": [
+  {
+   "title": "Players levitate or are dragged metres from their place when a catch aim is out of reach (root cause and Node reproduction of the match reviewer's levitation)",
+   "module": "anim",
+   "severity": "blocker",
+   "evidence": "Cause: /home/user/jlogin/muc-handball/js/game/render/athlete/anim/upper.js:360-385, arm = 'catch' attaches both hands to the raw sim aim with no reach limit (line 381 `attach(i, true, cx, cy, cz, ...)` with cx,cy,cz = ctx.aim); settle.js:145-162 ('the ball wins, the body goes') then moves trunk and hips after the hands. The sim legitimately sends aims 3 to 4 m high (lob passing overhead) and, through the missed-pass defect below, aims 25 m away. No browser needed: `node /tmp/claude-0/s/147725518373/scratchpad/work/review/code/s_float.mjs 3 11 21` (AI match F, normal, 2 x 60 s, Node bodies at exact ticks). Output: seed 3, player 11 at t=22.42: 0.85 s with BOTH feet up to 1.75 m above the floor while the sim has y = 0, stance free, arm catch, aimY 3.10; seed 3, player 4 at t=70.25: 1.55 s with the pelvis up to 2.67 m from the sim position (aim 19.7 m away); seed 21, player 13 at t=94.80: 0.33 s, feet 0.90 m up (aimY 4.13). Seed 11: none. Same seed/time/player as F2 in /tmp/claude-0/s/147725518373/scratchpad/work/review/match/FINDINGS.md. The suite cannot see it: tests/anim.demos.test.mjs:132 only has a lower bound on feet (> -0.012) on scripted demos, and tests/anim.match.test.mjs:93-111 checks finiteness, joint limits and the palm on a HELD ball, never feet or pelvis against the sim position.",
+   "suggestion": "In upper.js, clamp the catch target before armTo/attach: height <= shoulder height + arm length (+ tiptoe), horizontal distance from the shoulders <= arm length + about 0.35 m of lean; beyond that do not attach (`attach(i, false)`), let the arms only point. Cap the hip offset settle.js may add for a ball that is not held. Add to tests/anim.match.test.mjs the assertion of s_float.mjs: for y = 0 and stance not jump/dive/down, lowest foot < 0.25 m and pelvis within 0.8 m of (p.x, p.z)."
+  },
+  {
+   "title": "A pass that misses its receiver is never declared loose: nobody goes after it and all 14 players stand still until it rolls out or passive play is whistled (up to 21 s, clock running)",
+   "module": "sim",
+   "severity": "major",
+   "evidence": "Cause: /home/user/jlogin/muc-handball/js/game/sim/ballphys.js:357-365 (floor bounce, rolling) and :205-216 (rest) leave b.state = FLIGHT and b.kind = KIND.PASS; only a body contact makes the ball LOOSE (handling.js:343, 367, 379). sim/team.js:182 assignChasers() wants LOOSE or (FLIGHT and kind NONE), so chaser stays -1 for both teams; the intended receiver stays in receive() (team.js:135-147), standing with arm = catch aimed at the ball wherever it is. Trace: `node /tmp/claude-0/s/147725518373/scratchpad/work/review/code/s_deadtrace.mjs 3 4 65.5 90 60` (F, normal, seed 3, 2 x 120 s): pass released at t=67.02 to player 4; ball rolls to (-12.5, -9.4) and stops at t=75; every line from t=68 to t=88 reads `p4 (8.7,4.3) v 0.0 free/catch ... flight kind 1 to 4 eta -1.00 ... chasers -1,-1`, ended at t=88.42 by `EVENT violation passive`; displayed clock 14:12 -> 19:27 meanwhile. Frequency: `for c in F M; do for d in easy normal hard; do CAT=$c DIFF=$d node .../s_missed.mjs 1 24; done; done` -> 19 of 144 AI matches have a missed pass left alone 1.5 s or more; 17 end when the ball rolls out (1.5 to 4.3 s), 2 last 17.8 s (M hard) and 21.2 s (F normal). `node .../s_stall.mjs 1 30`: seed 3, ball lying still 14.8 s, fastest player 1.8 m/s. Not tested with a human team (the user can presumably run onto the ball). The soak is blind to it: tests/sim.soak.test.mjs:94 'longest dead time' comes from sim/testkit.js:55, which counts only PHASE.RESTART and PHASE.GOAL.",
+   "suggestion": "In stepBall (ballphys.js), when kind is PASS and the ball is overdue (b.eta < -0.35) or has bounced/rolls, set b.state = LOOSE, b.kind = NONE, b.to = -1; assignChasers then works at its next slot. Add 'PLAY, ball free and slower than 0.3 m/s' to the dead time measured in testkit.js."
+  },
+  {
+   "title": "A world rebuild (quality change or lost WebGL context) overtaken by Recommencer, Menu or Jouer leaves the game frozen for good",
+   "module": "game",
+   "severity": "major",
+   "evidence": "/home/user/jlogin/muc-handball/js/game/main.js:159-166: rebuildWorld returns when `token !== G.token` without clearing G.lost; startMatch (272-273) and toMenu (352) bump the token; advance (442) and frame (535) do nothing while G.lost is true. Predecessor's browser demos, in /tmp/claude-0/s/147725518373/scratchpad/work/review/code/: `node b_rebuild.mjs restart` and `node b_rebuild.mjs menu` give `{ lost: true, state: 'play', tick: 0, frames: 29 }` unchanged after 45 s; screenshots rebuild-restart.png, rebuild-menu.png, log rebuild-menu.log. Code re-read on Jan 1, unchanged; browser demos not re-run by me. Partly overlaps relecture-robustesse ('second quality choice dropped'); the permanent freeze is the new part.",
+   "suggestion": "In rebuildWorld, when the token has moved on, do not just return: clear G.lost (or restart the rebuild for the current token) so that the newer request finds a live world; simplest is `if (token !== G.token) { G.lost = false; return rebuildWorld(...current options...); }` guarded against re-entry."
+  },
+  {
+   "title": "A match started with the phone in portrait runs behind the 'Tourne ton telephone' screen (same cause as relecture-robustesse, with a one-line fix)",
+   "module": "ui",
+   "severity": "major",
+   "evidence": "/home/user/jlogin/muc-handball/js/game/ui/controls.js:114-118 and :246: the blocked callbacks fire only when the media query changes, never for the state at subscription; main.js:44 and :583 rely on them to pause. Predecessor's demo `node /tmp/claude-0/s/147725518373/scratchpad/work/review/code/b_portrait.mjs`, screenshot /tmp/claude-0/s/147725518373/scratchpad/work/review/code/portrait-start.png (match clock running under the rotate screen). Code re-read on Jan 1, unchanged. Already reported by relecture-robustesse: listed here as corroboration only.",
+   "suggestion": "`onBlocked = (cb) => { blockedCbs.push(cb); if (mq && mq.matches) cb(true); }`"
+  },
+  {
+   "title": "Standing players who face the -X goal shuffle their feet: unwrapped yaw comparison at +-pi",
+   "module": "anim",
+   "severity": "minor",
+   "evidence": "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/animator.js:138 `Math.abs(world.yaw - ft.yaw) > 0.6` without wrapping. `node /tmp/claude-0/s/147725518373/scratchpad/work/review/code/c3_yawwrap.mjs` (re-run Jan 1): facing about 0: stepsTaken 0, maxFootY 0.034; facing about pi with the sim's small jitter: stepsTaken 19 in 10 s, footTravelMetres 0.086, maxFootY 0.076; facing 1.0: 0 steps. Predecessor measured 41 wrap crossings and 16 foot unpins in match seed 5.",
+   "suggestion": "Wrap the difference first: `let d = world.yaw - ft.yaw; d -= 2 * Math.PI * Math.round(d / (2 * Math.PI)); if (Math.abs(d) > 0.6) ...`"
+  },
+  {
+   "title": "The goalkeeper who fetched the ball from the net jumps 0.3 to 0.5 m in one tick about 2 s after roughly three goals in four",
+   "module": "sim",
+   "severity": "minor",
+   "evidence": "/home/user/jlogin/muc-handball/js/game/sim/motion.js:185-188: the goal-mouth test is computed before z is clamped, so a keeper behind the line and just outside the post is pushed out to x = +-19.90 in one step. `node /tmp/claude-0/s/147725518373/scratchpad/work/review/code/s_gkjump.mjs` (re-run Jan 1): `{ goals: 39, jumps: 30 }`, e.g. `seed 2 tick 5227 +1.57 s after the goal: player 0 (GK) 0.53 m, (-20.43, 1.29) -> (-19.90, 1.30)`. Browser pair by the predecessor: /tmp/claude-0/s/147725518373/scratchpad/work/review/code/gk-pair.png. It happens during the goal pause, often hidden by the replay.",
+   "suggestion": "Clamp z before computing inMouth: `if (side * p.x > 20 && Math.abs(p.z) > 1.25) p.z = Math.sign(p.z) * 1.25;` so the keeper walks out through the mouth."
+  },
+  {
+   "title": "Recommencer during a goal replay leaves the depth of field on (high/ultra) and the old 'BUT !' splash on the new match",
+   "module": "game",
+   "severity": "minor",
+   "evidence": "/home/user/jlogin/muc-handball/js/game/main.js:271-279: startMatch does not undo what startReplay set (depth of field, splash), unlike endReplay (415-421) and toMenu (364). Predecessor's demo `node /tmp/claude-0/s/147725518373/scratchpad/work/review/code/b_dof.mjs`; compare /tmp/claude-0/s/147725518373/scratchpad/work/review/code/dof-1-after-restart.png (blurred) with dof-2-same-frame-dof-off.png, side by side in dof-pair.png. Code re-read on Jan 1, unchanged.",
+   "suggestion": "Call the same cleanup as endReplay at the top of startMatch when G.state === 'replay' (depth of field off, splash cleared, replay clock dropped)."
+  },
+  {
+   "title": "Body files downloaded and built but never drawn: about 2 MB on medium, 0.37 MB on low; the low tier never shows its better mesh, even in close-ups",
+   "module": "game",
+   "severity": "minor",
+   "evidence": "/home/user/jlogin/muc-handball/assets/athletes/manifest.json tiers: low [2,3,3], medium [0,2,3], high/ultra [0,1,3] (mesh level per detail index). /home/user/jlogin/muc-handball/js/game/world.js:78 baseDetail() is 2 on low and 1 elsewhere; world.js:117 `fine = closeUps && (high || ultra)`. So medium only ever draws level 2 yet body/assets.js:121-122 downloads every level of the tier: f-l0.bin 2,048,590 bytes (m-l0.bin 2,341,814) and l3 (233 KB) are fetched and 14 meshes built for nothing; low downloads f-l2.bin (370,900 bytes) and only ever draws level 3, also in the intro, replays and result orbit. reports/heads.json already asks for detail 0 in close-ups on medium and low; this gives the cost of not doing it.",
+   "suggestion": "world.js:117 `const fine = closeUps;` (detail 0 is each tier's own best level), as the heads report requests; or remove the unused levels from manifest.tiers so they are not downloaded."
+  },
+  {
+   "title": "The frame-rate test of the animation cannot fail on a frame-rate defect",
+   "module": "anim",
+   "severity": "minor",
+   "evidence": "/home/user/jlogin/muc-handball/tests/anim.demos.test.mjs:155-164 compares only the hip height of the 'run' demo at t=1.5, 60 Hz against 30 Hz, within 3 cm. `node /tmp/claude-0/s/147725518373/scratchpad/work/review/code/t_rate.mjs`: the hip height of the whole run demo spans only 0.797 to 0.855 m, and arms, hands, feet are not looked at. It cannot simply be widened: sim/demo.js integrates with the dt it is given, so the demos themselves differ by rate (`node .../t_rate2.mjs`: jumpShot foot 54 cm apart at 120 Hz, setShot hand 53 cm at 30 Hz), which says nothing about the animation.",
+   "suggestion": "Replace it with the predecessor's /tmp/claude-0/s/147725518373/scratchpad/work/review/code/s_rates.mjs (a match fed as the browser does, blended snapshots at 20 to 144 Hz, checking joint limits, palm on ball, feet), which passes today."
+  }
+ ],
+ "covered": [
+  "Integration layer read line by line (main.js, session.js, timing.js, replay.js, snapshots.js, world.js, camera.js in its Jan 1 02:27 version, options.js, debug.js, markers.js): apart from the findings, sound. tests/game.logic.test.mjs and tests/game.camera.test.mjs: 19 of 19 pass (the camera test that failed in the gestes report now passes).",
+  "Goal event fan-out (main.js handleEvents): each event reaches HUD, audio, net impact, tape mark, camera and crowd exactly once; the sim is frozen during a replay, so nothing is handled twice; NET is replayed through tape marks only.",
+  "Replay tape: ring buffer, binary search, marks window (from < t <= to), minimum gap at 60/120/144 Hz, 7 s tape against the replay window, replay clock easing; REPLAY_DELAY 1.9 s against goalPause 2.2 s with the match clock stopped, so a half cannot end in between. No off-by-one found.",
+  "Time bases: fixed 60 Hz step with a 4-tick cap, presentation blended between the two latest snapshots; tape marks (tick time) and tape frames (presented time) are both simulation time; the animation fed blended snapshots at 20 to 144 Hz behaves as at exact ticks (predecessor's s_rates.mjs).",
+  "Shoot-out half turn: snapshot, events, stick mapping (screen right = sim +Z with the 7 m camera), markers and net side are consistent.",
+  "Animation maths: math.js quaternion helpers (product order, euler composition checked by hand), applyPose yaw wrap and hemisphere, lerpAngle/lerpPhase/blendClock in snapshots.js, two-bone IK and swivel (ik.js), acceleration limiter and adopt (smooth.js), locomotion blend (locomotion.js), hands.js: no defect found beyond the yaw comparison in animator.js:138.",
+  "Teleport thresholds (2.2 m in the blend, 2.5 m in the animator): no sim move falls in between (predecessor's s_teleports.mjs).",
+  "Render pipeline and venue seams: applySize and render scale, depth-of-field pass, dispose, contact-shadow capacity (96 slots, 43 used), ball in replay (spin, dt 0), ball radius by category: sound.",
+  "UI and audio seams: audio unlock inside the Jouer gesture, run state on pause and hidden tab, menu latch on buttons, Enter/Space in menus not leaking into skip, HUD event handling: sound apart from the portrait start.",
+  "Sim contract (index.js public API, contracts.js enums and snapshot shape, rules.js goal, half-time and full-time paths): consistent with how session.js and main.js use them."
+ ],
+ "notCovered": [
+  "Browser demonstrations of the predecessor's findings (portrait start, rebuild freeze, depth of field after Recommencer) were not re-run, only the code at the cited lines was re-read and is unchanged; the two Node ones (yaw wrap, keeper jump) were re-run and still hold.",
+  "The missed-pass stall was measured in AI-against-AI matches only; not played with a human team.",
+  "Not read line by line: anim/stances.js, arms.js, pose.js, clips.js, rig.js, studio.js; sim/body.js; ui/menus.js, menu-screens.js, menu-result.js; render/athlete/body/** beyond its detail-level API; render/venue beyond index.js, ball.js and greps of court.js and goals.js.",
+  "Suspected but not demonstrated, so not reported as findings: key or touch taps shorter than one frame are lost (ui/controls.js:163-199 samples once per frame with no press latch; only matters under about 20 fps); a context loss during the intro restarts the fly-in; the low tier never poses fingers (anim/athlete.js:132 with base detail 2).",
+  "No item from memory was used: the memory index was empty for this task."
+ ]
+}

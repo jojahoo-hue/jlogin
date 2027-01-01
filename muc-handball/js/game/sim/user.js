@@ -2,7 +2,7 @@
 // controlled, and applies the assists of the easy levels.
 
 import { ARM, STANCE, BALL_STATE, PHASE, EVT, COURT, goalDistance } from './contracts.js';
-import { KIND, PLAN, emit, setArm, setStance, setAim, clamp, hyp } from './state.js';
+import { KIND, PLAN, USER_IDLE, emit, setArm, setStance, setAim, clamp, hyp } from './state.js';
 import { RULES, JUMP, MOVE } from './tuning.js';
 import { moveTo, facePoint } from './motion.js';
 import { orderPass, orderShot, setShotAim, takeOff } from './actions.js';
@@ -193,7 +193,7 @@ function withBall(M, p, dt) {
     if (u.pressA && p.arm !== ARM.THROW && u.passTargetId >= 0) {
       p.plan = PLAN.NONE;
       p.release = false;
-      orderPass(M, p, u.passTargetId);
+      p.userAct = orderPass(M, p, u.passTargetId);
     } else if (!u.b && p.arm !== ARM.THROW) p.release = true;
     return;
   }
@@ -203,6 +203,7 @@ function withBall(M, p, dt) {
   }
   if (canAct && u.pressB) {
     if (orderShot(M, p, !restart)) {
+      p.userAct = true; // ordered by the user's own press: it counts on his or her sheet
       const sp = hyp(p.vx, p.vz);
       // Lock the run-up: straight on, at the current pace.
       u.runX = sp > 1.5 ? (p.vx / sp) * p.top : 0;
@@ -211,7 +212,7 @@ function withBall(M, p, dt) {
       return;
     }
   }
-  if (canAct && u.pressA && u.passTargetId >= 0) { orderPass(M, p, u.passTargetId); return; }
+  if (canAct && u.pressA && u.passTargetId >= 0) { p.userAct = orderPass(M, p, u.passTargetId); return; }
   if (restart) {
     // Bring the ball to the spot, then wait for the user (or the 3 seconds).
     const R = M.restart;
@@ -255,7 +256,7 @@ function inDefence(M, p, dt) {
     takeOff(M, p, JUMP.blockVy, JUMP.blockDur);
     return;
   }
-  const idle = u.idleT > 1.1 && M.difficulty !== 'hard';
+  const idle = u.idleT > USER_IDLE && M.difficulty !== 'hard';
   if (u.b) {
     u.containing = true;
     p.engage = true;

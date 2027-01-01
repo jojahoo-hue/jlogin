@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMatch, DT } from '../js/game/sim/index.js';
 import { validateSnapshot, goalDistance, PHASE, ARM, STANCE } from '../js/game/sim/contracts.js';
-import { PENALTY_BOTS, IDLE, runMatch, stepUntil, clearFloor, giveBall, inPlay as inPlayOf } from '../js/game/sim/testkit.js';
+import { BOTS, PENALTY_BOTS, IDLE, runMatch, stepUntil, clearFloor, giveBall, inPlay as inPlayOf } from '../js/game/sim/testkit.js';
 
 const inPlay = (opts) => inPlayOf(createMatch, opts);
 
@@ -268,4 +268,100 @@ test('7 m shoot-out, user in goal: reading the shooter pays, on every level', ()
     assert.ok(bad > 0.8, `${difficulty}: diving the wrong way concedes (${bad.toFixed(2)})`);
   }
   console.log(`user keeper in the shoot-out: ${rows.join('; ')}`);
+});
+
+test('personal statistics: only what the user ordered with a button counts', () => {
+  const ZERO = { goals: 0, shots: 0, passes: 0, steals: 0, blocks: 0, saves: 0 };
+  // Somebody who never touches anything: the assists and the team-mates play, the sheet stays empty.
+  for (const difficulty of ['easy', 'normal']) {
+    const m = createMatch({ userTeam: 0, difficulty, seed: 6, halfSeconds: 40 });
+    const r = runMatch(m, BOTS.idle());
+    assert.deepEqual(r.errors, []);
+    assert.ok(m.debug.ext.passes > 10, 'the match was played');
+    assert.deepEqual(r.snapshot.stats.user, ZERO, `${difficulty}: idle user`);
+  }
+  // The automatic pass of the easy level (nothing pressed for 2.4 s with the ball in hand) is not the user's,
+  // even though it leaves the hands of the controlled player.
+  {
+    const m = inPlay({ userTeam: 0, difficulty: 'easy', seed: 3 });
+    const M = m.debug;
+    const side = M.dir[0];
+    clearFloor(M, [0, 2, 3, 4, 7]);
+    const p = giveBall(M, 3, -side * 2, 0);
+    M.user.id = 3; p.controlled = true;
+    M.players[2].x = -side * 2; M.players[2].z = -6;
+    M.players[4].x = -side * 2; M.players[4].z = 6;
+    const before = m.snapshot().stats.user.passes;
+    m.drainEvents();
+    // (the stick is let go half a second before the pass: the user is at the controls, but gives no order)
+    const ev = stepUntil(m, (MM, e) => e.some((x) => x.type === 'release'), (mm, i) => ({ moveX: 0, moveZ: i < 10 ? 0.5 : 0, a: false, b: false }), 5);
+    const rel = ev.find((e) => e.type === 'release');
+    assert.equal(rel.kind, 'pass');
+    assert.equal(rel.by, 3, 'the automatic pass left the hands of the controlled player');
+    assert.equal(m.snapshot().stats.user.passes, before, 'and it is not on his or her sheet');
+  }
+  // A real player is counted: every shot the user ordered, no more than the team's.
+  {
+    const m = createMatch({ userTeam: 0, difficulty: 'easy', seed: 8, halfSeconds: 40 });
+    const r = runMatch(m, BOTS.casual(8));
+    const u = r.snapshot.stats.user;
+    const t = r.snapshot.stats.teams[0];
+    assert.ok(u.shots >= 3 && u.shots <= t.shots, `user shots ${u.shots} of ${t.shots}`);
+    assert.ok(u.goals >= 1 && u.goals <= t.goals, `user goals ${u.goals} of ${t.goals}`);
+  }
+  // Shoot-out: a throw that goes by itself after 3 seconds is not the user's, a ball that hits an idle keeper neither.
+  {
+    const m = createMatch({ mode: 'penalties', userTeam: 0, difficulty: 'easy', seed: 2 });
+    const r = runMatch(m, PENALTY_BOTS.idle(), { maxTicks: 60 * 500 });
+    assert.ok(r.snapshot.match.score[0] >= 1, 'the automatic throws scored');
+    assert.deepEqual(r.snapshot.stats.user, ZERO);
+    const m2 = createMatch({ mode: 'penalties', userTeam: 0, difficulty: 'easy', seed: 2 });
+    const r2 = runMatch(m2, PENALTY_BOTS.reader(2), { maxTicks: 60 * 500 });
+    const u = r2.snapshot.stats.user;
+    assert.equal(u.goals, r2.snapshot.match.score[0], 'every goal of a user who shoots is on the sheet');
+    assert.ok(u.saves >= 1, 'and the saves of a user who dives');
+  }
+});
+
+test('7 m shoot-out, user in goal: B pressed before the wind-up does not waste the dive', () => {
+  const setUp = (seed) => {
+    const m = createMatch({ mode: 'penalties', userTeam: 0, difficulty: 'normal', seed });
+    const M = m.debug;
+    // Team 1 throws, the whistle has gone, the shooter has not moved yet.
+    stepUntil(m, (MM) => MM.pen.shooterTeam === 1 && MM.restart.ready && MM.players[MM.pen.shooter].hasBall, PENALTY_BOTS.idle(), 40);
+    return { m, M, shooter: M.players[M.pen.shooter], keeper: M.players[0] };
+  };
+  const watch = (t) => {
+    let diveTick = -1;
+    let releaseTick = -1;
+    stepUntil(t.m, (MM, e) => {
+      if (diveTick < 0 && (t.keeper.stance === STANCE.DIVE || t.keeper.arm === ARM.REACH)) diveTick = MM.tick;
+      if (releaseTick < 0 && e.some((x) => x.type === 'release')) releaseTick = MM.tick;
+      return e.some((x) => x.type === 'penaltyResult');
+    }, IDLE, 6);
+    return { diveTick, releaseTick };
+  };
+  // Pressed a moment after the whistle, before any tell: kept, and launched when the ball leaves the hand.
+  {
+    const t = setUp(3);
+    t.M.pen.actT = 0.9; // the shooter waits 0.9 s before winding up
+    for (let i = 0; i < 6; i++) t.m.step(IDLE);
+    assert.notEqual(t.shooter.arm, ARM.WINDUP, 'the shooter has not started');
+    t.m.step({ moveX: 0, moveZ: 0, a: false, b: true, aimH: -0.8, aimV: -0.5 });
+    for (let i = 0; i < 12; i++) t.m.step(IDLE);
+    assert.equal(t.keeper.stance, STANCE.GK_READY, 'no dive on the press');
+    assert.notEqual(t.keeper.arm, ARM.REACH);
+    const { diveTick, releaseTick } = watch(t);
+    assert.ok(releaseTick > 0 && diveTick >= releaseTick && diveTick - releaseTick <= 2, `dive at the release (release ${releaseTick}, dive ${diveTick})`);
+    assert.equal(Math.sign(t.keeper.aimZ), -1, 'to the side that was chosen');
+  }
+  // A press that is too old is forgotten: the keeper stays on the feet and can still choose.
+  {
+    const t = setUp(3);
+    t.M.pen.actT = 9; // the shooter waits as long as the rules allow (the throw goes at about 2.2 s)
+    t.m.step({ moveX: 0, moveZ: 0, a: false, b: true, aimH: -0.8, aimV: -0.5 });
+    const { diveTick, releaseTick } = watch(t);
+    assert.ok(releaseTick > 0, 'the throw was taken');
+    assert.equal(diveTick, -1, 'no dive for a choice made 2 s before the throw');
+  }
 });

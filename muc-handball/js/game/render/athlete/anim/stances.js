@@ -102,7 +102,9 @@ export function createStances(ctx, sampler, loco) {
       setTrunk(pose, 0, 0.02, 0, 0.5);
       hip[0] = 0; hip[1] = H * 0.99; hip[2] = 0;
       fk(rig, Q, hip, P);
-      const soft = 0.05 + 0.09 * down;
+      // (the knees that softened for the landing are nearly straight again as the feet reach the floor: they met it
+      // 13 cm too early, and the feet were then brought down after the body had landed)
+      const soft = (0.05 + 0.09 * down) * (down > 0 ? lerp(0.3, 1, clamp01((p.y || 0) / (0.25 * k))) : 1);
       for (const side of [rig.L, rig.R]) {
         const fwd = side === rig.L ? 0.06 : -0.05;
         leg(pose, side, -side.sx * 0.025, -LEG / k * (0.975 - soft), fwd * (1 - down) + 0.04, 0, -0.2, 1, side.sx * 0.1, lerp(0.7, 0.12, down));
@@ -207,25 +209,54 @@ export function createStances(ctx, sampler, loco) {
     const t = p.stanceT;
     const up = easeOut(t / 0.3);
     const still = 1 - base.move;
-    const beat = Math.sin(t * 11);
+    const variant = ctx.seed % 3;
+    // The joy is at its height for a second and a half, then it settles: the match goes on.
+    const glow = lerp(1, 0.5, smooth((t - 1.5) / 1.5)) * up;
+    // One beat: the knees bend, the legs push the body off the floor as the fists go up, it lands, the fists
+    // come back down to the shoulders. (Open arms: a slower, higher jump.) The fist goes up faster than it
+    // comes back; everything is made of whole cosine waves, so that nothing starts or stops at once.
+    const per = variant === 2 ? 0.78 : 0.54;
+    const ph = (t / per + (ctx.seed % 7) * 0.09) % 1;
+    const dip = 0.5 + 0.5 * Math.cos(2 * Math.PI * ph); // 1 with the knees bent (start of a beat), 0 at the top
+    const fly = Math.sin(Math.PI * clamp01((ph - 0.3) / 0.4)); // off the floor between 0.3 and 0.7 of the beat
+    const hop = fly * fly;
+    const pump = 0.5 - 0.5 * Math.cos(2 * Math.PI * (ph < 0.4 ? ph * 1.25 : 0.5 + (ph - 0.4) / 1.2)); // 0 down, 1 fist up
+    // Standing: a real little jump on each beat. On the run the legs keep running and the fists pump.
+    const jump = still * glow * (variant === 2 ? 0.15 : 0.1) * k * hop;
+    ctx.hipDrop += still * glow * 0.085 * k * dip - jump;
+    base.ball[1] += jump; base.ball[4] += jump;
     fk(rig, Q, hip, P);
-    // Trunk opens and arches, the arms go up; the fists pump.
-    qeuler(0, -0.1 * up, 0, E, 0);
+    // The trunk opens and arches as the fists go up, and comes back over the knees as they bend.
+    const sway = Math.sin(Math.PI * t / per + ctx.seed);
+    qeuler(variant === 1 ? -ctx.tx * 0.16 * glow * (pump - 0.4) : 0.05 * glow * sway, (-0.05 - 0.11 * pump + 0.07 * dip * still) * up,
+      variant === 2 ? 0.07 * glow * sway : 0, E, 0);
     for (const j of UPPER) qmul(E, 0, Q, j * 4, Q, j * 4);
     fk(rig, Q, hip, P);
-    const variant = ctx.seed % 3;
     for (const side of [rig.L, rig.R]) {
       const main = side === ctx.T;
-      if (variant === 1 && !main) continue; // one fist only, the other arm keeps running
-      const wide = variant === 2 ? 0.5 : 0.24;
-      const high = (variant === 2 ? 0.3 : 0.48) + 0.05 * beat * (main ? 1 : -0.6);
-      arm(pose, side, side.sx * wide * up, lerp(-0.35, high, up), 0.1, side.sx * 0.8, -0.2, -0.4);
+      const i = main ? 0 : 3;
+      if (variant === 1 && !main) {
+        // One fist only: the other arm keeps running, or at a stand is held bent at the side, fist closed.
+        if (still < 0.5) continue;
+        arm(pose, side, side.sx * 0.2, -0.24 + 0.06 * pump, 0.16 - 0.05 * pump, side.sx * 0.5, -0.6, -0.6);
+        ctx.fingerGoal[i] = 1; ctx.fingerGoal[i + 1] = 0; ctx.fingerGoal[i + 2] = 1;
+        continue;
+      }
+      if (variant === 2) {
+        // Arms thrown wide open, hands open: they go up with the jump and sink as it lands.
+        arm(pose, side, side.sx * lerp(0.56, 0.4, pump * glow) * up, lerp(-0.35, 0.16 + 0.26 * pump * glow, up), 0.04 - 0.08 * pump, side.sx * 0.5, -0.7, -0.5);
+        handAim(pose, side, side.sx * 0.5, 0.85, 0.1, 0, 0.2, 1);
+        ctx.fingerGoal[i] = -0.05; ctx.fingerGoal[i + 1] = 1; ctx.fingerGoal[i + 2] = 0;
+        continue;
+      }
+      // The fist: from beside the head, the elbow bent, to the end of a straight arm. (Both fists: the second
+      // one a little behind the first.)
+      const a = main ? pump : 0.5 - 0.5 * Math.cos(2 * Math.PI * (((ph + 0.92) % 1) < 0.4 ? ((ph + 0.92) % 1) * 1.25 : 0.5 + (((ph + 0.92) % 1) - 0.4) / 1.2));
+      const reach = lerp(0.2, 0.2 + 0.36 * a, glow);
+      arm(pose, side, side.sx * lerp(0.2, 0.12, a) * up, lerp(-0.35, reach, up), 0.14 - 0.1 * a, side.sx * 0.8, -0.3, -0.25);
       handAim(pose, side, side.sx * 0.15, 0.95, 0.1, -side.sx, 0, 0.2);
-      const i = side === ctx.T ? 0 : 3;
-      ctx.fingerGoal[i] = variant === 2 ? -0.05 : 1; ctx.fingerGoal[i + 1] = variant === 2 ? 1 : 0; ctx.fingerGoal[i + 2] = variant === 2 ? 0 : 1;
+      ctx.fingerGoal[i] = 1; ctx.fingerGoal[i + 1] = 0; ctx.fingerGoal[i + 2] = 1;
     }
-    // Standing: bounce on the legs.
-    ctx.hipDrop += still * (0.035 + 0.035 * Math.sin(t * 11 + 1.2)) * k * up;
     ctx.lookAhead(0.35 * up);
   }
 

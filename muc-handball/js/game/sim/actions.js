@@ -16,6 +16,7 @@ export function orderPass(M, p, targetId) {
   p.plan = PLAN.PASS;
   p.planTarget = targetId;
   p.jumpNow = false;
+  p.userAct = false; // user.js sets it again when a button press gave this order
   if (p.arm === ARM.DRIBBLE) p.pickup = true;
   return true;
 }
@@ -28,6 +29,7 @@ export function orderPass(M, p, targetId) {
 export function orderShot(M, p, jump) {
   if (!p.hasBall || p.arm === ARM.THROW || p.plan === PLAN.SHOT) return false;
   p.plan = PLAN.SHOT;
+  p.userAct = false;
   p.chargeT = 0;
   p.release = false;
   p.shotJump = !!jump;

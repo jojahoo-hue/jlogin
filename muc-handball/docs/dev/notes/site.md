@@ -51,3 +51,62 @@
   real-game check skipped (js/game/main.js still absent at the end). Nothing left to do in the SITE module itself.
 - When main.js lands: run `node test.mjs` again (section 16c exercises the real module), and look at r/../t-real-game.png.
 - When poster.jpg lands: set `poster: 'assets/site/poster.jpg'` in js/config.js; check hero at 360 and 1440 (subject on the right half).
+
+## Review pass (third engineer): 9 findings against site
+Findings: page-1 (header overflow 385-429), page-2 (share tags/og:image/touch icon), page-3 (script failure leaves dead buttons +
+native GET form), visiteur-6 (landscape phone hero), visiteur-7 (form status below fold), robustesse-8 (game.css missing),
+page-5 (watched match congratulated), page-8 (form contrast/invalid), page-10 (FAQ wording on storage).
+Scratch for this pass: work/site/fix/ (repro scripts and shots). Status per finding is kept below.
+- [x] page-3  - [x] page-1  - [x] page-2 (address of the site still to be written, see below)  - [x] visiteur-6  - [x] visiteur-7
+  - [x] robustesse-8  - [x] page-5  - [x] page-8  - [x] page-10     ALL NINE DONE AND TESTED (see the end of this file)
+- [progress] Code written for all nine (index.html head + fallbacks, css/site.css, js/site.js); assets/site/partage.jpg (1200x630,
+  crop of work/game/final-poster-jumpshot.png), poster.jpg (same capture, 1600x900), favicon-32.png, apple-touch-icon.png
+  (fix/icons.mjs renders them from favicon.svg). NOT yet verified/tested; README and test.mjs not yet updated.
+  Recipe: convert SRC -resize 1200x675 -gravity south -crop 1200x630+0+10 +repage -strip -interlace JPEG -quality 84 partage.jpg
+- [progress] README updated (storage wording, typo symptom, share step in part 4, icons). Hero poster NOT wired on purpose:
+  tried the jumpshot capture (fix/shots/dkp-sheet.png, ptp-390.png): players and LED board end up under the headline on
+  desktop; poster.jpg removed again, `poster: ''` kept. Share image keeps it (assets/site/partage.jpg).
+  og:image/twitter:image are live with the token https://ADRESSE-DU-SITE/ (harmless if forgotten: no image, as before);
+  canonical + og:url are inside an HTML comment (a wrong og:url would break the Facebook preview).
+- Next: extend test.mjs (sections 18+), run it, run whole suite + dev/game.html smoke, update checkboxes here.
+- [progress] test.mjs: section 2 now blocks js/game/main.js itself (the real game exists now); new sections 18 to 25 (one or
+  more per finding); `node test.mjs 22 23` runs chosen sections; `MUTATE=<name> node test.mjs <sections>` undoes one fix through
+  a route (names in MUTATIONS at the top of test.mjs) and must FAIL: all seven mutations were checked to fail.
+  Sections 3 18 19 20 21 22 23 23b 24 25 pass. Still to do: full test.mjs run, whole suite, dev/game.html smoke, real-game
+  check through index.html (16c + a5/a6 style), final look at screenshots, final report.
+- [progress] Full `node test.mjs`: 234 ok, ALL OK (1 min 40), real game through index.html included (16c, t-real-game.png).
+  Reviewer scripts re-run: a2.mjs shows join right edge = wrap right edge at 385..440; a3.mjs can no longer click the dead button.
+  Remaining: whole suite (node --test tests/*.test.mjs), dev/game.html smoke, real-game watched path, final report.
+
+## Review pass: final state (third engineer), all nine findings fixed
+- page-3: inline script in the head of index.html sets html.js, removes it at DOMContentLoaded (or after 10 s) unless js/site.js
+  confirmed itself with html.site-on (set at the end of site.js when the game and form features initialised), and blocks any
+  native submit until then. css/site.css: `html:not(.js) [data-play], html:not(.js) .needs-js, html.js .no-js { display:none }`.
+  The three <noscript> blocks became normal `.no-js` elements; the <noscript><style> is gone. One mechanism for "no JS" and "JS broke".
+- page-1: .brand-text hidden up to 28rem (448px); brand can shrink (ellipsis) instead of pushing the buttons out.
+- page-2: og:site_name, twitter:card, og:image (+type/width/height/alt), twitter:image, PNG icon, apple-touch-icon;
+  assets/site/partage.jpg (1200x630, 98 KB). og:image/twitter:image carry the token https://ADRESSE-DU-SITE/ until the site has
+  an address (README part 4, step 3); canonical + og:url wait inside an HTML comment (a wrong og:url breaks Facebook's preview).
+  test.mjs section 21 prints a NOTE while the token is there. Hero poster: still '' (see above why).
+- visiteur-6: `(orientation: landscape) and (max-height: 35rem)`: scene behind the text, headline sized by height, buttons before
+  the paragraph, stronger shade. Applies to any low wide window, not only phones.
+- visiteur-7: setStatus(text, kind, reveal): scrollIntoView({block:'nearest'}) for the three button confirmations only
+  (not for validation errors, where focus moves to the first bad field).
+- robustesse-8: ensureGameStyles() returns a promise (load/error); startGame asks for the sheet alongside the engine and waits
+  for it (15 s after the engine is in) before launchGame; failure or stall -> failure panel, link removed, retry asks again.
+  REQUEST to UI: same guard in js/game/ui/dom.js ensureStyles for other hosts of the game.
+- page-5: readResult: watched === true -> outcome 'watched' (own line, no PS); a result without a boolean `won` -> null
+  (generic line, no PS): the score alone never becomes a victory.
+- page-8: --field-line #6f7c91 (4.23:1) for field and pill borders; invalid rule `.field :is(input, select, textarea)[aria-invalid]`;
+  .group.is-dim no longer fades (dashed border, grey pill; texts 6.56 to 15.8:1); `.sec-blue .kicker-sun` uses --sun-soft (5.17:1).
+- page-10: FAQ + README name settings (image quality, sound), match choices and hints shown; test 25 fails when js/game gains
+  a storage key other than muc-hb-settings / muc-hb-choice / muc-hb-tips.
+- Verification: `node test.mjs` 244 ok, ALL OK (sections 18 to 25 are new; seven MUTATE runs fail as they must).
+  Whole suite (node --test tests/*.test.mjs): 180 tests, 178 pass; the 2 failures are tests/game.browser.test.mjs "whole automatic
+  match" low and high tier ("0 replays for 0 goals": seed 2 ends 0-0 with the game code as it is being edited right now); they
+  load dev/game.html, which uses none of the site's files except js/config.js (only a comment changed there).
+  fix/smoke.mjs: automatic match on dev/game.html low tier to the result screen, console empty.
+  Reviewer scripts re-run from fix/: a2 (no overflow 385..440), a3 (dead button gone), a6 demo (neutral line, no PS, logs []),
+  t03_fail css404 (failure panel after 1.1 s) and csshang (after 16 s).
+- Known leftovers: js/site.js is 655 lines (spec aims under 600; a split needs a new file outside the owned list).
+  The address of the site must be written in index.html at delivery. No process left running by this pass.

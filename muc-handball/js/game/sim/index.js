@@ -10,7 +10,7 @@ import { DT as STEP, KIND, PLAN, createState, setStance, clamp, hyp } from './st
 import { resetSteer, moveTo, facePoint, movePlayer, constrain, separate, advanceSteps } from './motion.js';
 import { updateAction, updateHeldBall, orderPass, orderShot, setShotAim } from './actions.js';
 import { stepBall } from './ballphys.js';
-import { updateRules } from './rules.js';
+import { updateRules, kickoffSpot, placeKickoff } from './rules.js';
 import { updateContacts } from './fouls.js';
 import { receive, chase, raiseCatch, assignChasers, bestPass } from './team.js';
 import { carrier, offBall, updateBreak, chooseAim } from './attack.js';
@@ -22,32 +22,9 @@ import { setupPenalties, stepPenalties } from './penalties.js';
 export const DT = STEP;
 
 const _pt = { x: 0, z: 0 };
-const KICK = { LW: [0.9, -8.8], LB: [1.6, -5.5], CB: [0.5, 0], RB: [1.6, 5.5], RW: [0.9, 8.8], PV: [3.2, 1.8] };
-
-/** Where a player stands for a throw-off taken by `throwing`. */
-function kickoffSpot(M, p, out) {
-  const d = M.dir[p.team];
-  if (p.isGK) { out.x = -d * 19; out.z = 0; return out; }
-  const k = KICK[p.role] || KICK.CB;
-  out.x = -d * k[0];
-  out.z = k[1] * d;
-  return out;
-}
-
 function placeIntro(M) {
-  for (let i = 0; i < 14; i++) {
-    const p = M.players[i];
-    kickoffSpot(M, p, _pt);
-    const d = M.dir[p.team];
-    if (p.team === 0 || p.isGK) { p.x = _pt.x - d * (p.isGK ? 0.5 : 2.5); p.z = _pt.z; } else {
-      // The visitors start near their own 9 m and walk into their defence.
-      p.x = -d * 10; p.z = (p.slot - 2.5) * 2.4 * d;
-    }
-    p.facing = d > 0 ? 0 : Math.PI;
-    p.gaitPhase = (i * 0.37) % 1;
-  }
-  M.ball.x = 0; M.ball.z = 0; M.ball.y = M.ball.radius; M.ball.rest = true;
-  M.brains[0].focusX = 0; M.brains[1].focusX = 0;
+  placeKickoff(M, 0);
+  for (let i = 0; i < 14; i++) M.players[i].gaitPhase = (i * 0.37) % 1;
 }
 
 function takerControl(M, p, dt) {
@@ -137,6 +114,14 @@ function restartOthers(M, p, dt) {
     const lim = COURT.freeThrowRadius + (R.kind === RESTART.SEVEN_METRE ? 0.6 : 0.25);
     if (goalDistance(tx, tz, side) < lim && goalDistance(R.x, R.z, side) < 11) {
       pointAtGoalDistance(p.x, p.z, side, lim + 0.2, _pt);
+      // A wing in the corner would be pushed out over the side line: he or she slides along the line
+      // towards the middle instead and stays on the court.
+      const maxZ = COURT.halfWidth - 0.5;
+      if (Math.abs(_pt.z) > maxZ) {
+        const dz = maxZ - COURT.goalHalfWidth;
+        _pt.z = Math.sign(_pt.z) * maxZ;
+        _pt.x = side * (COURT.halfLength - Math.sqrt(Math.max(0, (lim + 0.2) * (lim + 0.2) - dz * dz)));
+      }
       if (R.kind === RESTART.SEVEN_METRE && Math.abs(_pt.z) < 2.2) _pt.z = (p.z >= 0 ? 1 : -1) * 2.2 + _pt.z * 0.2;
       moveTo(p, _pt.x, _pt.z, p.top * 0.7, 0.15);
       facePoint(p, R.x, R.z);
@@ -147,6 +132,7 @@ function restartOthers(M, p, dt) {
 function pauseControl(M, p, dt) {
   // Goal celebration, half-time: walk back towards the throw-off positions.
   if (M.phase === PHASE.FULL_TIME) return;
+  if (M.phase === PHASE.HALF_TIME && !M.endsChanged) return; // the whistle has gone: everybody stops (no steering)
   const throwing = M.phase === PHASE.GOAL ? 1 - M.scoredBy : M.phase === PHASE.HALF_TIME ? 1 : 0;
   if (p.team === throwing || p.isGK || M.phase === PHASE.INTRO) {
     kickoffSpot(M, p, _pt);

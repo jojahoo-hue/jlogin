@@ -1,6 +1,8 @@
 // Every user-visible French string of the game UI lives here (SPEC 1.5: informal "tu", real
 // accents, a non-breaking space before : ; ! ?, no em dash and no en dash).
 // NB = non-breaking space, written explicitly so that editors cannot lose it.
+// The women's team is the default and the same lines serve both teams: nothing here may name the
+// player, a team-mate or an opponent in the masculine (tests/ui.strings.test.mjs watches for it).
 
 const NB = '\u00a0';
 
@@ -42,9 +44,10 @@ export const STRINGS = Object.freeze({
     yourTurnKeep: 'À toi d’arrêter',
     // Second line of the 7 m prompt: what to do, said once and left on screen.
     shootHow: 'Vise un coin, dose ta force, relâche',
-    keepHow: 'Quand le tireur arme, choisis ton côté',
+    keepHow: 'Dès que le tir s’arme, choisis ton côté',
     watch: 'Match de démonstration',
     skip: 'Passer',
+    replay: 'Ralenti',
     pause: 'Pause',
     restart: Object.freeze({
       throwOff: 'Engagement',
@@ -57,11 +60,11 @@ export const STRINGS = Object.freeze({
       steps: Object.freeze(['Marcher', 'Plus de 3 pas avec le ballon en main']),
       threeSeconds: Object.freeze(['3 secondes', 'Ballon gardé trop longtemps sans jouer']),
       doubleDribble: Object.freeze(['Reprise de dribble', 'On ne redribble pas après avoir repris le ballon']),
-      goalArea: Object.freeze(['Zone', 'La zone des 6 m est réservée au gardien']),
+      goalArea: Object.freeze(['Zone', 'On ne pose pas le pied dans la zone des 6 m']),
       passive: Object.freeze(['Jeu passif', 'L’attaque n’a pas tenté sa chance à temps']),
     }),
     foul: Object.freeze({
-      freeThrow: Object.freeze(['Faute', 'Le défenseur a retenu l’attaquant']),
+      freeThrow: Object.freeze(['Faute', 'Accrochage en défense']),
       sevenMetre: Object.freeze(['Jet de 7 mètres', 'Occasion nette stoppée par une faute']),
       twoMinutes: Object.freeze(['2 minutes', 'Exclusion temporaire']),
     }),
@@ -98,7 +101,7 @@ export const STRINGS = Object.freeze({
   buttonHints: Object.freeze({
     attack: Object.freeze(['maintiens, relâche', '']),
     restart: Object.freeze(['', '']),
-    defence: Object.freeze(['maintiens' + NB + ': défendre', 'joueur']),
+    defence: Object.freeze(['maintiens' + NB + ': défendre', 'de poste']),
     shooter: Object.freeze(['maintiens, relâche', '']),
     keeper: Object.freeze(['choisis ton côté', '']),
     none: Object.freeze(['', '']),
@@ -115,10 +118,10 @@ export const STRINGS = Object.freeze({
   tips: Object.freeze({
     attack: 'Maintiens {b} pour armer ton tir, relâche pour tirer. {a} pour passer.',
     charging: 'Vise avec {move} pendant que tu armes.',
-    defence: 'Maintiens {b} pour défendre face au porteur. Un appui bref' + NB + ': tu sautes au contre.',
+    defence: 'Maintiens {b} pour défendre face au ballon. Un appui bref' + NB + ': tu sautes au contre.',
     restart: 'À toi de relancer' + NB + ': {a} pour passer, {b} pour tirer.',
     shooter: 'Vise avec {move}, maintiens {b} pour doser, relâche pour tirer.',
-    keeper: 'Regarde le bras du tireur. Dès qu’il arme, indique ton côté avec {move} et appuie sur {b}' + NB + ': tu plonges quand le ballon part.',
+    keeper: 'Regarde le bras qui tire. Dès qu’il s’arme, indique ton côté avec {move} et appuie sur {b}' + NB + ': tu plonges quand le ballon part.',
     steps: '3 pas maximum' + NB + ': tire ou passe maintenant' + NB + '!',
   }),
   moveNames: Object.freeze({ touch: 'le stick', kbd: 'les flèches', pad: 'le stick' }),
@@ -152,7 +155,7 @@ export const STRINGS = Object.freeze({
     difficultyHints: Object.freeze({
       easy: 'Pour apprendre, avec des aides.',
       normal: 'Le vrai jeu, équilibré.',
-      hard: 'Défense serrée, gardiens en forme.',
+      hard: 'Défense serrée, buts bien gardés.',
     }),
     duration: 'Durée',
     durations: Object.freeze([
@@ -181,13 +184,22 @@ export const STRINGS = Object.freeze({
   loading: Object.freeze({
     title: 'Préparation du terrain',
     default: 'Chargement',
+    // What is being prepared, step by step. menus.showLoading(p, label) accepts one of these keys
+    // (or any ready-made text) as its label.
+    steps: Object.freeze({
+      venue: 'Le terrain et les tribunes',
+      lights: 'Les lumières',
+      teams: 'Les deux équipes',
+      warmup: 'Échauffement',
+      ready: 'C’est prêt',
+    }),
     tipLabel: 'Bon à savoir',
     tips: Object.freeze([
       'Maintiens le tir pour armer, relâche pour tirer. Plus tu attends, plus ça part fort.',
-      'Cours vers le but en armant' + NB + ': ton joueur saute tout seul pour un tir en suspension.',
+      'Cours vers le but en armant' + NB + ': le saut part tout seul, pour un tir en suspension.',
       '3 pas ballon en main, pas un de plus. Ensuite' + NB + ': passe, tir ou dribble.',
-      'La zone des 6 m appartient au gardien. On tire avant d’y poser le pied.',
-      'En défense, reste face au porteur du ballon et lève les bras.',
+      'La zone des 6 m protège le but. On tire avant d’y poser le pied.',
+      'En défense, reste face au ballon et lève les bras.',
     ]),
   }),
 
@@ -204,7 +216,7 @@ export const STRINGS = Object.freeze({
       aim: 'Viser',
       contain: 'Défendre',
       block: 'Contrer',
-      switch: 'Changer de joueur',
+      switch: 'Changer de poste',
       pause: 'Pause',
     }),
     how: Object.freeze({
@@ -239,16 +251,16 @@ export const STRINGS = Object.freeze({
         pause: 'Start',
       }),
     }),
-    jumpShot: 'Astuce' + NB + ': arme ton tir en courant vers le but. Ton joueur saute au troisième pas, relâche en l’air pour un tir en suspension.',
+    jumpShot: 'Astuce' + NB + ': arme ton tir en courant vers le but. Le saut part au troisième pas, relâche en l’air pour un tir en suspension.',
     rules: Object.freeze([
       Object.freeze(['Le but', 'Le ballon doit franchir entièrement la ligne, entre les poteaux.']),
       Object.freeze(['3 pas', 'Ballon en main, tu as droit à 3 pas. Ensuite, passe, tire ou dribble.']),
       Object.freeze(['3 secondes', 'Tu ne peux pas garder le ballon plus de 3 secondes sans jouer.']),
-      Object.freeze(['La zone', 'Les 6 m devant le but sont au gardien. Tu peux sauter au-dessus, si tu tires avant de retomber.']),
+      Object.freeze(['La zone', 'On ne marche pas dans les 6 m devant le but. Tu peux sauter au-dessus, si tu tires avant de retomber.']),
       Object.freeze(['Le dribble', 'Une fois le ballon repris en main, tu ne peux plus redribbler.']),
       Object.freeze(['Jeu passif', 'Une attaque qui ne tente rien finit par rendre le ballon.']),
       Object.freeze(['Les fautes', 'Jet franc à l’endroit de la faute. Sur une occasion nette' + NB + ': jet de 7 mètres.']),
-      Object.freeze(['Aux 7 mètres', 'Tireur, tu as 3 secondes. Dans le but, choisis ton côté dès que le tireur arme son bras.']),
+      Object.freeze(['Aux 7 mètres', 'Au tir, tu as 3 secondes. Dans le but, choisis ton côté dès que le tir s’arme.']),
     ]),
   }),
 
@@ -256,7 +268,9 @@ export const STRINGS = Object.freeze({
     win: 'Victoire' + NB + '!',
     lose: 'Défaite',
     draw: 'Match nul',
-    over: 'Fin du match',
+    // Title of a watched match (nobody won or lost). The small line above it already says
+    // "Fin du match" (hud.fullTime): the two must differ.
+    over: 'Score final',
     shootoutWin: 'Séance gagnée' + NB + '!',
     shootoutLose: 'Séance perdue',
     statsTitle: 'Le match en chiffres',
@@ -285,12 +299,12 @@ export const STRINGS = Object.freeze({
         ? `${n} buts à l’écran. Sur un vrai terrain, chaque but se fête à sept.`
         : 'Un but à l’écran. Sur un vrai terrain, il se fête à sept.'),
       won: 'Tu as le sens du jeu. Il ne manque que le ballon dans ta main.',
-      lost: 'Sur un vrai terrain, tu n’es jamais seul' + NB + ': six coéquipiers jouent avec toi.',
+      lost: 'Sur un vrai terrain, tu as toujours six partenaires avec toi.',
       draw: 'Match serré. En vrai, c’est toute une équipe qui fait la différence.',
       watched: 'Tu as vu le jeu. Maintenant, imagine le ballon dans ta main.',
       keeper: (n) => (n > 1 ? `${n} arrêts. Une équipe cherche toujours quelqu’un dans les buts.` : 'Un bel arrêt. Une équipe cherche toujours quelqu’un dans les buts.'),
     }),
-    ctaText: 'Débutant ou confirmé, tu peux demander une séance d’essai au club.',
+    ctaText: 'Que tu débutes ou que tu joues déjà, tu peux demander une séance d’essai au club.',
     ctaButton: 'Je veux essayer le handball',
     replay: 'Rejouer',
     menu: 'Menu',

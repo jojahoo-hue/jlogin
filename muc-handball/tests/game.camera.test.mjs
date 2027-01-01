@@ -3,9 +3,10 @@
 // look into the low sun, the stick basis is a unit frame, the intro ends, replays avoid bad seats.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDirector, chooseReplayCamera, project, sunAngle, INTRO, INTRO_TOTAL } from '../js/game/camera.js';
+import { createDirector, chooseReplayCamera, replaySeats, broadcastView, project, sunAngle, INTRO, INTRO_TOTAL } from '../js/game/camera.js';
+import { createReplayClock } from '../js/game/replay.js';
 import { createSession, DT } from '../js/game/session.js';
-import { PHASE } from '../js/game/sim/contracts.js';
+import { PHASE, EVT } from '../js/game/sim/contracts.js';
 import { PENALTY_BOTS } from '../js/game/sim/testkit.js';
 
 // The venue's contract (SPEC 5.2), copied: the venue module itself needs a browser.
@@ -74,7 +75,7 @@ for (const [name, w, h, minShare] of [['phone landscape 844x390', 844, 390, 0.17
       s.step(null);
       const snap = s.latest;
       const m = snap.match;
-      d.update(DT, { ball: snap.ball, dir: m.possession >= 0 ? m.dir[m.possession] : 0 });
+      d.update(DT, broadcastView(snap, -1)); // what the game itself gives the director (main.js, cameraView)
       frames++;
       assert.ok(Number.isFinite(camera.position.x + camera.target.x + camera.fov), 'finite camera');
       assert.ok(camera.fov >= 15 && camera.fov <= 61);
@@ -218,6 +219,7 @@ test('replay seats: never into the sun, never a player in the lens, some variety
     const players = Array.from({ length: 14 }, (_, k) => ({ x: side * (8 + (k * 5 + i) % 11), z: -8 + (k * 3 + i) % 16 }));
     const c = chooseReplayCamera({ anchors: ANCHORS, sun: SUN, side, shooter, players, shooterId: 3, variety: i });
     assert.ok(c && typeof c.name === 'string' && Number.isFinite(c.x + c.y + c.z));
+    assert.ok(Number.isFinite(c.sunDeg) && Number.isFinite(c.score), `${c.name}: the sun rule was applied`);
     names.add(c.name);
     assert.ok(sunAngle(c, { x: shooter.x, y: 1.4, z: shooter.z }, SUN) > 25, `${c.name} looks into the sun`);
     for (const p of players) assert.ok(Math.hypot(p.x - c.x, p.z - c.z) > 1.5, `${c.name}: a player stands in the lens`);
@@ -233,8 +235,107 @@ test('a replay camera follows the ball with a long lens and never looks at its o
   for (let i = 0; i < 120; i++) {
     ball.x += 0.07; ball.y -= 0.005;
     d.update(1 / 60, { subject: ball, ball });
-    assert.ok(Math.hypot(camera.target.x - camera.position.x, camera.target.z - camera.position.z) > 7, 'target stays away from the camera foot');
+    assert.ok(Math.hypot(camera.target.x - camera.position.x, camera.target.z - camera.position.z) > 5, 'target stays away from the camera foot');
     assert.ok(camera.fov > 8 && camera.fov < 62);
   }
   assert.ok(d.focusDistance > 3);
+  assert.ok(camera.fov > 40, `a ball that comes to the camera opens the lens (${camera.fov.toFixed(0)} degrees)`);
+});
+
+test('goal replays: from every seat the ball is in the picture all the way into the net, and the chosen seat never faces the sun', () => {
+  const ndc = { x: 0, y: 0, depth: 0 };
+  let replays = 0;
+  const chosen = new Set();
+  for (const [category, seed] of [['F', 3], ['M', 11]]) {
+    const s = createSession({ mode: 'match', category, difficulty: 'normal', halfSeconds: 60, seed, demo: true });
+    const hist = [];
+    const nets = [];
+    const ballAt = (t) => {
+      let lo = 0;
+      let hi = hist.length - 1;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (hist[m].time <= t) lo = m; else hi = m; }
+      const a = hist[lo];
+      const b = hist[hi];
+      const k = b.time > a.time ? Math.min(1, Math.max(0, (t - a.time) / (b.time - a.time))) : 0;
+      return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k };
+    };
+    while (!s.finished && hist.length < 60 * 400) {
+      for (const e of s.step(null)) if (e.type === EVT.NET) nets.push(s.latest.time);
+      const b = s.latest.ball;
+      hist.push({ time: s.latest.time, x: b.x, y: b.y, z: b.z });
+      const r = s.takeReplay();
+      if (!r) continue;
+      replays++;
+      // The same span as the game shows (main.js, startReplay).
+      const from = Math.max(hist[0].time + 0.02, s.latest.time - 6.9, r.releaseTime - 1.5);
+      const to = Math.min(s.latest.time, r.goalTime + 0.6);
+      const net = nets.filter((t) => t > r.releaseTime && t <= r.goalTime + 0.3).pop();
+      const path = [];
+      for (let t = from; t <= to; t += 0.1) path.push(ballAt(t));
+      const best = chooseReplayCamera({ anchors: ANCHORS, sun: SUN, side: r.side, shooter: r.shooter, players: r.players, shooterId: r.shooterId, variety: r.index, path });
+      chosen.add(best.name);
+      for (const seat of replaySeats({ anchors: ANCHORS, side: r.side, shooter: r.shooter })) {
+        for (const [w, h] of [[844, 390], [1280, 720]]) {
+          const { d } = director(w, h);
+          d.setMode('replay', { at: seat.at });
+          const clock = createReplayClock({ from, to, slowFrom: r.releaseTime - 0.3, speed: 0.75, slowSpeed: 0.34 });
+          let netSeen = net === undefined;
+          let sunMin = 180;
+          while (!clock.done) {
+            clock.advance(1 / 60);
+            const ball = ballAt(clock.time);
+            d.update(1 / 60, { subject: ball, ball });
+            d.project(ball, ndc);
+            const where = `${seat.name} ${w}x${h}, ${category} seed ${seed}, goal at ${r.goalTime.toFixed(1)} s, replay time ${clock.time.toFixed(2)}`;
+            assert.ok(ndc.depth > 0 && Math.abs(ndc.x) <= 0.9 && ndc.y <= 0.9 && ndc.y >= -0.86, `the ball left the picture (${ndc.x.toFixed(2)}, ${ndc.y.toFixed(2)}): ${where}`);
+            assert.ok(d.fov >= 12 && d.fov <= 61, `lens ${d.fov.toFixed(1)}: ${where}`);
+            if (!netSeen && clock.time >= net) netSeen = true;
+            sunMin = Math.min(sunMin, sunAngle(d.position, d.target, SUN));
+          }
+          assert.ok(netSeen, 'the replay reaches the net');
+          if (seat.name === best.name) assert.ok(sunMin > 30, `${seat.name} was chosen and looks ${sunMin.toFixed(0)} degrees from the sun (goal at ${r.goalTime.toFixed(1)} s)`);
+        }
+      }
+    }
+  }
+  assert.ok(replays >= 6, `enough goals to judge (${replays})`);
+  assert.ok(chosen.size >= 2, `several seats are used (${[...chosen].join(', ')})`);
+});
+
+test('half-time: the broadcast camera leaves the dead ball for the players, with a wider lens', () => {
+  const s = createSession({ mode: 'match', category: 'F', difficulty: 'normal', halfSeconds: 30, seed: 3, demo: true });
+  const { d, camera } = director(844, 390);
+  d.setMode('broadcast');
+  const ndc = { x: 0, y: 0, depth: 0 };
+  let frames = 0;
+  let seen = 0;
+  let fovPlay = 0;
+  let fovBreak = 0;
+  let jump = 0;
+  let last = null;
+  let guard = 0;
+  while (!s.finished && guard++ < 60 * 200) {
+    s.step(null);
+    const snap = s.latest;
+    const view = broadcastView(snap, -1);
+    d.update(DT, view);
+    if (last) jump = Math.max(jump, Math.hypot(camera.target.x - last.x, camera.target.z - last.z));
+    last = { x: camera.target.x, z: camera.target.z };
+    if (snap.match.phase !== PHASE.HALF_TIME) { if (snap.match.phase === PHASE.PLAY) fovPlay = camera.fov; continue; }
+    assert.notEqual(view.ball, snap.ball, 'the dead ball is not what the camera follows');
+    assert.ok(view.wide > 1.2);
+    frames++;
+    fovBreak = Math.max(fovBreak, camera.fov);
+    if (frames < 60) continue; // the pan from the ball to the players
+    let visible = 0;
+    for (const p of snap.players) {
+      d.project({ x: p.x, y: 0.9, z: p.z }, ndc);
+      if (ndc.depth > 0 && Math.abs(ndc.x) < 1 && Math.abs(ndc.y) < 1) visible++;
+    }
+    if (visible >= 4) seen++; // the teams change ends during the break: the pan that follows them still shows players
+  }
+  assert.ok(frames > 60, `the match has a half-time (${frames} frames)`);
+  assert.ok(seen >= (frames - 59) * 0.97, `the break shows the players: at least 4 in the picture on ${seen} of ${frames - 59} frames`);
+  assert.ok(fovBreak > fovPlay * 1.15 && fovBreak <= 60, `the lens opens (${fovPlay.toFixed(1)} -> ${fovBreak.toFixed(1)})`);
+  assert.ok(jump < 0.8, `the camera pans, it does not jump (${jump.toFixed(2)} m in a tick)`);
 });

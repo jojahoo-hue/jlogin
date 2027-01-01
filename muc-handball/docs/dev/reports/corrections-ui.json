@@ -1,0 +1,88 @@
+{
+ "status": "done",
+ "summary": "All eight findings against ui are real and fixed in my files. The whole suite is at 178 of 180: the two failures are the \"whole automatic match\" tests of tests/game.browser.test.mjs, which fail because the demo match of seed 2 now ends 0-0 in the simulation itself, with no UI involved.\n\nWhat changed:\n- **Portrait start (robustesse-1, code-4):** a match opened with the phone upright now waits behind the rotate screen, and the sound waits too. Nothing to change in main.js.\n- **Tip box (lead-1):** the first-play tip now sits in the right-hand quarter under the pause button, at every screen size. The middle third was not enough: on a 667 x 375 phone the goal reaches 72 % of the width in the shooter view.\n- **Result overlay (lead-3):** dark only behind the text column on the left, clear from the middle. The players show around the card, but the card still covers those standing centre-right; that part needs the camera (see requests).\n- **Small HUD text (visiteur-8):** the three labels are floored at 10 px.\n- **Wording (page-7, page-11):** neutral rewrites, and the watched-match title is now \"Score final\".\n- **Strings and accessor (lead-2):** `STRINGS.hud.replay`, `STRINGS.loading.steps`, `menus.getChoice()`; `showLoading` accepts a step key or free text as before.\n\nBeyond the findings:\n- **A tip swept away in under 1.2 s no longer counts as seen.** The current main.js announces the 7 m role for one frame at match start, then masks it during the walk-in, which used up the shooter tip for good.\n- **Wider neutral wording.** I also rewrote \"gardien\", \"porteur\" and \"Changer de joueur\" (now \"Changer de poste\"), which the reviewer had not listed.\n- **New tests.** I created tests/ui.strings.test.mjs (4 tests) and tests/ui.browser.test.mjs (7 tests, dev/ui.html, no WebGL). The ui module has no test prefix in the SPEC ownership table, so say if you want them elsewhere.\n\nOther checks: the site test script is ALL OK; a bot match and a demo match on dev/game.html ran to the result at 844 x 390 with a clean console. Notes are current in /tmp/claude-0/s/147725518373/scratchpad/work/ui/NOTES.md. Nothing of mine is left running, and nothing relevant came from memory.",
+ "results": [
+  {
+   "id": "robustesse-1",
+   "verdict": "fixed",
+   "evidence": "Real: onBlocked only fired on the media query's change event, so main.js started with G.blocked false. Fix in js/game/ui/controls.js: a subscriber arriving in portrait is told true at once; the state is also published as a bubbling mh-blocked event and as data-mh-blocked on the root. js/game/audio/index.js treats it as a third reason to stay suspended (with pause and hidden tab), so a rotation during a pause does not restart the sound. Reviewer's scenario re-run on the real index.html at 390x844 (copy in work/ui/rev/t06.mjs): 'just after loading, still portrait: blocked:true, tick 0', still tick 0 after 24 s, unblocked after the rotation, blocked again on the way back. Test: tests/ui.browser.test.mjs 'portrait phone: the game is told it is blocked from the start, and the sound waits too' (fails on a copy with the old onBlocked). The audio part was only checked in headless Chromium."
+  },
+  {
+   "id": "code-4",
+   "verdict": "fixed",
+   "evidence": "Same defect and same fix as robustesse-1 (controls.js onBlocked reports the state at subscription). Same evidence: the real-page scenario shows tick 0 after 24 s in portrait, and the portrait test in tests/ui.browser.test.mjs guards it."
+  },
+  {
+   "id": "lead-1",
+   "verdict": "fixed",
+   "evidence": "Real, and not only with touch: work/game/q-sheet.png shows the box over the thrower at 844x390 in keyboard mode. Fix in css/game.css: .mh-tip is anchored top right under the pause button at every size, max-width min(17em, 25% minus the safe area), and on short screens the '?' badge is dropped to keep the narrow box short. Looked at on the real 7 m views with first-play tips on: work/ui/rev/p9-sheet.png (844x390) and k9-sheet.png (667x375): the tip is clear of thrower, keeper and goal in both roles. Test 'the coaching line stays in the right-hand quarter of the picture and off the controls': 18 cases at 844x390, 667x375, 568x320 and 1280x720; it asserts left edge at or beyond 75 % of the width and no overlap with pause button, touch buttons, prompt, key hints or scoreboard. It fails with the old CSS (tip at 240 px)."
+  },
+  {
+   "id": "lead-2",
+   "verdict": "fixed",
+   "evidence": "Added STRINGS.hud.replay = 'Ralenti' and STRINGS.loading.steps { venue, lights, teams, warmup, ready } in js/game/ui/strings.js. menus.showLoading(p, label) accepts one of those keys, or free text as before, or nothing ('Chargement'). menus.getChoice() returns a copy of { mode, category, difficulty, halfSeconds }. The current main.js already uses step('teams'), step('warmup') and STRINGS.hud.replay; it still reads 'muc-hb-choice' through options.js rememberedCategory (see requests). Tests: 'labels asked by the integration layer' in tests/ui.strings.test.mjs and 'menus: getChoice() follows the main menu, showLoading() takes a step key' in tests/ui.browser.test.mjs."
+  },
+  {
+   "id": "lead-3",
+   "verdict": "fixed",
+   "evidence": "Real: work/game/final-result-phone.png shows the scene under a 0.70 to 0.95 navy veil. Fix in css/game.css: the result veil is a horizontal gradient, 0.86 to 0.76 behind the left text column up to 50% minus 9em, then 0.2 to 0.08 from 50% plus 1em. Rejouer and Menu get a solid navy backing, the left text a text-shadow, and the one-column layout (620 px and under) keeps an even 0.8 veil. Judged on the real game after a bot match: work/ui/rev/rp2-now.png (844x390), rd2-now.png (1280x720), rr2-now.png (667x375). Players, palms and floor are visible around the card and the left text stays readable. The card itself still covers the players who stand centre-right; that is layout plus camera framing (see requests). Test 'result screen: two different headings, and a veil that lets the 3D scene show' reads the computed gradient; it fails with the old CSS."
+  },
+  {
+   "id": "visiteur-8",
+   "verdict": "fixed",
+   "evidence": "Real (8.6, 8.9 and 9.9 px by the CSS arithmetic at 844x390). Fix in css/game.css: max(10px, ...) on .mh-btn-h, .mh-sb-half and .mh-steps-l. Measured on dev/ui.html at 844x390 and 667x375: 'maintiens, relâche', 'MT 1', 'Pas', 'Tir 2/5', 'choisis ton côté' are all 10 px. Test 'phone: no visible HUD or button text under 10 px' covers 7 scenes at both sizes and checks that every line of a sub-label stays inside its round button; it fails with the old CSS."
+  },
+  {
+   "id": "page-7",
+   "verdict": "fixed",
+   "evidence": "Real. Rewritten in js/game/ui/strings.js. Four lines follow the reviewer's suggestions as given ('Le saut part au troisième pas', 'Accrochage en défense', 'six partenaires', 'Que tu débutes ou que tu joues déjà'). Three use my own wording, built on 'le tir s’arme' instead of the suggested 'le bras d’en face s’arme': the keeper prompt ('Dès que le tir s’arme, choisis ton côté'), the 7 m rule, and the keeper tip ('Regarde le bras qui tire. Dès qu’il s’arme, ...'). I also neutralised what the reviewer had not listed: 'gardien' (3 lines), 'gardiens en forme', 'porteur' (2 lines) and 'Changer de joueur', now 'Changer de poste' with 'de poste' under the CHANGER button. Not changed: the role label 'Arrière droit', kept as the name of the position. Test 'no line names the player, a team-mate or an opponent in the masculine' walks every string of STRINGS. The two site strings are in requests."
+  },
+  {
+   "id": "page-11",
+   "verdict": "fixed",
+   "evidence": "Real: kicker and title both used STRINGS.result.over. Now result.over = 'Score final' and the kicker of js/game/ui/menu-result.js uses STRINGS.hud.fullTime. Seen on the real game after a demo match: work/ui/rev/rr2-now.png shows 'FIN DU MATCH' then 'SCORE FINAL'. Tests: 'the result title of a watched match differs from the Fin du match line above it' (strings) and the result-screen browser test, which compares kicker and title for the five result kinds."
+  }
+ ],
+ "files": [
+  "/home/user/jlogin/muc-handball/js/game/ui/controls.js",
+  "/home/user/jlogin/muc-handball/js/game/audio/index.js",
+  "/home/user/jlogin/muc-handball/css/game.css",
+  "/home/user/jlogin/muc-handball/js/game/ui/strings.js",
+  "/home/user/jlogin/muc-handball/js/game/ui/hud.js",
+  "/home/user/jlogin/muc-handball/js/game/ui/menus.js",
+  "/home/user/jlogin/muc-handball/js/game/ui/menu-screens.js",
+  "/home/user/jlogin/muc-handball/js/game/ui/menu-result.js",
+  "/home/user/jlogin/muc-handball/js/game/ui/dev/page.js",
+  "/home/user/jlogin/muc-handball/tests/ui.strings.test.mjs",
+  "/home/user/jlogin/muc-handball/tests/ui.browser.test.mjs",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/ui/NOTES.md",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/ui/inputtest2.mjs",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/ui/rev/p9-sheet.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/ui/rev/k9-sheet.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/ui/rev/rp2-now.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/ui/rev/rd2-now.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/ui/rev/rr2-now.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/ui/rev/suite.log"
+ ],
+ "requests": [
+  "SIM or INTEGRATION (blocks a green suite): tests/game.browser.test.mjs 'a whole automatic match on the low tier' and 'on the high tier' fail with '0 replays for 0 goals'. The demo match of seed 2 with 12 s halves now ends 0-0 in the simulation alone (node, js/game/session.js, no browser: seed 2 gives [0,0], seed 3 gives [1,0]). Either the recent simulation changes made goals too rare in a 24 s match, or the test needs another seed.",
+  "INTEGRATION (main.js): startMatch calls hud.update(session.latest) with the raw snapshot while advance() passes promptSnapshot(s.latest). In the 7 m mode the role is therefore announced for one frame before the walk-in masks it. The HUD now survives this, but the first update should use promptSnapshot too.",
+  "INTEGRATION: menus.getChoice() exists. main.js can use menus.getChoice().category in place of rememberedCategory() in js/game/options.js, which still reads the key 'muc-hb-choice'.",
+  "INTEGRATION (camera): the result veil is now clear from the middle of the screen, but the invitation card fills the right half on a phone (about 51 to 98 % of the width, 20 to 82 % of the height at 844x390). The result orbit frames the celebrating players centre-right, mostly behind the card. Framing them lower or further left of the card would show them.",
+  "INTEGRATION (information, nothing to do): controls.onBlocked now calls a new subscriber with true at once when the phone is already in portrait. The audio follows the controls' mh-blocked event by itself, so main.js needs no audio.suspend() or resume() for the portrait block.",
+  "SITE: same masculine wording on the page: js/site.js:407 'avec de vrais coéquipiers' and index.html:177 'des coéquipiers qui comptent sur toi'. Suggested: 'partenaires'.",
+  "LEAD: tests/ui.strings.test.mjs and tests/ui.browser.test.mjs are new files outside the ownership table of SPEC section 2 (ui has no test prefix there). Please record the prefix tests/ui.*.test.mjs for the UI module, or tell me to move them."
+ ],
+ "weaknesses": [
+  "The whole suite is not green: 178 of 180. The two failures are outside my files (see the first request). I did not re-run the suite after that diagnosis.",
+  "The sound waiting behind the rotate screen was checked only in headless Chromium. On iOS Safari a context created while blocked may need a later tap to start; the module keeps its gesture listeners until the context has really run for that reason, but no real phone was used.",
+  "In portrait the main menu is now silent as well, because the block applies whenever the phone is upright, menu or not.",
+  "On the result screen the players standing behind the invitation card stay hidden; only the veil changed, not the layout or the camera.",
+  "The tip box is narrow on small phones: the keeper tip takes 6 lines at 667x375 (100 px high) and about 96 px at 568x320. It stays clear of the goal, the thrower and the buttons in the views I shot, but the game's 7 m camera was being changed by the integration engineer while I worked, so a later camera could put something under it.",
+  "A referee message wider than about 390 px at 844x390 could touch the tip for a moment; I did not see it in the 31 scripted screens.",
+  "A tip swept away in under 1.2 s does not count as seen. If a situation flickered repeatedly, the same tip would come back each time; I did not see this on the dev page or in the two real-game runs.",
+  "The role label 'Arrière droit' keeps its masculine form for the women's team. The dev-only labels (sound board, scene list) were not rewritten.",
+  "Two scratch checks in work/ui depend on luck or machine load: inputtest2.mjs 'goal within 25 s' (skipped in this run) and audiolive.mjs 'burst of 400 sounds' (failed once under load, passed on a re-run).",
+  "The real-game pictures were all taken on the low tier with software rendering."
+ ]
+}

@@ -1,0 +1,91 @@
+{
+ "findings": [
+  {
+   "title": "A visitor holding a phone upright with rotation lock on (the usual case) cannot play: the game only asks to turn the phone and never requests fullscreen or a landscape lock",
+   "module": "game",
+   "severity": "major",
+   "evidence": "grep -rnE \"orientation\\.lock|requestFullscreen|webkitRequestFullscreen|wakeLock\" over /home/user/jlogin/muc-handball/js, css, index.html, dev returns nothing (re-run on Jan 1). index.html has no web manifest either. In portrait the match is hidden behind \"Tourne ton téléphone\" (screens /tmp/claude-0/s/147725518373/scratchpad/work/review/visiteur/shots/ph-30-portrait-play.png and sheet-portrait.png); with the system rotation lock on, turning the phone changes nothing, so the visitor has to leave the page and change a system setting. Same absence means the browser bars stay on screen in landscape (390 px high viewport) and the screen can dim during a replay or a watched match.",
+   "suggestion": "On the tap on the menu's \"Jouer\" / \"Regarder un match\" (a user gesture), in js/game/main.js: container.requestFullscreen?.().then(() => screen.orientation?.lock?.('landscape')).catch(() => {}); release on quit. Works on Android Chrome; iOS Safari ignores it and keeps today's hint. Optionally navigator.wakeLock.request('screen') during a match."
+  },
+  {
+   "title": "Every quality tier downloads a body detail level it never displays; on the medium tier (the one phones get) that is 2.05 MB of the 3.06 MB of athlete data",
+   "module": "game",
+   "severity": "major",
+   "evidence": "/home/user/jlogin/muc-handball/assets/athletes/manifest.json tiers = {ultra:[0,1,3], high:[0,1,3], medium:[0,2,3], low:[2,3,3]}; js/game/render/athlete/body/assets.js:121-127 fetches every distinct level of the tier; js/game/world.js:78 baseDetail() returns 2 on low and 1 otherwise, and world.js:115-123 selects detail 0 only when closeUps and quality is high or ultra; no other caller of setDetail in the game. So medium only ever shows index 1 (level 2): f-l0.bin (2,048,590 B; m-l0.bin 2,341,814 B) and f-l3.bin (233,258 B) are downloaded, decoded and built for 14 athletes and never shown. Low shows only level 3: f-l2.bin (370,900 B) is never shown. High/ultra never show level 3. Confirmed at run time with /tmp/claude-0/s/147725518373/scratchpad/work/review/visiteur/e7.js on medium: visible triangles per athlete are 3,152 to 4,190 in the intro, in a replay with an athlete 5.8 m from the camera, and on the result screen (level 0 is 26k to 34k). Measured tap to menu on medium: 110 requests, 6.63 MB raw (c28.js). The heads report mentions that medium never shows level 0 as a visual weakness; the cost side (2 MB on mobile data for nothing) is not stated anywhere.",
+   "suggestion": "Pick one: (a) in world.js applyDetail, allow detail 0 in close-ups on medium too (the body owner asked for this; it then justifies the download), or (b) change the manifest tiers so medium = [2,2,3] and low = [3,3,3], which brings medium from 6.6 MB to about 4.6 MB and low from 4.58 to about 4.2 MB. With (a), still drop the never-used third entry (level 3 on medium/high/ultra)."
+  },
+  {
+   "title": "First visit, team \"Masculine\" chosen: the women's bodies were already downloaded for nothing and the men's are downloaded on top (up to +3.7 MB)",
+   "module": "game",
+   "severity": "minor",
+   "evidence": "/home/user/jlogin/muc-handball/js/game/main.js:255-257 preload() loads rememberedCategory() (default 'F') as soon as the menu is shown. Measured with /tmp/claude-0/s/147725518373/scratchpad/work/review/visiteur/c28.js (own static server logging every request): after the menu is drawn, choosing Masculine then Jouer adds +0.81 MB on low, +3.1 MB on medium, +3.7 MB on high (m-l0.bin alone 2.34 MB). A medium-tier phone that picks the men's team downloads about 9.7 MB raw in total, against 6.6 MB for the women's team.",
+   "suggestion": "Preload only what both teams share (manifest, motion, venue, three.js) while the menu is shown and fetch the bodies when the team button is tapped or on Jouer; or fix the medium tier as in the previous finding, which cuts this waste by two thirds."
+  },
+  {
+   "title": "The result screen's \"Ta feuille de match\" credits the visitor with what the idle assist and team-mates' auto-play did (43 passes for someone who never touched PASSE)",
+   "module": "sim",
+   "severity": "minor",
+   "evidence": "Phone run on the real index.html where I never touched any button during the match: result screen shows \"Ta feuille de match: 43 passes\" (/tmp/claude-0/s/147725518373/scratchpad/work/review/visiteur/shots/ph-18-result.png). Desktop keyboard run with one pass and one shot of mine: \"2 buts, 3 tirs, 51 passes\", identical to the team totals (shots/dk-13-kbd-result.png). Cause: /home/user/jlogin/muc-handball/js/game/sim/handling.js:279 and 286 and rules.js:191 count on p.controlled / sh.byUser, while user.js:258-293 lets the assist play the controlled player once the visitor has been idle for 1.1 s, and control follows the ball carrier.",
+   "suggestion": "Count a pass, shot or goal for the user only when it was triggered by a real button press (the pressA/relB path in user.js), not when the idle assist or the AI plan released the ball. Or hide the personal sheet when the visitor's own count is zero."
+  },
+  {
+   "title": "At half-time the keepers teleport to the other goal and the six MUC court players walk into one clump on their 6 m line; nothing says the teams changed ends",
+   "module": "sim",
+   "severity": "minor",
+   "evidence": "Seen twice: phone run, random seed (/tmp/claude-0/s/147725518373/scratchpad/work/review/visiteur/shots/ph-14-h2-09-restart.png) and dev/game.html?auto=1&quality=low&half=10&seed=11 (d8.js, d9.js, shots/sheet-half.png). Snapshot data: keeper 0 is at x=+14.3 within 0.1 s of the half-time whistle after defending x=-19; at the second-half whistle (t=16.02) the six MUC court players stand at (13.9,-0.2) (13.4,2.2) (13.3,-0.1) (13.5,-3.5) (13.9,0.3) (13.5,-2.6), two pairs 0.53 m apart, and still are 4 s into the half. The half-time card covers most of the walk, but the clump is what the camera shows when play resumes, and a newcomer then attacks the other way without having been told.",
+   "suggestion": "At half-time place both teams directly in their throw-off formation on the new ends (as at kick-off, mirrored) instead of walking them to a single spot, and add one line to the half-time card: \"On change de côté\"."
+  },
+  {
+   "title": "On a phone held in landscape the first screen of the page is the illustration alone: no headline, no main play button",
+   "module": "site",
+   "severity": "minor",
+   "evidence": "/tmp/claude-0/s/147725518373/scratchpad/work/review/visiteur/e5.js on index.html: at 667x375 the h1 starts at y=395 and \"Jouer maintenant\" at y=654; at 740x360: 425 and 699; at 844x390: 469 and 763; at 915x412 and 932x430 (desktop layout) the h1 is at 163 but the button at 465, still below the fold. Only the small header \"Jouer\" (77x40) is visible. Screenshot shots/ph-01-top.png. Cause: /home/user/jlogin/muc-handball/css/site.css:154 .hero-scene { height: 41.7vw } stacked above the text, and line 169 min-height 560px on wide screens. This is also the screen a visitor lands on after \"Retour au site\" from a game played in landscape.",
+   "suggestion": "Add @media (orientation: landscape) and (max-height: 30rem) { .hero-scene { height: 22vh } } (or put the scene behind the text as on desktop) and cap the desktop hero min-height with min(560px, 100vh - var(--top-h)) so the button stays in view."
+  },
+  {
+   "title": "Sign-up form on a landscape phone: after \"Copier le message\" or \"Ouvrir ma messagerie\" nothing visible changes, the confirmation line is below the fold",
+   "module": "site",
+   "severity": "minor",
+   "evidence": "/tmp/claude-0/s/147725518373/scratchpad/work/review/visiteur/shots/ph-20-form-copied.png (844x390, touch): the clipboard does contain the message, but #form-status sits under the buttons outside the viewport. /home/user/jlogin/muc-handball/js/site.js:438-442 setStatus() only sets text and class. In portrait 390x844 the line is visible (top at 786 of 901, shots/ph-42-pt-form-copied.png), and error messages are fine because focus moves to the first bad field.",
+   "suggestion": "In setStatus(), after writing the text: status.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) (respecting reduced motion)."
+  },
+  {
+   "title": "Smallest HUD texts on a phone are under 9 px (\"maintiens, relâche\" under TIR, \"MT 1\" under the clock)",
+   "module": "ui",
+   "severity": "minor",
+   "evidence": "/tmp/claude-0/s/147725518373/scratchpad/work/review/visiteur/e3.js, computed font sizes of visible HUD text: at 844x390 \"maintiens, relâche\" 8.6 px, \"MT 1\" 8.9 px, \"Pas\" 9.9 px; at 667x375: 8.3, 8.8, 9.8 px. Screens shots/ph-62-hud-844.png and ph-62-hud-667.png. The sub-label under TIR is the only on-screen reminder of how to shoot once the tip is gone.",
+   "suggestion": "Floor these three sizes with max(10px, ...) in css/game.css; the TIR button (about 88 px wide) has room for a 10 px sub-label."
+  },
+  {
+   "title": "7 m, shooter role: \"À toi de tirer\" and the TIR button appear about 4 s before the thrower is in the picture",
+   "module": "game",
+   "severity": "minor",
+   "evidence": "/tmp/claude-0/s/147725518373/scratchpad/work/review/visiteur/shots/sheet-7m-a.png (844x390, touch, real index.html, 7 mètres mode): the prompt and the active TIR button are up while the camera still shows the walk-in; a tap at that moment does nothing the visitor can see. The countdown and the rest of the round behave correctly.",
+   "suggestion": "Show the prompt and enable the button when the penalty camera is settled (same moment the countdown starts)."
+  }
+ ],
+ "covered": [
+  "Before the tap (phone 844x390, real index.html): 11 requests, 276,720 B raw (about 192 KB if text is gzipped); nothing from js/game, vendor/three, assets/athletes or assets/motion is fetched before the visitor taps play. Sound.",
+  "Bytes and requests from tap to menu drawn (first playable state; tapping Jouer then costs 0 requests because the women's bodies are preloaded), own logging static server, uncompressed: low 109 requests / 4.58 MB raw (about 2.1 MB if the host gzips html/js/css/json); medium 110 / 6.63 MB (about 4.2 MB); high 110 / 7.22 MB (about 4.7 MB). Common part: three.js 2.22 MB raw in 7 unminified files (already reported by the page reviewer), game JS 0.80 MB in 81 files, fonts 204 KB, motion 294 KB. The .bin body files gzip to about 58 percent.",
+  "Loading on a throttled link (4 Mbps, 100 ms latency, low tier): page panel \"Le jeu se charge...\" with bouncing ball and a Fermer button for 10 s, then the game's own loading screen with percentage and a tip for 3 s, menu at 13.7 s. Texts correct, no dead moment without feedback.",
+  "Phone landscape 844x390 with real multi-touch (CDP): game menu layout, settings screen, intro, HUD, tips, throw-off; stick moves the player in the right direction in all four directions; running with the ball; hold and release on TIR with the other thumb on the stick; PASSE, CHANGER, CONTRE; pause button, pause menu, help screens (controls and rules); goal scored by touch, goal splash, replay, \"Passer\" skips the replay. All respond and read correctly in French.",
+  "End of match in real time on the phone: \"FIN DU MATCH\" card, result menu about 2.6 s later, call to action 367x50 px visible without scrolling; tap closes the game, scrolls to the form, shows the result note, removes the canvas and the debug handle.",
+  "Sign-up form by touch: empty submit gives three French error messages and focuses the first field; filled form builds a correct mailto (subject, body, PS with the score); \"Copier le message\" puts the message in the clipboard. Portrait layout of the form is fine.",
+  "7 m mode, both roles, by touch: aim left/right/up/down goes where the stick points, hold and release shoots, an idle shooter shoots at the end of the countdown, the keeper dives to the side of the stick, result \"Séance gagnée ! 4-1\", Rejouer restarts a 7 m session, Pause then \"Quitter le match\" returns to the game menu.",
+  "Rotating to portrait during a match: the match clock stops behind \"Tourne ton téléphone\", the pause button stays reachable, rotating back resumes. Game menu is usable in portrait.",
+  "Desktop 1024x576, keyboard only: Tab reaches the header Jouer (8th stop), Enter opens the game, focus lands on the menu's Jouer with a visible ring, arrows move through the menu, Enter starts and skips the intro, arrows and ZQSD reach the simulation as the right directions, Space hold/release shoots, Shift passes or changes player, Escape pauses and resumes, the result screen focuses the call to action, Enter lands on the form with the result note, Tab order of the form is name, who, group, contact, message, consent, mail, copy.",
+  "Replay \"rectangle\" seen on the floor at low render scale: checked at scale 1, 0.78 and 0.5 with and without depth of field; it is the roof's shadow, not a defect.",
+  "Header overflow at 390 to 412 px wide (\"Rejoindre\" ends at 416 px, horizontal scroll): re-measured and still present on Jan 1 (css/site.css unchanged since Dec 30); already reported by the page reviewer, so not repeated as a finding.",
+  "Overlay sizing: .game uses 100dvh and the close button and HUD use safe-area insets (css/site.css:369-377, css/game.css:23-24)."
+ ],
+ "notCovered": [
+  "Real devices and real GPUs: everything ran in headless Chromium with software GL, so frame rate, touch feel, heat and the tier a given phone actually gets are unverified; blurry frames in my screenshots come from the governor under software GL.",
+  "iOS Safari, Firefox, in-app browsers (Instagram, WhatsApp, Facebook), where most club links will be opened.",
+  "Sound: not listened to.",
+  "Ultra tier bytes: not measured (same body files as high according to the manifest).",
+  "Whether opening the mail app from the mailto link works on a phone: only the generated link was checked.",
+  "The full first minute watched in true real time on the phone viewport: most of the match was stepped frame by frame; only the goal sequence and the final whistle were watched in real time.",
+  "Launching directly in portrait (match running behind the hint): left to the code and robustness reviewers who already reported it.",
+  "Memory: no memory notes were available or used; nothing in this report comes from memory."
+ ]
+}

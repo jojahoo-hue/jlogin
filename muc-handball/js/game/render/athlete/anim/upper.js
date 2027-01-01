@@ -14,6 +14,14 @@ import { reachInfo, blockHand, limbEase, LIMB, BLOCK_RISE } from '../../../sim/b
 const E = new Float64Array(16);
 const RI = { limb: 'handR', side: 1, k: 0, radius: 0.11, local: [0, 0, 0], x: 0, y: 0, z: 0 };
 const BH = { x: 0, y: 0, z: 0 };
+// The reach of a catch, reference metres: above the shoulders (the simulation's own limit, handling.js
+// checkCatches), in front of the body axis at least, and away from it at most (high ball, ball on the floor).
+// Seconds a limb takes to come onto its collider when the simulation changes the limb in the middle of a reach.
+const REACH_SWAP = 0.12;
+const CATCH_UP = 0.62;
+const CATCH_FRONT = 0.16;
+const CATCH_FAR = 0.78;
+const CATCH_FAR_LOW = 0.95;
 
 /**
  * Adds a rotation to the trunk of the current pose: the pelvis turns by (yawP, pitch * share, roll * share),
@@ -45,6 +53,7 @@ export function createUpper(ctx) {
   const rel = new Float64Array(3); // wrist position at the release, model space
   const m = new Float64Array(12);
   let relValid = false;
+  let reachFrame = -9, reachLimb = -1, reachT = 1; // the limb of the reach in the last frame, time since it changed
 
   const refresh = () => fkChain(rig, Q, P, 1, J.HAND_R);
   // Wrist target relative to a shoulder.
@@ -61,6 +70,7 @@ export function createUpper(ctx) {
     norm3(a.f, 0, fx, fy, fz);
   };
   const lean = new Float64Array(2); // pitch and roll of the trunk that carry the throwing shoulder
+  const cp = new Float64Array(3); // where the hands go for a ball that is not held yet (catchPoint)
   const relV = new Float64Array(3);
   const fol = new Float64Array(3);
   /** Start of a follow-through: the hand leaves the ball where it is and at the speed it has. */
@@ -143,6 +153,28 @@ export function createUpper(ctx) {
     return low;
   }
 
+  /**
+   * Where the hands go for a ball that is not in them yet: the aim, brought inside what a body standing
+   * where the simulation has it can reach (the simulation itself takes no ball higher than 0.62 above the
+   * shoulders, and takes it a forearm in front of the chest, never on the spine).
+   * Writes the point to `cp`; returns 1 when the aim is within reach, falling to 0 the further out it is.
+   */
+  function catchPoint(am, holding) {
+    const sy = rig.shoulderY;
+    let x = am[0], y = clamp(am[1], ctx.ballR, sy + CATCH_UP * k), z = Math.max(am[2], CATCH_FRONT * k);
+    // (a ball near the floor is taken by bending down to it, a stride away at most)
+    const far = lerp(CATCH_FAR, CATCH_FAR_LOW, clamp01((sy - 0.5 * k - y) / (0.6 * k))) * k;
+    const h = Math.hypot(x, z);
+    if (h > far) { x *= far / h; z *= far / h; }
+    cp[0] = x; cp[1] = y; cp[2] = z;
+    if (holding) return 1;
+    // (the aim is the ball's place on the player's own axis: up to CATCH_FRONT of the way out is not a miss)
+    let dz = am[2] - z;
+    if (dz < 0) dz = Math.min(0, dz + CATCH_FRONT * k);
+    const out = Math.hypot(am[0] - x, am[1] - y, dz);
+    return 1 - smooth((out - 0.12 * k) / (0.75 * k));
+  }
+
   function evaluate() {
     const p = ctx.p;
     const arm = p.arm;
@@ -191,11 +223,14 @@ export function createUpper(ctx) {
       addTrunk(Q, 0, tx * 0.08, 0.1 + 0.05 * sp, -tx * 0.07, 0.3);
       refresh();
       const top = (LIMB.handReady[1] - 0.27) * k; // about hip height: the hand does not follow lower
-      const hover = Math.max(bm[1] + R, top + (1 - s) * 0.1 * k);
+      // On the way up the hand comes down to meet the ball (a gather may take it from 0.86 of the bounce on, and
+      // at 2.5 times the speed: a hand that waited above was thrown 15 cm down onto the ball in one frame).
+      const meet = ph > 0.5 ? smooth((ph - 0.58) / 0.2) : smooth((0.24 - ph) / 0.2);
+      const hover = Math.max(bm[1] + R, top + ((1 - s) * 0.1 - 0.12 * meet) * k);
       armTo(rig, pose, T, bm[0] + tx * 0.02, hover + 0.05, bm[2] - 0.11 * k, P[T.U * 3] + tx * 0.5, P[T.U * 3 + 1] - 0.2, P[T.U * 3 + 2] - 0.8);
       handAim(pose, T, -tx * 0.1, -0.3, 0.95, -tx * 0.08, -0.93, 0.36);
       // The hand rides the ball near the top of its bounce, a little longer on the way down (the push).
-      const on = ph < 0.5 ? s < 0.36 : s < 0.24;
+      const on = ph < 0.5 ? s < 0.36 : s < 0.4;
       attach(0, on, bm[0], bm[1], bm[2], R, tx * 0.08, 0.93, -0.36, -tx * 0.1, -0.3, 0.95);
       ctx.att[0].soft = true; // the ball bounces: the hand meets it, it is not glued to it
       fingers(0, 0.18, 0.9, 0.1);
@@ -226,7 +261,9 @@ export function createUpper(ctx) {
       const sway = Math.sin(hold * 5.2) * 0.012 * clamp01(hold * 4);
       const sT = T.U * 3, sO = O.U * 3;
       const share = air ? 0.5 : 0.36;
-      if (!air) { hip[2] += (0.1 * sC + 0.05 * easeOut(f)) * k; P[2] += (0.1 * sC + 0.05 * easeOut(f)) * k; } // the weight goes onto the front leg
+      // (the weight goes onto the front leg; over-arm the hips stay back under a trunk that leans into the throw)
+      const fwdHip = (side ? 0.1 * sC : 0.03 * sC) + 0.05 * easeOut(f);
+      if (!air) { hip[2] += fwdHip * k; P[2] += fwdHip * k; }
       if (side) {
         addTrunk(Q, yawP, yawC, 0.1 * u + 0.12 * sC + 0.1 * easeOut(f), -tx * (0.24 * u - 0.1 * sC), share);
       } else {
@@ -237,16 +274,16 @@ export function createUpper(ctx) {
         addTrunk(Q, yawP, yawC, 0, 0, share);
         refresh();
         // On the floor the thrower rises onto the balls of the feet as the arm comes through: tall at the release.
-        if (!air) { ctx.rise = smooth(clamp01(wind ? (p.armT - 0.06) / 0.2 : 1)) * (1 - smooth(f)); }
+        if (!air) { ctx.rise = smooth(clamp01(wind ? (p.armT - 0.06) / 0.2 : 1)) * (1 - smooth(f)) * (1 - 0.45 * s); }
         if (holding) {
           const lever = Math.max(0.3 * k, P[sT + 1] - hip[1]);
-          const dz = bm[2] - lerp(-0.1, 0.24, s) * k - P[sT + 2];
+          const dz = bm[2] - lerp(-0.1, 0.1, s) * k - P[sT + 2];
           const dx = bm[0] - tx * lerp(0.2, 0.34, s) * k - P[sT];
           lean[0] = clamp(dz / lever, -0.4, 0.55) * u;
           lean[1] = clamp(-dx / lever * 0.8, -0.3, 0.3) * u;
         }
         const g = smooth(f);
-        addTrunk(Q, 0, 0, lean[0] - 0.05 * high * u * (1 - s) + sway + (air ? 0.2 : 0.3) * g, lean[1] * (1 - 0.5 * g), share);
+        addTrunk(Q, 0, 0, lean[0] - 0.05 * high * u * (1 - s) + sway + (air ? 0.2 : 0.12) * g, lean[1] * (1 - 0.5 * g), share);
       }
       refresh();
       if (holding) clearBall(R, side ? 0 : 1);
@@ -358,13 +395,18 @@ export function createUpper(ctx) {
     }
 
     if (arm === 'catch') {
-      // Both hands behind the point where the ball arrives (the aim), palms towards the ball.
-      const cx = am[0], cy = am[1], cz = am[2];
+      // Both hands behind the point where the ball arrives, palms towards the ball. The aim of the simulation
+      // is a point of the ball's path, not a promise that a body can get its hands there: it may be 3 or 4 m
+      // up (a lob that passes overhead) or many metres away (a receiver who waits for a ball that is still
+      // rolling elsewhere). The hands only ever go to a place a standing body reaches (catchPoint); beyond
+      // it they wait in front of the chest, and the feet stay on the floor.
+      const near = catchPoint(am, holding);
+      const cx = cp[0], cy = cp[1], cz = cp[2];
       // The arms get to the ball in the time the simulation asks for before it lets them take it: at once
       // for a pass at chest height (it may be taken after 0.07 s), 0.22 s with an ease-in-out for a ball
       // near the floor (the whole body bends down to it).
       const deep = clamp01((rig.shoulderY - 0.5 * k - cy) / (0.6 * k));
-      const amount = lerp(easeOut(p.armT / 0.14), smooth(p.armT / 0.22), deep);
+      const amount = lerp(easeOut(p.armT / 0.14), smooth(p.armT / 0.22), deep) * near;
       const low = reachBody(cx, cy, cz, amount);
       refresh();
       // Where the ball comes from.
@@ -376,11 +418,16 @@ export function createUpper(ctx) {
         const sd = i === 0 ? T : O;
         const sg = i === 0 ? tx : -tx;
         const s3 = sd.U * 3;
-        armTo(rig, pose, sd, cx + sg * (R + 0.02) - dx * 0.05, cy - dy * 0.05 + 0.02 - 0.06 * under, cz - dz * 0.05 + 0.06, P[s3] + sg * 0.5, P[s3 + 1] - 0.8, P[s3 + 2] - 0.4);
+        // (out of reach: the hands wait in front of the chest, open towards the ball)
+        const wx = lerp(sg * 0.17 * k, cx + sg * (R + 0.02) - dx * 0.05, near);
+        const wy = lerp(P[s3 + 1] - 0.22 * k, cy - dy * 0.05 + 0.02 - 0.06 * under, near);
+        const wz = lerp(P[s3 + 2] + 0.3 * k, cz - dz * 0.05 + 0.06, near);
+        armTo(rig, pose, sd, wx, wy, wz, P[s3] + sg * 0.5, P[s3 + 1] - 0.8, P[s3 + 2] - 0.4);
         // High balls: the hands form a W behind the ball, fingers up. Low balls and pick-ups: fingers down, hands under.
-        attach(i, true, cx, cy, cz, R,
+        attach(i, near >= 1, cx, cy, cz, R,
           sg * 0.72 + dx * 0.62, lerp(-0.12, -0.55, under) + dy * 0.6, dz * 0.62,
           -sg * 0.25, lerp(0.92, -0.75, under), lerp(0.3, 0.6, under));
+        if (near < 1) handAim(pose, sd, sg * 0.3, 0.8, 0.5, -sg * 0.3, -0.3, 0.9);
         fingers(i, 0.08, 1, -0.1);
       }
       ctx.look(bm[0], bm[1], bm[2], 1);
@@ -424,6 +471,13 @@ export function createUpper(ctx) {
       // and the hand comes down with it.
       let gw = 1;
       if (p.stance === 'dive' && p.stanceDur > 0) gw *= 1 - sstep(0.8, 1, p.stanceT / p.stanceDur);
+      // The simulation chooses the limb from the side the ball is on, in every tick: when the ball crosses
+      // the body during a reach its collider is on the other hand (or foot) at once. A limb is not: the new
+      // one takes the time a limb takes to get there (it is short of its collider for those few frames).
+      const limb = (isFoot ? 2 : 0) + (RI.side > 0 ? 1 : 0);
+      if (reachFrame === ctx.frame - 1 && limb !== reachLimb && !ctx.snap) reachT = 0;
+      reachFrame = ctx.frame; reachLimb = limb;
+      if (reachT < REACH_SWAP) { reachT += ctx.dt; gw *= smooth(reachT / REACH_SWAP); }
       if (isFoot) {
         // Low save with the leg: the body sinks on the other leg, hands stay ready.
         ctx.footGoal(sd === rig.L ? 0 : 1, m[0], m[1], m[2], gw);

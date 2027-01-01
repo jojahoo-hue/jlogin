@@ -118,7 +118,8 @@ export const RULES = Object.freeze({
   autoPassAt: 2.4,
   restartLimit: 3.0,
   goalPause: 2.2,
-  halfPause: 3.5,
+  halfPause: 4.2, // (the half-time card of the HUD stays 4.2 s: the second half is not whistled under it)
+  halfCut: 1.0, // s after the half-time whistle: the teams are on their new ends (a cut, under the half-time card)
   passiveWarn: 17, // seconds of possession without a shot before the forewarning
   passivePasses: 4,
   suspension: 120, // displayed seconds

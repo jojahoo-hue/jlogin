@@ -1,0 +1,91 @@
+{
+ "status": "done",
+ "summary": "All nine findings against the site module are real and fixed in my files; the only thing left open is the site's final address, which must be written into two lines of index.html at delivery before shared links show their image.\n\nChecks run after the last edit:\n- **Site test script** (`/tmp/claude-0/s/147725518373/scratchpad/work/site/test.mjs`): 244 checks, all pass, including the real game launched through index.html. Sections 18 to 25 are new, at least one per finding.\n- **Do the new checks catch a return?** I undid seven of the fixes one at a time through a route (`MUTATE=<name> node test.mjs <sections>`); each run failed as it should, and the undone landscape fix reproduced the reviewer's exact numbers (h1 at 395, button at 654 on 667x375).\n- **Whole suite**: 180 tests, 178 pass. The two failures are the \"whole automatic match\" tests (low and high tier) in `tests/game.browser.test.mjs`, which fail with \"0 replays for 0 goals\". They load `dev/game.html`, which uses none of my files except `js/config.js`, where I only added a comment. Files under `js/game/` were being edited by others during the run.\n- **Automatic match on dev/game.html** (low tier, 640x360): reaches the result screen, zero console errors or warnings. It ends 0-0 with seed 2, which is what those two suite tests trip on.\n- **Reviewers' own scripts**, re-run: a2, a3, a6 (demo) and t03_fail (css404, csshang) all show the fixed behaviour.\n\nDecisions you should know about:\n- **Hero poster not wired.** I tried the jumpshot capture in the hero: on desktop the players and the LED board end up under the headline. `poster` stays empty and the illustration stays; the share image does use that capture.\n- **og:url and canonical are not live.** They sit in an HTML comment next to the two image lines, because a wrong og:url makes Facebook scrape a dead address and lose the whole preview, whereas a wrong og:image only loses the image.\n- **site.js test section 2** now blocks `js/game/main.js` itself; it used to rely on the game not existing yet.\n\nNothing from memory was used. No process of mine is left running; a `node test.mjs` started by another session was running in `work/site` when I finished.",
+ "results": [
+  {
+   "id": "page-3",
+   "verdict": "fixed",
+   "evidence": "Reproduced with the reviewer's a3.mjs: 4 visible dead play buttons, and the form did a native GET that put the contact in the URL. Fix: a small inline script in the head of index.html sets `html.js`, removes it at DOMContentLoaded (or after 10 s) unless js/site.js confirmed itself with `site-on`, and blocks any native submit until then. site.js sets `site-on` only when the game and form features initialised, and binds preventDefault first in initForm. css/site.css shows `[data-play]` and `.needs-js` only under `html.js` and shows `.no-js` otherwise; the three noscript blocks became normal `.no-js` elements. README part 2 and a comment in config.js now describe the real symptom. Test section 20 covers a config typo, config 404, site.js aborted, site.js 404, a wrong-typed config value and a stalled site.js: no play button, no form, club links shown, URL unchanged after requestSubmit. It fails when the fix is undone (MUTATE=always-js). a3.mjs can no longer click the button because it is not visible."
+  },
+  {
+   "id": "page-1",
+   "verdict": "fixed",
+   "evidence": "Reproduced with a2.mjs: at 385 to 414 px the right edge of \"Rejoindre\" was at 416 and scrollWidth 416; at 430 it still overran the wrap by 6 px. Brand plus two buttons need 436 px. Fix in css/site.css: `.brand-text` is hidden up to 28rem (448 px), and the name can shrink with an ellipsis instead of pushing the buttons out if a wider fallback font is used. a2.mjs now gives scrollWidth equal to the viewport and the button's right edge equal to the wrap's at 385, 390, 393, 400, 412, 414, 430 and 440. Test section 18 sweeps every width from 320 to 520 px (no overflow, button whole, name never cut) and section 9 gained 390, 412 and 430. It fails with the old 24rem breakpoint (MUTATE=brand-24rem)."
+  },
+  {
+   "id": "page-2",
+   "verdict": "fixed",
+   "evidence": "Confirmed by reading the head: only og:type, locale, title, description and an SVG icon. Added og:site_name, twitter:card=summary_large_image, og:image with type, width, height and alt, twitter:image, a 32 px PNG icon and a 180x180 apple-touch-icon. New files: assets/site/partage.jpg (1200x630, 98 KB, crop of final-poster-jumpshot.png, looked at), favicon-32.png, apple-touch-icon.png. og:image and twitter:image carry the token `https://ADRESSE-DU-SITE/` because the address is not known; README part 4 step 3 tells the club to replace it, and the README list of static copies now names og:site_name, og:title and og:description. canonical and og:url wait in an HTML comment beside them. Until the address is written the shared link still shows no image. Test section 21 checks the tags, the file's real size and weight, the icons and the README step, and prints a NOTE while the token is there."
+  },
+  {
+   "id": "visiteur-6",
+   "verdict": "fixed",
+   "evidence": "Reproduced through the undone-fix run, which gives the reviewer's numbers exactly: h1 at 395 and button at 654 on 667x375, 469 and 763 on 844x390, 163 and 465 on 915x412. Fix in css/site.css: under `(orientation: landscape) and (max-height: 35rem)` the scene goes behind the text, the hero is no taller than the screen, the headline is sized by height, the two buttons come before the paragraph and the shade is stronger. Now on 568x320, 667x375, 740x360, 844x390, 915x412 and 932x430 the headline starts at 101 and \"Jouer maintenant\" ends between 258 and 289. Low desktop windows are covered too (800x480 to 1024x560), and from 561 px high the normal layout shows the button whole (bottom at 527). Screenshots looked at: fix/shots/ls-sheet.png and sheet-c.png. Test section 19 (11 sizes) fails on all of them when the fix is undone (MUTATE=no-landscape)."
+  },
+  {
+   "id": "visiteur-7",
+   "verdict": "fixed",
+   "evidence": "Reproduced by putting the pressed button on the last line of the screen: without the fix the status line sits at 395 to 475 of 390 on 844x390, and at 862 to 996 of 844 in portrait too. Fix in js/site.js: setStatus takes a `reveal` flag that calls scrollIntoView({ block: 'nearest' }), smooth unless reduced motion. It is used for the three button confirmations (mail, copied, copy refused) and not for validation errors, where focus already moves to the first bad field. Now the line sits at 310 to 390 of 390 on 844x390. Test section 22 (844x390, 667x375, 390x844, touch, both buttons) fails 6 of 6 when the fix is undone (MUTATE=no-reveal)."
+  },
+  {
+   "id": "robustesse-8",
+   "verdict": "fixed",
+   "evidence": "Real: neither site.js nor dom.js watched the stylesheet's load or error. Fix in js/site.js: ensureGameStyles() returns a promise settled on the link's load or error; startGame asks for the sheet alongside the engine and waits for it (up to 15 s after the engine is in) before calling launchGame. On failure or stall the existing failure panel shows, the link is removed and \"Réessayer\" asks for the file again. Reviewer's t03_fail.mjs re-run with the real game: css404 gives the failure panel after 1.1 s, csshang after 16 s (it used to reach the menu state on a bare court). Test sections 23 and 23b cover 404, retry once the file is back, reuse on a second game, and a stalled sheet; they fail when the wait is removed (MUTATE=no-css-wait). The same guard in js/game/ui/dom.js is not mine: see requests."
+  },
+  {
+   "id": "page-5",
+   "verdict": "fixed",
+   "evidence": "Real: readResult ignored `watched` and derived a win from the score. Fix in js/site.js: `watched === true` gives its own outcome with the line \"Tu as vu le jeu. Sur un vrai terrain, c'est toi qui tiens le ballon, avec une équipe autour de toi. Dis au club que tu veux essayer :\" and no PS. A result without a boolean `won` gives the generic line and no PS, so the score alone never becomes a victory. Reviewer's a6.mjs demo re-run with the real game (final score 5 to 4): the note is the new line, the message preview has no PS, console empty. Test section 3 gained three cases and fails when the fix is undone (MUTATE=watched-as-played)."
+  },
+  {
+   "id": "page-8",
+   "verdict": "fixed",
+   "evidence": "All four points confirmed and fixed in css/site.css. (1) The invalid rule is now `.field :is(input, select, textarea)[aria-invalid='true']`, placed after the base and hover rules: computed border rgb(179,38,30) with a tinted ground, also under the pointer; screenshot fix/shots/sheet-b.png. (2) Field and pill borders use a new `--field-line` #6f7c91, measured 4.23:1 on white. (3) `.group.is-dim` no longer uses opacity: dashed border and grey pill, with texts measured at 15.81 (title), 7.54 (paragraph), 12.62 (pill) and 6.56 (the active link). (4) The \"On t'attend\" kicker uses `--sun-soft` on the blue section, measured 5.17:1. Test section 24 measures all of this from computed styles and fails with the old selector (MUTATE=weak-invalid)."
+  },
+  {
+   "id": "page-10",
+   "verdict": "fixed",
+   "evidence": "Confirmed in the game code: three keys, muc-hb-settings, muc-hb-choice and muc-hb-tips. The FAQ now reads \"Le jeu retient seulement, dans ton navigateur et sur ton appareil, tes réglages (qualité de l'image, son), tes choix de match et les conseils déjà affichés\", and README part 1 says the same. Test section 25 checks both texts and scans js/game for storage keys: it fails if a key other than those three appears, or if a cookie or indexedDB is used, so the sentence gets re-read when the game changes."
+  }
+ ],
+ "files": [
+  "/home/user/jlogin/muc-handball/index.html",
+  "/home/user/jlogin/muc-handball/css/site.css",
+  "/home/user/jlogin/muc-handball/js/site.js",
+  "/home/user/jlogin/muc-handball/js/config.js",
+  "/home/user/jlogin/muc-handball/README.md",
+  "/home/user/jlogin/muc-handball/assets/site/partage.jpg",
+  "/home/user/jlogin/muc-handball/assets/site/favicon-32.png",
+  "/home/user/jlogin/muc-handball/assets/site/apple-touch-icon.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/test.mjs",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/NOTES.md",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/fix/test-final.log",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/fix/suite.log",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/fix/smoke.mjs",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/fix/icons.mjs",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/fix/shots/ls-sheet.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/fix/shots/sheet-b.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/fix/shots/sheet-c.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/fix/shots/dkp-sheet.png"
+ ],
+ "requests": [
+  "Lead, at delivery: write the site's final address in index.html, replacing `https://ADRESSE-DU-SITE/` in the og:image and twitter:image lines (README part 4, step 3). Until then shared links show title and description but no image. Optionally activate the canonical and og:url lines waiting in the comment just below, with the same address.",
+  "Lead: the hero poster is still yours to capture, composed with the subject in the right half, then set `poster: 'assets/site/poster.jpg'` in js/config.js. The jumpshot capture did not work there (see fix/shots/dkp-sheet.png). If the lighting pass changed the look of the players, replace assets/site/partage.jpg too, same name, 1200x630, under 300 KB.",
+  "UI owner (js/game/ui/dom.js, ensureStyles): add the same load/error guard on the game.css link for pages other than index.html that host the game. The landing page now waits for the sheet itself before calling launchGame.",
+  "Game owner: tests/game.browser.test.mjs \"a whole automatic match\" fails on the low and high tiers with \"0 replays for 0 goals\"; my own run of dev/game.html with seed 2 and half=12 ends 0 to 0. This was observed while js/game files were being edited and involves no site file.",
+  "Lead: js/site.js is now 655 lines against the spec's aim of under 600. Splitting it needs a new file outside the site module's owned list; say so if you want it done."
+ ],
+ "weaknesses": [
+  "The share image does nothing until the site's address is written in index.html; I could not know the address.",
+  "The share image comes from the 30 December capture, taken before the lighting pass on the players.",
+  "The hero still shows the illustration with no players; I judged the available capture unfit for it.",
+  "Everything was checked in headless Chromium with phone emulation only: no real iOS Safari or Android Chrome, where the address bar changes the visible height in landscape.",
+  "If js/site.js stalls rather than fails, the play buttons stay visible and dead for up to 10 seconds before the page falls back; the form cannot be sent during that time.",
+  "A game.css that takes more than 15 seconds longer than the whole engine download is treated as a failed launch; the visitor gets the retry panel.",
+  "On phones up to 448 px wide the header shows the MUC monogram without the words \"MUC Handball\", as it already did below 385 px.",
+  "The age cards that do not match are now set back by a dashed border and a grey pill rather than by fading, so they stand out less strongly from the matching card than before.",
+  "A game result without a boolean `won` now gets the generic line and no postscript, where it used to be read from the score.",
+  "I kept no copy of the three source files before editing; the proof that each check catches a return rests on the seven undo-one-fix runs, and the page-2, page-10, border-colour, dimmed-card and kicker-contrast fixes have no such run.",
+  "js/site.js is 655 lines, above the spec's aim of 600."
+ ]
+}

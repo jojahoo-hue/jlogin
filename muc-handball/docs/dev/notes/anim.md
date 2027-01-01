@@ -187,3 +187,97 @@ What I think of the pictures (final): jump shot and set shot now show a cocked a
 bent, shoulders turned, free arm to the target) and read as handball; the release is still rather tall and upright, the
 arm comes through close to vertical in the side view. Catch, dive, block: fine. Not judged after the changes: pass sheet
 in detail, match stills, 7 m wind-up tell, floor pick-up from close, landings.
+
+
+## Review-findings pass (1 Jan 2027, started 02:50 UTC) [IN PROGRESS: keep this list current]
+
+Job: six findings of the reviewers against anim (match-1, code-1 blockers = same defect; lead-6 major; lead-11, code-5,
+code-9 minor). Scratch for this pass: `work/anim/fx/` (`scan.mjs` = float/drag scanner over AI matches in Node, `trace.mjs` =
+one player per tick, `before_F.txt` / `before_M.txt` = baseline of the scanner).
+
+Status per finding (update as you go):
+- match-1 / code-1 (levitation, drag): REPRODUCED (`node work/review/code/s_float.mjs 3 11 21`; seed 3 p11 t=22.42 hip at 2.16 m).
+  Mechanism found, three parts: (a) upper.js catch attaches both hands to the raw aim (3 to 4 m high, or 20 m away);
+  arms.js assist() then moves the hips up to 0.3 m per hand per pass after a ball that is NOT held; solveLegs caps the drop
+  at 0.22 k so the feet leave the floor. (b) settle.js adoptHip gives the hip filter the speed of that jump (36 m/s) so it
+  overshoots. (c) smooth.js hip filter: an offset above about 0.5 m never fades (every frame the fade curve asks for more
+  acceleration than HIP_ACC, the offset is re-captured and the fade restarts at its flat beginning): this is why bodies stay
+  metres away for seconds after the catch ended (arm free, running at 7 m/s with the body lying behind).
+  FIXED (03:50 UTC), in four places:
+  1. `upper.js` catch branch: new `catchPoint()` brings the aim inside what a standing body reaches (height <= shoulders
+     + 0.62 k = the sim's own catch limit, at least 0.16 k in front of the body axis, at most 0.78 k away, 0.95 k for a
+     floor ball); `near` falls from 1 to 0 as the raw aim gets further out: the hands then wait in front of the chest and
+     are NOT attached (`attach(i, near >= 1, ...)`).
+  2. `arms.js` assist(): third argument is now 0 / 1 / 2. A hand on a ball that is not held (catch) uses 0: clavicle and
+     trunk help, the hips never move and nothing goes into ctx.need. This alone removes the levitation.
+  3. `animator.js`: in gait mode the hips may not go more than HIP_REACH (0.35 k) sideways from the stance after the first
+     hand pass, and solveLegs may take back whatever the hands lifted them by (`0.22 k + lifted`): feet stay down.
+     Also: the support foot stays on the floor while the other foot has a goal (leg save on the run).
+  4. `smooth.js`: HIP_OFF_MAX 0.3 m on the shown-minus-wanted hip offset (above about 0.5 m the fade never ended), and
+     adoptHip caps the inherited speed like adopt() does for bones.
+  Tests: new `tests/anim.ground.test.mjs` (5 tests: synthetic catch aims out of reach on F and M, standing and at 4.5 m/s;
+  catch within reach still at the ball; hip filter; yaw wrap; whole matches F seed 3 and M seed 2 grounded checks).
+  Mutation check done in `fx/mut/` (old behaviour restored there): tests 1, 3, 4, 5 fail, test 2 passes.
+  Scanner after the fix, 24 AI matches (`fx/after_F.txt`, `fx/after_M.txt`): pelvis at most 0.28 m from the sim position
+  (was 1.88), lowest foot at most 0.42 m for 0.08 s in a keeper leg save on the run (was 2.03 m; now 0.27 with the
+  support-foot rule), highest pelvis 1.15 m (was 3.00).
+  STILL TO DO for this finding: look at it in the browser (game.html, seed 3 demo F around tick 1340), contact sheet of a
+  catch, whole suite.
+- code-5 (yaw wrap): FIXED in `animator.js` plantFeet (difference wrapped before the 0.6 rad test); test 4 of
+  `tests/anim.ground.test.mjs`; `node work/review/code/c3_yawwrap.mjs` now 0 steps for facing pi (was 19).
+- code-9 (rate test): FIXED (04:25 UTC). The 30 vs 60 Hz hip-height test is removed from `tests/anim.demos.test.mjs`;
+  new `tests/anim.rates.test.mjs`: (1) a demo session fed as the browser does (game stepper + blended snapshots) at 60, 30,
+  120, 59.3, 144 Hz: finite, joints, palm on held ball, feet, grounded checks at each rate, and pelvis / wrists / ankles
+  compared with the 60 Hz run at common instants (limits = twice today's medians and 90th percentiles); (2) the pop
+  filter's catch-up time for a jump at 30 / 60 / 120 Hz. Mutation runs (`fx/mut/mutate.py`): per-frame constants put in
+  the velocity spring (A), the filter limit (B), the foot release (E), the filter fade clock (H) are caught; the
+  inertialisation clock (D) and three small dampers (wrist twist, grip slide, look weight) are NOT caught.
+- lead-6: FIXED for the most part (see "Still there"); anim tests 18/18; whole suite 182/182 (03:40 UTC); game.html automatic match (fx/game.mjs, demo F seed 3, low, 844x390, 982 frames): 0 console errors, 0 three.js warnings; pictures fx/game/cel-game.png, catch-game.png.
+  Measure: `node work/anim/fx/steps.mjs [demo,demo|all] [F|M] [R|L] [degThr] [dvThr]` = per demo the largest change of a
+  bone's local rotation in one frame and the largest change of a joint's model-space velocity in one frame. Before:
+  fx/steps_FR_0.txt, fx/steps_ML_0.txt; now: fx/steps_*_2.txt. Helpers: fx/tw.mjs, fx/tw2.mjs, fx/wq.mjs (arm), fx/ft.mjs (feet).
+  Causes found and fixed (each one a different mechanism, none was the pop filter):
+  1. arms.js settleWrist: forearm twist followed its target with a damper only -> now also a rate limit (TWIST_RATE 26 rad/s),
+     computed from the twist shown in the previous frame (settleWrist runs several times a frame: a.tw0 / a.twF, ctx.frame).
+  2. arms.js: the hand on the ball took a new grip at once (dribble -> carry, wind-up -> throw). limitTurn(): the wanted hand
+     turns at most HAND_RATE (45 rad/s in a throw, 26 otherwise) from the hand shown in the last frame (handPrev, remember()),
+     and the wrist is placed for the hand as turned, so the palm stays on the ball. Same limit again at the end of
+     settleWrist, because the wrist limit (1.25 rad) has two sides for a grip half a turn away and flipped side (120 deg).
+  3. arms.js calmElbow: a nearly straight arm had "no swivel to keep", the solver then turned the whole arm about its own
+     length by 100-146 deg in a frame (over-arm throw as the arm straightens). Now the side the elbow hinge looks to is kept
+     (hingePrev), at SWIVEL_RATE.
+  4. animator.js inertialise(): an arm held on the ball before and after a change of state is not inertialised (the
+     difference between shown and asked was the work of the constraint, added twice: hand went round the ball and back).
+  5. arms.js: the other hand comes to a gathered ball in 0.15 s, not 0.08 (it shot out straight and back).
+  6. upper.js dribble: the hand comes down to meet the rising ball (a gather threw it 15 cm down in one frame).
+  7. upper.js reach: the sim changes the limb of a reach when the ball crosses the body (collider teleports to the other
+     hand): the new limb comes onto its collider in REACH_SWAP 0.12 s. REQUEST to sim: latch the side during a reach.
+  8. animator.js plantFeet: (a) guard against jumps of a free foot's place (FOOT_JUMP, FOOT_SWING: a runner who stops, the
+     end of a throw): the foot steps there (rel restarted from its last place); (b) landing / end of a leg save: the height
+     of the foot blends too (ft.oy, ft.oyT 0.13 s) - the landing put one foot 25 cm up and the other 13 cm down in a frame.
+  Numbers (worst per demo, F/R | M/L): forearm/hand rotation step jumpShot 116 -> 57 | 127 -> 53 deg, catch 98 -> 39 | 111 -> 56,
+  gkDive 128 -> 33 | 126 -> 30, hipShot M/L 129 -> 48; foot velocity step carry M/L 15.4 -> 3.6, jumpShot landing 15.5 -> 7.2,
+  setShot M/L 13.6 -> 7.6, gkSaveLow 12.8 -> 8.6.
+  9. stances.js celebrate(): rewritten. One beat of 0.54 s (0.78 s for the open arms): knees bend 8.5 cm, a little jump
+     (feet leave the floor by 7-10 cm: base.ball y is raised with the hips, plantFeet keeps the places), the fist goes from
+     beside the head to a straight arm (fast up, slower down), the trunk arches with it; variant 1 (id % 3): one fist, the
+     other arm bent at the side; variant 2: open arms and hands, higher jump, sway. On the run: legs keep running, fists pump.
+     Seen on sheets fx/img2/cel-0.png, cel-1.png, cel-2.png (studio: new parameter id= chooses the player, so the variant).
+  TEST: tests/anim.steps.test.mjs (2 tests): all demos x 4 bodies: arm bone turn < 82 deg a frame (now 63, was 131), arm joint
+  velocity change < 23 m/s (now 18.4, was 30), leg joint < 13.5 (now 11.6, was 15.5); celebration: hips travel > 10 cm,
+  hand > 12 cm and above the shoulder, feet leave the floor. Both fail on the code before this pass (fx/mut).
+  Still there (NOT fixed): gkDive: hand 17-18 m/s and a foot 17 cm in one frame when the dive meets the floor (1.62-1.67 s of
+  the demo; the sim also stops the slide at once: v 4.6 -> 0); throw -> free in the air (hand 15 m/s, 47 deg); the gait
+  phase at a landing is the sim's (the landing foot may be told to swing at once).
+  Later corrections in the same pass: the foot guard (8a) works only under FOOT_GUARD_SPEED 2.5 m/s (on a defender running
+  at 4.6 m/s it took quick steps for jumps: both feet 27 cm up for 2 frames; found with fx/scan.mjs, gone); stances.js
+  jump(): the legs of a block jump are nearly straight again at the floor (they met it 13 cm early).
+- lead-11: PARTLY DONE. Release (upper.js, over-arm on the floor): the shoulder is asked 10 cm behind the ball at the release
+  instead of 24 (the trunk leans about 15-20 deg into the throw), the hips stay back (0.03 instead of 0.1 forward), the rise
+  onto the toes is 55 % at the release, the follow-through adds 0.12 instead of 0.3. Sheets: before fx/img2/rel-side-F.png,
+  after fx/img2/rel2.png (F side, M left-hander three-quarter). Judged by eye and found right: jump shot with its landing
+  (fx/img2/rest.png row 1), gkSaveHigh (row 2), gkSaveLow (row 3: the squat after the save is deep and lasts 0.3 s).
+  NOT looked at: 7 m wind-up tell, floor pick-up close-up. Still weak: the set shot has no stride (feet side by side), and the
+  sim holds the ball nearly still above the head for 0.1 s before a release at 80 km/h (request to sim: hand path).
+- FINAL STATE (this pass): node --test tests/anim.*.test.mjs 18/18; whole suite 191/191; dev/game.html automatic matches
+  (fx/game.mjs) 0 console errors, 0 three.js warnings. Nothing left running.

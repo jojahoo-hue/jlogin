@@ -51,9 +51,9 @@ function el(tag, props = {}, children = []) {
   return node;
 }
 
-/** Runs one feature; a failure in one never blocks the others. */
+/** Runs one feature; a failure in one never blocks the others. Returns true when it ran to the end. */
 function feature(name, fn) {
-  try { fn(); } catch (err) { console.error(`[site] ${name}`, err); }
+  try { fn(); return true; } catch (err) { console.error(`[site] ${name}`, err); return false; }
 }
 
 // ------------------------------------------------------------------ club configuration
@@ -183,10 +183,43 @@ function showWait(state) {
   if (state !== 'none' && state !== 'launching') $('#game-wait-title').focus({ preventScroll: true });
 }
 
-/** Loads the game's stylesheet at the click (the game UI would add it anyway, a little later). */
+const GAME_CSS_WAIT_MS = 15000;
+let gameStyles = null; // the request in flight or done: a promise, with its <link> as `.link`
+
+/**
+ * Loads the game's stylesheet at the click and resolves once it is applied. Without it the game's menus sit
+ * unstyled behind the canvas and nothing can be pressed, so a missing or stalled sheet is a failed launch:
+ * the promise rejects, the link is removed and the next attempt asks for the file again.
+ * @returns {Promise<void>}
+ */
 function ensureGameStyles() {
-  if ($('link[data-mh-css]')) return;
-  document.head.append(el('link', { rel: 'stylesheet', href: new URL('../css/game.css', import.meta.url).href, 'data-mh-css': '' }));
+  const existing = $('link[data-mh-css]');
+  if (gameStyles && gameStyles.link === existing) return gameStyles;
+  if (existing && existing.sheet) return Promise.resolve(); // added by someone else and already applied
+  if (existing) existing.remove();
+  const link = el('link', { rel: 'stylesheet', href: new URL('../css/game.css', import.meta.url).href, 'data-mh-css': '' });
+  const loading = new Promise((resolve, reject) => {
+    link.addEventListener('load', () => resolve());
+    link.addEventListener('error', () => reject(new Error('css/game.css did not load')));
+  });
+  loading.link = link;
+  gameStyles = loading;
+  loading.catch(() => forgetGameStyles(loading));
+  document.head.append(link);
+  return loading;
+}
+
+/** Drops a stylesheet request that failed or stalled, so that "Réessayer" starts a fresh one. */
+function forgetGameStyles(request) {
+  if (request.link) request.link.remove();
+  if (gameStyles === request) gameStyles = null;
+}
+
+/** Rejects when the promise has not settled after `ms`. */
+function within(promise, ms, what) {
+  let timer;
+  const late = new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error(`${what} timed out`)), ms); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
 async function startGame() {
@@ -201,9 +234,13 @@ async function startGame() {
     const url = new URL('./game/main.js', import.meta.url);
     if (game.attempts > 0) url.searchParams.set('essai', String(game.attempts));
     game.attempts += 1;
+    const styles = ensureGameStyles(); // asked for alongside the engine, so it is normally there first
+    styles.catch(() => {}); // reported below, once the engine is in
     const mod = await import(url.href);
     if (token !== game.token) return;
-    ensureGameStyles();
+    // The sheet has had the whole download of the engine to arrive: a short extra wait tells "slow" from "stalled".
+    try { await within(styles, GAME_CSS_WAIT_MS, 'css/game.css'); } catch (err) { forgetGameStyles(styles); throw err; }
+    if (token !== game.token) return;
     if (!mod || typeof mod.launchGame !== 'function') throw new Error('launchGame is missing');
     stage.append(mount);
     showWait('launching');
@@ -346,20 +383,29 @@ function presetWho(group) {
   if (f && (group === 'baby' || group === 'ecole') && f.dataset.whoTouched !== '1') f.elements.who.value = 'enfant';
 }
 
-/** Normalises a game result into { us, them, outcome, penalties } or null. */
+/**
+ * Normalises a game result into { us, them, outcome, penalties } or null.
+ * outcome is 'win' | 'loss' | 'draw' for a match the visitor played, and 'watched' for a match they only
+ * looked at ("Regarder un match": the game sends watched: true and won: null). A result that does not say
+ * whether the visitor won gives null: the score alone is never turned into a victory of the visitor.
+ */
 function readResult(result) {
   if (!result || !Array.isArray(result.score) || result.score.length < 2) return null;
   const us = Math.max(0, Math.round(Number(result.score[0]) || 0));
   const them = Math.max(0, Math.round(Number(result.score[1]) || 0));
+  const penalties = result.mode === 'penalties';
+  if (result.watched === true) return { us, them, outcome: 'watched', penalties };
+  if (typeof result.won !== 'boolean') return null;
   let outcome = us > them ? 'win' : us < them ? 'loss' : 'draw';
   if (result.won === true) outcome = 'win';
-  else if (result.won === false && outcome === 'win') outcome = 'loss';
-  return { us, them, outcome, penalties: result.mode === 'penalties' };
+  else if (outcome === 'win') outcome = 'loss';
+  return { us, them, outcome, penalties };
 }
 
 /** The friendly line shown above the form after a match. */
 function resultLine(r) {
   if (!r) return 'Bien joué. Maintenant, le vrai terrain t’attend, avec de vrais coéquipiers.';
+  if (r.outcome === 'watched') return 'Tu as vu le jeu. Sur un vrai terrain, c’est toi qui tiens le ballon, avec une équipe autour de toi.';
   const what = r.penalties ? 'Séance de 7 mètres' : 'Match';
   if (r.outcome === 'win') {
     return `${r.penalties ? 'Séance de 7 mètres gagnée' : 'Victoire'} ${r.us} à ${r.them}${NBSP}! Tu as le bras. Viens marquer les mêmes buts sur un vrai terrain, avec une équipe autour de toi.`;
@@ -371,7 +417,7 @@ function resultLine(r) {
 }
 
 function postScript(r) {
-  if (!r) return '';
+  if (!r || r.outcome === 'watched') return ''; // nothing to tell the club about a match the visitor did not play
   const mode = r.penalties ? 'aux jets de 7 mètres ' : '';
   if (r.outcome === 'win') return `PS${NBSP}: je viens de gagner ${r.us} à ${r.them} ${mode}dans le jeu de votre site.`;
   if (r.outcome === 'loss') return `PS${NBSP}: j’ai perdu ${r.us} à ${r.them} ${mode}dans le jeu de votre site, il me faut des entraînements.`;
@@ -435,10 +481,15 @@ function updatePreview() {
   return msg;
 }
 
-function setStatus(text, kind) {
+/**
+ * Writes the line under the form's buttons. With `reveal`, the line is brought into view when it is outside
+ * (on a phone held sideways it sits under the fold, and the press would seem to do nothing).
+ */
+function setStatus(text, kind, reveal = false) {
   const status = $('#form-status');
   status.textContent = text;
   status.className = `form-status${kind ? ` is-${kind}` : ''}`;
+  if (reveal) status.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
 }
 
 /** Shows the missing fields; returns true when the message can be prepared. */
@@ -513,6 +564,7 @@ function initChannels() {
 function initForm() {
   const f = $('#join-form');
   if (!f) return;
+  f.addEventListener('submit', (e) => e.preventDefault()); // first, so that no later failure can let the browser send the form
   const to = formDestination();
   const mailBtn = $('#mail-btn');
   const copyBtn = $('#copy-btn');
@@ -541,7 +593,7 @@ function initForm() {
     const link = $('#mail-link');
     link.setAttribute('href', mailtoHref(to, updatePreview()));
     link.click();
-    setStatus(`Ta messagerie devrait s’ouvrir avec le message prêt${NBSP}: il ne reste qu’à appuyer sur Envoyer. Rien n’est parti tant que tu ne l’as pas fait. Si rien ne s’ouvre, copie le message et envoie-le à ${to}.`, 'ok');
+    setStatus(`Ta messagerie devrait s’ouvrir avec le message prêt${NBSP}: il ne reste qu’à appuyer sur Envoyer. Rien n’est parti tant que tu ne l’as pas fait. Si rien ne s’ouvre, copie le message et envoie-le à ${to}.`, 'ok', true);
   });
 
   copyBtn.addEventListener('click', async () => {
@@ -551,10 +603,10 @@ function initForm() {
     if (ok) {
       setStatus(to
         ? `Message copié. Colle-le dans un e-mail adressé à ${to}, ou dans un message au club.`
-        : 'Message copié. Colle-le dans un message au club, par un des moyens proposés plus bas.', 'ok');
+        : 'Message copié. Colle-le dans un message au club, par un des moyens proposés plus bas.', 'ok', true);
     } else {
       selectPreview();
-      setStatus(`La copie automatique n’a pas marché. Le texte du message est sélectionné${NBSP}: copie-le à la main.`, 'warn');
+      setStatus(`La copie automatique n’a pas marché. Le texte du message est sélectionné${NBSP}: copie-le à la main.`, 'warn', true);
     }
   });
 
@@ -579,7 +631,8 @@ function goJoin(result, fromGame) {
   const note = $('#game-result-note');
   if (fromGame && note) {
     form.result = readResult(result);
-    note.textContent = `${resultLine(form.result)} Dis-le au club${NBSP}:`;
+    const watched = form.result && form.result.outcome === 'watched';
+    note.textContent = `${resultLine(form.result)} ${watched ? 'Dis au club que tu veux essayer' : 'Dis-le au club'}${NBSP}:`;
     note.hidden = false;
     if ($('#join-form')) updatePreview();
   }
@@ -594,4 +647,9 @@ function goJoin(result, fromGame) {
 // ------------------------------------------------------------------ start
 
 const features = { config: applyConfig, poster: applyPoster, game: initGame, age: initAgeFinder, form: initForm, channels: initChannels, reveal: initReveal };
-for (const [name, fn] of Object.entries(features)) feature(name, fn);
+const ran = {};
+for (const [name, fn] of Object.entries(features)) ran[name] = feature(name, fn);
+// The page shows its play buttons and its form only under html.js (css/site.css), and index.html drops that class
+// when this script has not confirmed itself with "site-on": a script that did not load, a typo in js/config.js or
+// a play button or form that could not be wired all leave the plain page, where the club can still be reached.
+if (ran.game && ran.form) document.documentElement.classList.add('js', 'site-on');

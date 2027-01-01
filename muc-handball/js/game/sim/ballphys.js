@@ -1,7 +1,7 @@
 // Ball physics: gravity, quadratic drag, floor, walls, goal frame (swept), nets, bodies (swept),
 // and the launch solver used by every throw.
 
-import { COURT, EVT } from './contracts.js';
+import { COURT, EVT, BALL_STATE } from './contracts.js';
 import { bodyColliders } from './body.js';
 import { GRAVITY, GOAL, KIND, emit, hyp, hyp3 } from './state.js';
 import { checkCatches, onBodyContact } from './handling.js';
@@ -18,6 +18,8 @@ const NET_SIDE = GOAL.postZ + GOAL.half; // 1.58
 const NET_SLOPE = (COURT.goalDepthBottom - COURT.goalDepthTop) / NET_TOP;
 
 const HIT = { NONE: 0, FLOOR: 1, WALL: 2, POST: 3, NET: 4, BODY: 5 };
+/** A pass still in the air this long (s) after it was due at its receiver was missed. */
+export const PASS_OVERDUE = -0.35;
 const _cols = [];
 let _n2x = 0;
 let _n2y = 0;
@@ -202,6 +204,13 @@ export function stepBall(M, dt) {
   if (b.noHitT > 0) b.noHitT -= dt;
   b.airT += dt;
   if (b.eta > -1) b.eta -= dt;
+  // A pass that nobody caught is a free ball: it is overdue (caught passes are taken within 0.1 s of their
+  // time) or it runs on the floor. Without this nobody chases it and the receiver waits with the arms up.
+  if (b.kind === KIND.PASS && b.state === BALL_STATE.FLIGHT && (b.eta < PASS_OVERDUE || b.rolling || b.rest)) {
+    b.state = BALL_STATE.LOOSE;
+    b.kind = KIND.NONE;
+    b.to = -1;
+  }
   if (b.rest) {
     checkCatches(M, b.x, b.y, b.z, b.x, b.y, b.z);
     return;
