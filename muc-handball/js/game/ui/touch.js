@@ -144,7 +144,16 @@ export function createTouch(hooks) {
     el('span', '', STRINGS.hud.skip),
     icon(['M6 5l7 7-7 7', 'M13 5l7 7-7 7'], '0 0 24 24', 'mh-icon mh-icon-line'),
   ], { type: 'button' });
-  skip.addEventListener('click', (e) => { e.preventDefault(); skip.blur(); hooks.onSkip(); });
+  // "Passer" appears where the shooting button was: a thumb already on its way down when it
+  // appears did not ask to skip (keyboard and gamepad are not concerned).
+  const SKIP_GUARD_MS = 300;
+  let skipSince = 0;
+  skip.addEventListener('click', (e) => {
+    e.preventDefault();
+    skip.blur();
+    if (e.detail > 0 && performance.now() - skipSince < SKIP_GUARD_MS) return;
+    hooks.onSkip();
+  });
 
   const element = el('div', 'mh-layer mh-controls', [zone, buttons, pause, skip]);
   const block = (e) => e.preventDefault();
@@ -164,6 +173,7 @@ export function createTouch(hooks) {
   }
 
   function setSkippable(on) {
+    if (on && !element.classList.contains('can-skip')) skipSince = performance.now();
     element.classList.toggle('can-skip', !!on);
   }
 

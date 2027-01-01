@@ -8,6 +8,14 @@
 const TAU = Math.PI * 2;
 const TELEPORT = 2.2; // metres in one tick: a repositioning, not a movement
 
+/**
+ * An event that the presentation adds to the simulation's own (js/game/session.js): the goalkeeper
+ * has got a hand, a foot or the body to a shot, and nobody knows yet whether the ball stays out.
+ * Same fields as the simulation's 'save' event, which the session hands on only once the ball is
+ * kept out: a sound at most may answer a touch, never the word "save".
+ */
+export const KEEPER_TOUCH = 'keeperTouch';
+
 function wrapAngle(a) {
   let x = a % TAU;
   if (x > Math.PI) x -= TAU;
@@ -171,16 +179,29 @@ export function stickToInput(pad, basis, options = {}, out = { moveX: 0, moveZ: 
   return out;
 }
 
-/** What the result screen needs, from the final snapshot. */
-export function makeResult(s) {
+/**
+ * What the result screen needs, from the final snapshot.
+ * @param {object} s Snapshot
+ * @param {?{user: number, teams: number[]}} [conceded] saves that the statistics count for balls
+ *        that ended in the goal (see session.js): they are taken off what is shown
+ */
+export function makeResult(s, conceded = null) {
   const m = s.match;
   const watched = m.userTeam < 0;
+  let stats = s.stats;
+  if (conceded && stats && (conceded.user > 0 || conceded.teams[0] > 0 || conceded.teams[1] > 0)) {
+    // A ball that the goalkeeper touched and that went in all the same is a goal, not a save.
+    stats = {
+      teams: stats.teams.map((t, i) => ({ ...t, saves: Math.max(0, t.saves - conceded.teams[i]) })),
+      user: { ...stats.user, saves: Math.max(0, stats.user.saves - conceded.user) },
+    };
+  }
   return {
     mode: m.mode,
     score: [m.score[0], m.score[1]],
     won: watched ? null : m.score[0] > m.score[1],
     watched,
-    stats: s.stats,
+    stats,
     penalties: m.penalties || null,
   };
 }

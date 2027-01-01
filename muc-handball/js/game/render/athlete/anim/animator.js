@@ -28,6 +28,9 @@ const AIR = { jump: 1, dive: 1, down: 1 };
 // Furthest a hand on the ball or on a collider may take the hips of a standing or running body from
 // where the stance puts them, horizontally (reference metres).
 const HIP_REACH = 0.35;
+// How fast the back foot of a body that rises onto the front leg is drawn in over the floor, on top of the
+// speed of the body (m/s, reference).
+const DRAG_SPEED = 3;
 // A free foot whose place changes its speed by more than this in one frame of 1/60 s (m/s) has not moved: its place was
 // changed. (A running foot changes its speed by 5 m/s in such a frame, and by twice that in a frame twice as long.)
 const FOOT_JUMP = 7;
@@ -76,7 +79,7 @@ export function createAnimator(rig, sampler, opts = {}) {
   const base = { Q, hip, ball: new Float64Array(6), contactLen: [1, 1], move: 0, phase: 0 };
   const world = { x: 0, y: 0, z: 0, yaw: 0, cos: 1, sin: 0 };
   const vel = new Float64Array(8); // springs: vx, vz (fast), vx, vz (slow, its rate is the acceleration)
-  const feet = [0, 1].map(() => ({ pinned: false, wx: 0, wz: 0, yaw: 0, rel: 1, relDur: 0.12, ox: 0, oz: 0, lift: 0, x: 0, y: 0, z: 0, lwx: 0, lwz: 0, lwy: 0, oy: 0, oyT: 0, goal: false, hadGoal: false, solve: false, hold: false, force: false, gw: 0, gx: 0, gy: 0, gz: 0, tv: false, tx: 0, tz: 0, tvx: 0, tvz: 0 }));
+  const feet = [0, 1].map(() => ({ pinned: false, wx: 0, wz: 0, yaw: 0, rel: 1, relDur: 0.12, ox: 0, oz: 0, lift: 0, x: 0, y: 0, z: 0, lwx: 0, lwz: 0, lwy: 0, oy: 0, oyT: 0, keep: 0, goal: false, hadGoal: false, solve: false, hold: false, force: false, gw: 0, gx: 0, gy: 0, gz: 0, tv: false, tx: 0, tz: 0, tvx: 0, tvz: 0 }));
   const sides = [rig.L, rig.R];
   const T = opts.hand === 'L' ? rig.L : rig.R; // throwing side
   const O = T === rig.L ? rig.R : rig.L;
@@ -88,10 +91,11 @@ export function createAnimator(rig, sampler, opts = {}) {
   const offQ = new Float64Array(NB * 4);
   const offHip = new Float64Array(3);
   let offT = 1, offDur = 0;
-  // Look-at: yaw, pitch (chest space) and weight, each with a velocity.
+  // Look-at: yaw, pitch (chest space) and weight, each with a velocity; how firmly the head is held on its target (0..1).
   const lookS = new Float64Array(6);
+  let lockW = 0;
   // Safety net against pops (see smooth.js) and the constraints it must not undo.
-  const mk = () => ({ on: false, live: false, w: 0, R: 0.09, c: new Float64Array(3), g: new Float64Array(3), f: new Float64Array(3), gs: new Float64Array(3), fs: new Float64Array(3), goal: false, gw: 0, gx: 0, gy: 0, gz: 0, px: 0, py: 0, pz: 0, soft: false, light: false, wasSoft: false, tw: 0, tw0: 0, twF: -1, twRaw: 0, rq: new Float64Array(4), rv: false, pole: false, qx: 0, qy: 0, qz: 0, late: false });
+  const mk = () => ({ on: false, live: false, w: 0, R: 0.09, c: new Float64Array(3), g: new Float64Array(3), f: new Float64Array(3), gs: new Float64Array(3), fs: new Float64Array(3), goal: false, gw: 0, gx: 0, gy: 0, gz: 0, px: 0, py: 0, pz: 0, soft: false, light: false, wasSoft: false, tw: 0, tw0: 0, twF: -1, twRaw: 0, rq: new Float64Array(4), rv: false, pole: false, qx: 0, qy: 0, qz: 0, late: false, aim: false });
 
   const ctx = {
     rig, Q, P, hip, base, T, O, tx: T.sx, seed,
@@ -99,15 +103,18 @@ export function createAnimator(rig, sampler, opts = {}) {
     speed: 0, mvx: 0, mvz: 0, rawVx: 0, shuffle: false, air: false, snap: true, stanceChanged: false,
     ballHeld: false, live: false, ballR: 0.09, bm: new Float64Array(3), aim: new Float64Array(3),
     att: [mk(), mk()], fingerGoal: new Float64Array(6), hipDrop: 0, tiptoe: 0, rise: 0, need: new Float64Array(4), throwS: 0, throwF: 0, legs: 'gait',
-    lookT: new Float64Array(3), lookW: 0, wristPrev: new Float64Array(3), wristVel: new Float64Array(3), wristEnd: new Float64Array(6),
+    lookT: new Float64Array(3), lookW: 0, lookLock: false, wristPrev: new Float64Array(3), wristVel: new Float64Array(3), wristEnd: new Float64Array(6), handEnd: new Float64Array([0, 0, 0, 1]), hingeEnd: new Float64Array(3),
     look(x, y, z, w) { ctx.lookT[0] = x; ctx.lookT[1] = y; ctx.lookT[2] = z; ctx.lookW = w; },
     lookAhead(w) { ctx.lookT[0] = 0; ctx.lookT[1] = rig.eyeY; ctx.lookT[2] = 8; ctx.lookW = w; },
     toModel(wx, wy, wz, out, o) {
       const dx = wx - world.x, dz = wz - world.z;
       out[o] = dx * world.cos - dz * world.sin; out[o + 1] = wy - world.y; out[o + 2] = dx * world.sin + dz * world.cos;
     },
-    /** The wrist of hand i (0 = throwing hand, 1 = the other) must be at this model-space point. */
-    wristGoal(i, x, y, z, w) { const a = ctx.att[i]; a.goal = true; a.point = false; a.gw = w; a.gx = x; a.gy = y; a.gz = z; },
+    /**
+     * The wrist of hand i (0 = throwing hand, 1 = the other) must be at this model-space point. With `aim` the hand
+     * is turned as the arm layer turned it, whatever the constraints do to the elbow (otherwise it turns with the forearm).
+     */
+    wristGoal(i, x, y, z, w, aim) { const a = ctx.att[i]; a.goal = true; a.point = false; a.aim = !!aim; a.gw = w; a.gx = x; a.gy = y; a.gz = z; },
     /** The middle of hand i must be at this model-space point (a collider of the simulation), however the hand is turned. */
     handGoal(i, x, y, z, w) { const a = ctx.att[i]; a.goal = true; a.point = true; a.gw = w; a.gx = x; a.gy = y; a.gz = z; },
     /**
@@ -123,7 +130,8 @@ export function createAnimator(rig, sampler, opts = {}) {
   const constrainHands = arms.constrain;
   let started = false;
   let lastStance = '', lastArm = '', lastKind = '', lastLegs = 'gait';
-  let landT = 9, landA = 0, lastVy = 0, lastHeld = false, lastDrop = 0;
+  let lastArmT = 0;
+  let landT = 9, landA = 0, fallVy = 0, lastHeld = false, lastDrop = 0;
   // Velocity of the root as it really moved over the last frame (world x, z), and its speed.
   let realVx = 0, realVz = 0, realSpeed = 0, lastX = 0, lastZ = 0;
   const upS = new Float64Array(2); // how upright the ball carrier runs
@@ -213,7 +221,13 @@ export function createAnimator(rig, sampler, opts = {}) {
       }
       if (ft.pinned) { wx = ft.wx; wz = ft.wz; }
       if (!started) { ft.pinned = want; ft.wx = twx; ft.wz = twz; ft.yaw = world.yaw; ft.rel = 1; wx = twx; wz = twz; }
-      if (dt > 0) { ft.tv = started && !back && !ft.goal; ft.tvx = (wx - ft.tx) / dt - realVx; ft.tvz = (wz - ft.tz) / dt - realVz; }
+      if (dt > 0) {
+        // (A foot that was given a new place in this frame left from where it was shown: its velocity is known,
+        // and the guard above holds in the next frame too. Without it a second change of place, a frame after
+        // the first, went through: a foot 40 cm away in one frame when a defender's side steps became a run.)
+        const px = back ? ft.lwx : ft.tx, pz = back ? ft.lwz : ft.tz;
+        ft.tv = started && !ft.goal; ft.tvx = (wx - px) / dt - realVx; ft.tvz = (wz - pz) / dt - realVz;
+      }
       ft.tx = wx; ft.tz = wz;
       ft.x = toModelX(wx, wz);
       ft.z = toModelZ(wx, wz);
@@ -225,7 +239,14 @@ export function createAnimator(rig, sampler, opts = {}) {
         else ft.y = Math.max(ft.y + ft.oy * (1 - smooth(ft.oyT)), side.ballY - 0.004);
       }
       // A leg save on the run: the body is on the other leg while a foot is out at the ball, that foot stays down.
-      if (feet[1 - f].goal && !ft.goal) ft.y = Math.min(ft.y, side.ballY + 0.02 * k);
+      // It stays down until the foot of the save is back under the body, and then leaves the floor as a foot
+      // does. (Let go in the frame the save ended, it was put at the height the stride had it at, half a metre
+      // up in one frame, while the other foot was still out: a goalkeeper off the floor for a few frames.)
+      const other = feet[1 - f];
+      if (ft.goal) ft.keep = 0;
+      else if (other.goal) ft.keep = Math.min(1, ft.keep + dt / 0.1); // (it comes down as the other foot goes out)
+      else if (ft.keep > 0 && !(other.hadGoal || other.oy !== 0)) ft.keep = Math.max(0, ft.keep - dt / 0.14);
+      if (ft.keep > 0) ft.y = lerp(ft.y, Math.min(ft.y, side.ballY + 0.02 * k), smooth(ft.keep));
     }
   }
 
@@ -242,7 +263,12 @@ export function createAnimator(rig, sampler, opts = {}) {
     const fit = Math.sqrt(Math.max(0, max * max - dy * dy));
     if (horiz <= fit || horiz < 1e-6) return;
     const kk = fit / horiz;
-    const mx = dx * (kk - 1), mz = dz * (kk - 1);
+    let mx = dx * (kk - 1), mz = dz * (kk - 1);
+    // A foot that is drawn in travels: at most the speed of the body and a quick gather step on top, never
+    // the whole way in one frame. (A blocker on the move whose arms went up had the far foot taken 35 to
+    // 47 cm under the hips at once, the frame the other foot stopped asking the hips to stay low.)
+    const m = Math.hypot(mx, mz), most = (ctx.speed + DRAG_SPEED) * k * ctx.dt;
+    if (m > most && !ctx.snap) { mx *= most / m; mz *= most / m; }
     V[6 + f * 3] += mx; V[8 + f * 3] += mz;
     ft.x += mx; ft.z += mz;
     if (ft.pinned) { ft.wx = toWorldX(ft.x, ft.z); ft.wz = toWorldZ(ft.x, ft.z); }
@@ -341,9 +367,16 @@ export function createAnimator(rig, sampler, opts = {}) {
     if (Math.abs(yaw) > 2.2) { yaw = 0; pitch = 0; w *= 0.5; } // behind: do not try
     yaw = clamp(yaw, -1.2, 1.2);
     pitch = clamp(pitch, -0.7, 0.75);
-    if (ctx.snap) { lookS[0] = yaw; lookS[1] = 0; lookS[2] = pitch; lookS[3] = 0; lookS[4] = w; lookS[5] = 0; }
-    yaw = spring(lookS, 0, yaw, 0.07, dt);
-    pitch = spring(lookS, 2, pitch, 0.07, dt);
+    if (ctx.snap) { lookS[0] = yaw; lookS[1] = 0; lookS[2] = pitch; lookS[3] = 0; lookS[4] = w; lookS[5] = 0; lockW = 0; }
+    // A thrower keeps the eyes on the target while the trunk whips round under the head (the chest turns 90
+    // degrees in 0.15 s): there the head is held in space. (The spring below works in the frame of the rib
+    // cage, which suits a body that turns slowly; in a throw the head lagged 45 degrees behind and looked at
+    // the floor at the release.)
+    lockW = ctx.lookLock ? Math.min(1, lockW + dt / 0.1) : Math.max(0, lockW - dt / 0.2);
+    const hold = smooth(lockW);
+    const sy = spring(lookS, 0, yaw, 0.07, dt), sp = spring(lookS, 2, pitch, 0.07, dt);
+    yaw = lerp(sy, yaw, hold);
+    pitch = lerp(sp, pitch, hold);
     w = clamp01(spring(lookS, 4, w, 0.08, dt));
     if (w < 0.004) return;
     qeuler(yaw, pitch, 0, TMP, 12);
@@ -463,7 +496,7 @@ export function createAnimator(rig, sampler, opts = {}) {
     } else if (p.arm === 'windup' || st !== 'jump') { ctx.throwS = 0; ctx.throwF = 0; }
     ctx.stanceChanged = st !== lastStance;
     ctx.hipDrop = 0;
-    for (const a of ctx.att) { a.on = false; a.goal = false; a.soft = false; a.light = false; a.pole = false; }
+    for (const a of ctx.att) { a.on = false; a.goal = false; a.aim = false; a.soft = false; a.light = false; a.pole = false; }
     feet[0].goal = false; feet[1].goal = false;
     const fg = ctx.fingerGoal;
     const relaxed = 0.24 + 0.24 * clamp01(speed / 4);
@@ -471,6 +504,7 @@ export function createAnimator(rig, sampler, opts = {}) {
     // Eyes: on the ball when it is in front, otherwise ahead.
     if (ball && !held && ctx.bm[2] > -0.5) ctx.look(ctx.bm[0], ctx.bm[1], ctx.bm[2], opts.role === 'GK' ? 1 : 0.75);
     else ctx.lookAhead(0.6);
+    ctx.lookLock = false;
 
     // 1. Stance layer.
     stances.evaluate(dt);
@@ -494,12 +528,15 @@ export function createAnimator(rig, sampler, opts = {}) {
       hip[2] += pitch * rig.hipHeight * 0.35 + still * 0.006 * k * Math.sin(ctx.time * 0.83 + seed * 2);
       hip[0] += -roll * rig.hipHeight * 0.35 + still * 0.012 * k * Math.sin(ctx.time * 0.61 + seed);
       if (st === 'gkReady') ctx.hipDrop += still * 0.012 * k * (1 + Math.sin(ctx.time * 8.5));
-      // Landing: the legs give, then push back.
-      if (lastLegs !== 'gait' && lastStance === 'jump') { landT = 0; landA = clamp(-lastVy / 3.2, 0.3, 1.2) * 0.085 * k; }
+      // Landing: the hips go on down at the speed of the fall, the legs give (about 10 cm for a jump shot, in a
+      // tenth of a second), then push back.
+      if (lastLegs !== 'gait' && lastStance === 'jump') { landT = 0; landA = clamp(-fallVy / 3.2, 0.3, 1.2) * 0.11 * k; }
       // (a blocker comes down with the arms still up at full stretch: the legs give less, the hands stay on their points)
-      if (landT < 0.6) { const u = landT / 0.075; ctx.hipDrop += landA * u * Math.exp(1 - u) * (p.arm === 'block' ? 0.3 : 1); landT += dt; }
+      if (landT < 0.7) { const u = landT / 0.1; ctx.hipDrop += landA * u * Math.exp(1 - u) * (p.arm === 'block' ? 0.3 : 1); landT += dt; }
     }
-    lastVy = p.vy || 0;
+    // (the speed of the fall is the last one the body had in the air: the simulation may put it on the floor, at
+    // rest, a tick before it says that the jump is over, and the legs then gave 2.5 cm, for any jump)
+    if ((p.y || 0) > 0.005) fallVy = p.vy || 0; else if (st !== 'jump') fallVy = 0;
     fk(rig, Q, hip, P);
 
     // 2. Arm layer.
@@ -513,7 +550,11 @@ export function createAnimator(rig, sampler, opts = {}) {
     // the speed the hand had: blending from the last pose held the whole body still for one frame, the hand
     // stopped dead behind the ball it had just thrown.)
     if (lastHeld && !held && change === 0 && !(p.arm === 'throw' && p.throwKind === 'over')) change = 0.07;
-    if (p.arm !== lastArm || (p.throwKind !== lastKind && (p.arm === 'windup' || p.arm === 'throw'))) {
+    // (The swing of an over-arm throw starts from the cocked pose of its wind-up, by construction: nothing to
+    // blend. Blending held the whole body in the last pose of the wind-up for one frame, which shows now that
+    // the body of a thrower on the floor moves through that moment.)
+    const swing = lastArm === 'windup' && p.arm === 'throw' && p.throwKind === 'over' && lastKind === 'over' && lastArmT >= TIMING.windup;
+    if ((p.arm !== lastArm && !swing) || (p.throwKind !== lastKind && (p.arm === 'windup' || p.arm === 'throw'))) {
       const b = blendTime(lastArm, p.arm, true);
       change = change > 0 ? Math.min(change, b) : b;
     }
@@ -572,8 +613,13 @@ export function createAnimator(rig, sampler, opts = {}) {
     ctx.wristPrev[0] = P[wr]; ctx.wristPrev[1] = P[wr + 1]; ctx.wristPrev[2] = P[wr + 2];
     // (and where both wrists end the frame, for a collider that starts somewhere else in the next one)
     for (let c = 0; c < 3; c++) { ctx.wristEnd[c] = P[T.H * 3 + c]; ctx.wristEnd[3 + c] = P[O.H * 3 + c]; }
+    // (and how the throwing hand is turned and which way its elbow bends, for the follow-through of a throw: the
+    // arm swings on as it is)
+    for (let c = 0; c < 4; c++) ctx.handEnd[c] = Q[T.H * 4 + c];
+    qrot(Q, T.U * 4, T.elbowHinge[0], T.elbowHinge[1], T.elbowHinge[2], ctx.hingeEnd, 0);
     arms.remember();
     lastStance = st; lastArm = p.arm; lastKind = p.throwKind; lastLegs = ctx.legs; lastHeld = held;
+    lastArmT = p.armT;
     started = true;
   }
 
@@ -582,7 +628,7 @@ export function createAnimator(rig, sampler, opts = {}) {
     started = false;
     offT = 1; offDur = 0;
     landT = 9;
-    for (const f of feet) { f.pinned = false; f.rel = 1; f.goal = false; f.hadGoal = false; f.force = false; }
+    for (const f of feet) { f.pinned = false; f.rel = 1; f.goal = false; f.hadGoal = false; f.force = false; f.keep = 0; }
     for (const a of ctx.att) { a.live = false; a.w = 0; a.rv = false; }
     lastStance = ''; lastArm = ''; lastKind = ''; lastLegs = 'gait';
   }

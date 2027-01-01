@@ -43,7 +43,13 @@ export function solveLimb(Q, P, iu, il, ie, lu, ll, hinge, tx, ty, tz, maxStretc
   qrot(Q, iu * 4, hinge[0], hinge[1], hinge[2], V, 0);
   const along = nx * V[0] + ny * V[1] + nz * V[2];
   if (nl < 0.12 || along < 0) {
-    if (along < 0) bendNow = -bendNow; // bent the wrong way: come back through straight
+    // Nearly straight, or bent the wrong way: the lower bone is laid along the upper one and bent again about
+    // the hinge. (Turned about the hinge from where it was, a small bend about any other axis stayed, and
+    // showed as an elbow bent five degrees the wrong way whenever the upper arm was turned about its length.)
+    qfromTo(lx, ly, lz, ux, uy, uz, S, 0);
+    qmul(S, 0, Q, il * 4, Q, il * 4);
+    lx = ux; ly = uy; lz = uz;
+    bendNow = 0;
     nx = V[0]; ny = V[1]; nz = V[2];
   } else {
     nx /= nl; ny /= nl; nz /= nl;

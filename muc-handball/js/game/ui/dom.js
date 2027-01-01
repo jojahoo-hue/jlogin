@@ -98,7 +98,7 @@ const FALLBACK_CSS = `
 .mh-btn-h{font-size:10px;font-weight:400}.mh-btn-face{display:none}
 .mh-btn.is-off,.mh-controls[data-context='none'] .mh-btn,.mh-controls[data-context='none'] .mh-stick{visibility:hidden;pointer-events:none}
 .mh-pause{position:absolute;top:8px;right:10px;width:44px;height:44px;padding:0;border:0;background:#0a1b33;color:#fff;pointer-events:auto}
-.mh-skip{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:none;min-height:44px;padding:0 16px;border:0;background:#0a1b33;color:#fff;pointer-events:auto}
+.mh-skip{position:absolute;right:max(14px,env(safe-area-inset-right,0px));bottom:max(10px,env(safe-area-inset-bottom,0px));display:none;min-height:46px;padding:0 16px;border:0;background:#0a1b33;color:#fff;pointer-events:auto}
 .mh-controls.can-skip .mh-skip{display:block}
 @media (orientation:portrait) and (pointer:coarse),(orientation:portrait) and (max-width:540px){.mh-rotate{display:block;padding:30% 24px;text-align:center;background:#0a1b33;pointer-events:auto}.mh-rotate.is-covered{visibility:hidden}.mh-rotate-b{min-height:48px;margin-top:16px;padding:0 20px}}
 `;

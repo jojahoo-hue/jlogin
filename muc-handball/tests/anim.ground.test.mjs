@@ -278,3 +278,41 @@ test('a player the simulation moves without saying so in his velocity still has 
     }
   }
 });
+
+test('a goalkeeper who ends a leg save on the run stays on the floor: the standing foot is let go when the other is back', () => {
+  // (the foot the body stood on was put at the height the stride had it at in the frame the save ended, up to
+  // half a metre up, while the foot of the save was still out: both feet in the air for a few frames)
+  const a = {};
+  for (const category of ['F', 'M']) {
+    const entry = makeRoster(category, 1).find((e) => e.role === 'GK');
+    for (const speed of [2.5, 4.8]) {
+      for (const side of [1, -1]) {
+        for (const lead of [0, 7, 14, 21]) { // where in the stride the save ends
+          const athlete = makeAthlete(entry, category);
+          const p = player(entry, { role: 'GK', facing: 0.4 });
+          const cos = Math.cos(p.facing), sin = Math.sin(p.facing);
+          let last = null, lifted = 0;
+          const step = (arm, label) => {
+            p.vx = cos * speed; p.vz = sin * speed; p.x += p.vx * DT; p.z += p.vz * DT;
+            p.armT += DT; p.stanceT += DT;
+            if (arm !== p.arm) { p.arm = arm; p.armT = 0; p.armDur = arm === 'reach' ? 0.6 : 0; }
+            // (a ball low beside the body, 0.9 m out)
+            p.aimX = p.x + cos * 0.3 - sin * 0.9 * side; p.aimY = 0.45; p.aimZ = p.z + sin * 0.3 + cos * 0.9 * side;
+            athlete.update(p, BALL, DT);
+            placement(athlete, p, a);
+            const at = `${category}, ${speed} m/s, side ${side}, stride ${lead}, ${label}`;
+            assert.ok(a.low < 0.2, `${at}: both feet are ${a.low.toFixed(2)} m above the floor`);
+            const now = [feet[0].y, feet[1].y];
+            if (last) for (let f = 0; f < 2; f++) assert.ok(Math.abs(now[f] - last[f]) < 0.16, `${at}: a foot goes from ${last[f].toFixed(2)} to ${now[f].toFixed(2)} m up in one frame`);
+            last = now;
+            return a;
+          };
+          for (let i = 0; i < 40 + lead; i++) step('free', 'before the save');
+          for (let i = 0; i < 36; i++) lifted = Math.max(lifted, step('reach', `${(i * DT).toFixed(2)} s into the save`).high);
+          assert.ok(lifted > 0.3, `${category}, ${speed} m/s, side ${side}: the save is made with the leg (a foot ${lifted.toFixed(2)} m up)`);
+          for (let i = 0; i < 40; i++) step('free', `${(i * DT).toFixed(2)} s after the save`);
+        }
+      }
+    }
+  }
+});

@@ -139,3 +139,17 @@ jeu-6 ("?" glyph of the coaching tip under the emergency styles). Status there.
   jeu-6 no bare "?" before the coaching tip with the emergency styles (FALLBACK_CSS `.mh-tip-i{display:none}`; ui.browser
   'a missing or late stylesheet...' now checks tipBadge and that no one-character mark is left bare in the HUD; picture
   ../game/jeu2/tip-emergency.png). Nothing in progress in the interface files.
+
+### FINAL TOUCH-UP pass (successor of the game engineer), 19:10 UTC
+- js/game/ui/hud-messages.js: EVT.SAVE banner now `awaitsRestart: !e.held, team: p.team`; EVT.RESTART within 1.5 s of it
+  appends the throw as a chip instead of taking the banner over ("Arrêt ! | MUC | Renvoi"), team chip not repeated when it
+  is the keeper's team. The session only hands EVT.SAVE on when the ball is kept out (see work/game/NOTES.md jeu-1).
+- tests/ui.browser.test.mjs: new test 'a save keeps its banner when the referee gives the throw a moment later...'.
+- jeu-4 (skip button bottom right): css/game.css .mh-skip + dom.js fallback + touch.js 300 ms guard are the predecessor's;
+  judging and test in progress.
+
+### 18:51 UTC successor: done
+- hud-messages.js final: save banner awaitsRestart only outside the shoot-out. tests/ui.*.test.mjs 21/21.
+- jeu-4 tests: tests/ui.browser.test.mjs '"Passer" sits in the bottom right corner at every size...' and
+  tests/game.browser.test.mjs '"Passer" in the real game...'. CSS unchanged from the predecessor's (.mh-skip bottom right,
+  safe areas through --mh-sr / --mh-sb, min-height 46 px; dom.js emergency styles the same corner; touch.js 300 ms guard).

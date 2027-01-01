@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { makeRoster, COURT } from '../../../sim/contracts.js';
-import { makeDemo, DEMOS } from '../../../sim/demo.js';
+import { makeDevDemo as makeDemo, DEV_DEMOS as DEMOS } from './dev/demos.js';
 import { createAthleteFactory } from '../index.js';
 
 const DT = 1 / 60;

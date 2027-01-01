@@ -157,10 +157,15 @@ export function createSettle(env) {
     }
     lagging[0] = lagging[1] = 0;
     const lag = resolveLimbs();
-    if (lag > 0.025) {
+    // (in an over-arm or side-arm throw the palm stays on the ball to a few millimetres: the ball moves at
+    // 10 m/s by the end of the swing and a hand left 2 cm behind it showed as a gap under the palm in the frame
+    // of the release. Not in a push pass, whose ball is slow: there the tight hold took the hips of a passer who
+    // was straightening up 8 cm in one frame, all the way to where the filter had not yet let them go.)
+    const slack = ctx.p.arm === 'throw' && ctx.p.throwKind !== 'push' ? 0.004 : 0.022;
+    if (lag > slack + 0.003) {
       // A hand cannot stay on its ball from where the filtered body is: the ball wins, the body goes
       // as much of the way to where the layers above wanted it as it takes, in this frame.
-      const m = 1 - 0.022 / lag;
+      const m = 1 - slack / lag;
       toLocal();
       // (the trunk and the arm that holds the ball; the rest of the body keeps its own pace)
       for (let j = 0; j <= J.SPINE3; j++) { qnlerp(local, j * 4, target, j * 4, m, local, j * 4); dirty[j] = 1; }

@@ -3,7 +3,7 @@
 // (shoulder girdle, trunk, hips), with the anatomy of elbow, forearm and wrist respected.
 import { NB, J, fkChain } from './rig.js';
 import { solveLimb, swivelLimb } from './ik.js';
-import { qmul, qmulConjA, qmulConjB, qrot, qaxis, qalign, qnlerp, qslerp, clamp, smooth, lerp, damp } from './math.js';
+import { qmul, qmulConjA, qmulConjB, qrot, qaxis, qalign, qfromTo, qnlerp, qslerp, clamp, smooth, lerp, damp } from './math.js';
 
 const TMP = new Float64Array(28);
 const V = new Float64Array(16);
@@ -26,6 +26,7 @@ export function createArms(ctx, hands) {
   const elbowPrev = new Float64Array(6); // elbow relative to its shoulder at the end of the last frame
   const handPrev = new Float64Array(8); // orientation of the hands at the end of the last frame
   const hingePrev = new Float64Array(6); // where the elbow hinges looked at the end of the last frame
+  const linePrev = new Float64Array(6); // the line from each shoulder to its wrist then (unit)
   let handValid = false;
 
   /**
@@ -354,7 +355,16 @@ export function createArms(ctx, hands) {
     let ex = P[e] - P[s], ey = P[e + 1] - P[s + 1], ez = P[e + 2] - P[s + 2];
     let t = ex * ax + ey * ay + ez * az;
     ex -= ax * t; ey -= ay * t; ez -= az * t;
-    let qx = elbowPrev[i * 3], qy = elbowPrev[i * 3 + 1], qz = elbowPrev[i * 3 + 2];
+    // The arm of a thrower after the release swings as one piece round the shoulder, a quarter of a turn in three
+    // frames: where its elbow was, and where its hinge looked, are brought round with the line from the shoulder
+    // to the wrist as it has swung since the last frame, and what is compared is the turn of the arm about that
+    // line. (Seen from the new line without this, the elbow of the last frame is out of it on the side the line
+    // came from: that arm was turned about its own length by 100 degrees and more, towards where it had been.)
+    const carried = a.goal && a.aim;
+    if (carried) qfromTo(linePrev[i * 3], linePrev[i * 3 + 1], linePrev[i * 3 + 2], ax, ay, az, TMP, 12);
+    else { TMP[12] = 0; TMP[13] = 0; TMP[14] = 0; TMP[15] = 1; }
+    qrot(TMP, 12, elbowPrev[i * 3], elbowPrev[i * 3 + 1], elbowPrev[i * 3 + 2], V, 9);
+    let qx = V[9], qy = V[10], qz = V[11];
     t = qx * ax + qy * ay + qz * az;
     qx -= ax * t; qy -= ay * t; qz -= az * t;
     const el = Math.sqrt(ex * ex + ey * ey + ez * ez);
@@ -363,13 +373,14 @@ export function createArms(ctx, hands) {
     // round: what is kept then is the side the elbow hinge looks to. (The solver is free to choose it anew in
     // every frame for an arm that is nearly straight, and the arm then turned about its own length by more
     // than 100 degrees in one frame: an over-arm throw as the arm straightens.)
-    if (el < 0.05 * k || ql < 0.09 * k) {
+    if (el < 0.05 * k || ql < (carried ? 0.05 : 0.09) * k) {
       if (!handValid) return false;
       const hg = side.elbowHinge;
       qrot(Q, side.U * 4, hg[0], hg[1], hg[2], V, 0);
       t = V[0] * ax + V[1] * ay + V[2] * az;
       const hx = V[0] - ax * t, hy = V[1] - ay * t, hz = V[2] - az * t;
-      let px = hingePrev[i * 3], py = hingePrev[i * 3 + 1], pz = hingePrev[i * 3 + 2];
+      qrot(TMP, 12, hingePrev[i * 3], hingePrev[i * 3 + 1], hingePrev[i * 3 + 2], V, 9);
+      let px = V[9], py = V[10], pz = V[11];
       t = px * ax + py * ay + pz * az;
       px -= ax * t; py -= ay * t; pz -= az * t;
       const hl = Math.sqrt(hx * hx + hy * hy + hz * hz), pl = Math.sqrt(px * px + py * py + pz * pz);
@@ -377,7 +388,7 @@ export function createArms(ctx, hands) {
       const turn = Math.atan2(((hy * pz - hz * py) * ax + (hz * px - hx * pz) * ay + (hx * py - hy * px) * az) / (hl * pl), (hx * px + hy * py + hz * pz) / (hl * pl));
       const most = SWIVEL_RATE * ctx.dt;
       if (Math.abs(turn) <= most) return false;
-      const loose = !(a.on || a.w > 0);
+      const loose = !(a.on || a.w > 0 || carried);
       if (loose) qmulConjA(Q, side.L * 4, Q, side.H * 4, TMP, 0);
       qaxis(ax, ay, az, turn - Math.sign(turn) * most, TMP, 8);
       qmul(TMP, 8, Q, side.U * 4, Q, side.U * 4);
@@ -392,7 +403,7 @@ export function createArms(ctx, hands) {
     const ang = Math.abs(Math.atan2(sn, c));
     const max = SWIVEL_RATE * ctx.dt;
     if (ang <= max) return false;
-    const free = !(a.on || a.w > 0);
+    const free = !(a.on || a.w > 0 || carried);
     if (free) qmulConjA(Q, side.L * 4, Q, side.H * 4, TMP, 0);
     swivelLimb(Q, P, side.U, side.L, side.H, P[s] + qx, P[s + 1] + qy, P[s + 2] + qz, (ang - max) / ang);
     if (free) qmul(Q, side.L * 4, TMP, 0, Q, side.H * 4); // a free hand turns with its forearm
@@ -407,6 +418,10 @@ export function createArms(ctx, hands) {
       handPrev[i * 4] = Q[h]; handPrev[i * 4 + 1] = Q[h + 1]; handPrev[i * 4 + 2] = Q[h + 2]; handPrev[i * 4 + 3] = Q[h + 3];
       const hg = hands[i].elbowHinge;
       qrot(Q, hands[i].U * 4, hg[0], hg[1], hg[2], hingePrev, i * 3);
+      const w = hands[i].H * 3;
+      const lx = P[w] - P[s], ly = P[w + 1] - P[s + 1], lz = P[w + 2] - P[s + 2];
+      const ll = Math.hypot(lx, ly, lz) || 1;
+      linePrev[i * 3] = lx / ll; linePrev[i * 3 + 1] = ly / ll; linePrev[i * 3 + 2] = lz / ll;
     }
     handValid = true;
   }

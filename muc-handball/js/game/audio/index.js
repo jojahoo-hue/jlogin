@@ -3,6 +3,7 @@
 // shoes, the stand, the sea behind the open side.
 
 import { EVT, PHASE } from '../sim/contracts.js';
+import { KEEPER_TOUCH } from '../snapshots.js';
 import { createEngine } from './engine.js';
 import { createAmbience } from './ambience.js';
 import { VOICES } from './voices.js';
@@ -172,8 +173,13 @@ export function createAudio(opts = {}) {
         activity = 1;
         if (e.kind === 'shot') ambience.cheer(t, 0.22);
         break;
-      case EVT.SAVE:
+      case KEEPER_TOUCH:
+        // The ball on the goalkeeper's hands: the slap, and nothing from the stand, which does not
+        // know yet whether the ball stays out (the session says so with the save event, or never).
         VOICES.catch(E, t, { hard: e.held ? 0.8 : 1.1, pan: panOf(e.x) });
+        break;
+      case EVT.SAVE:
+        if (!e.touched) VOICES.catch(E, t, { hard: e.held ? 0.8 : 1.1, pan: panOf(e.x) }); // (its touch was not heard apart)
         if (teamOf(e.by) === home) { ambience.cheer(t + 0.08, 0.55); ambience.applause(t + 0.3, 0.4, 1.6); } else ambience.groan(t + 0.1, 0.7);
         break;
       case EVT.BLOCK:

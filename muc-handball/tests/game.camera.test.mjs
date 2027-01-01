@@ -3,11 +3,12 @@
 // look into the low sun, the stick basis is a unit frame, the intro ends, replays avoid bad seats.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDirector, chooseReplayCamera, judgeReplaySeat, replaySeats, broadcastView, resultStar, project, sunAngle, INTRO, INTRO_TOTAL } from '../js/game/camera.js';
+import { createDirector, chooseReplayCamera, judgeReplaySeat, replaySeats, seatPlace, broadcastView, resultStar, project, sunAngle, INTRO, INTRO_TOTAL, REPLAY_STEEP, REPLAY_NEARLY } from '../js/game/camera.js';
 import { createReplayClock, replayShots } from '../js/game/replay.js';
 import { createSession, DT } from '../js/game/session.js';
 import { PHASE, EVT } from '../js/game/sim/contracts.js';
 import { PENALTY_BOTS, BOTS } from '../js/game/sim/testkit.js';
+import { PENALTY_VIEW } from '../js/game/sim/penalties.js';
 
 // The venue's contract (SPEC 5.2), copied: the venue module itself needs a browser.
 const ANCHORS = {
@@ -228,6 +229,10 @@ test('7 m cameras: goal, keeper, thrower and ball in the picture for both roles,
       const now = pen.userRole === 'keeper' ? 'keeper' : 'shooter';
       if (now !== role && snap.match.phase === PHASE.RESTART) { role = now; roles.add(role); d.setMode('penalty', { role, side: -1 }); }
       d.update(DT, { ball: snap.ball });
+      // The camera stands where the simulation keeps the foreground clear (one constant for both):
+      // PENALTY_VIEW.x from the centre line, PENALTY_VIEW.z to the side the throwing team does not wait on.
+      assert.deepEqual([d.position.x, Math.abs(d.position.z)], [-PENALTY_VIEW.x, PENALTY_VIEW.z], `the 7 m camera stands at the place the simulation keeps clear (${role})`);
+      assert.equal(Math.sign(d.position.z), role === 'keeper' ? 1 : -1, `and on the side of the team that is not throwing (${role})`);
       if (snap.match.phase === PHASE.FULL_TIME) break;
       for (const z of [-1.5, 1.5]) for (const y of [0, 2]) assert.ok(inside({ x: -20, y, z }, 0.9), `goal corner in the picture (${role})`);
       const r = snap.match.restart;
@@ -413,13 +418,22 @@ test('a replay camera follows the ball with a long lens and never looks at its o
 let recordedGoals = null;
 function realGoals() {
   if (recordedGoals) return recordedGoals;
-  recordedGoals = [];
-  for (const [category, seed, difficulty] of [['F', 3, 'normal'], ['M', 11, 'normal'], ['F', 21, 'easy'], ['M', 4, 'hard'], ['F', 7, 'hard'], ['M', 30, 'easy']]) {
-    const s = createSession({ mode: 'match', category, difficulty, halfSeconds: 60, seed, demo: true });
+  recordedGoals = recordGoals([['F', 3, 'normal'], ['M', 11, 'normal'], ['F', 21, 'easy'], ['M', 4, 'hard'], ['F', 7, 'hard'], ['M', 30, 'easy']].map(([category, seed, difficulty]) => ({ category, seed, difficulty, halfSeconds: 60 })));
+  return recordedGoals;
+}
+
+/**
+ * The goals of the matches given ({ category, seed, difficulty, halfSeconds, bot?, until? }), each as the
+ * game hands it to the replay: a demonstration match, or the visitor's team played by a test bot.
+ */
+function recordGoals(matches) {
+  const recordedGoals = [];
+  for (const { category, seed, difficulty, halfSeconds, bot = '', until = Infinity } of matches) {
+    const s = createSession({ mode: 'match', category, difficulty, halfSeconds, seed, demo: !bot }, { bot: bot ? BOTS[bot](seed) : null, replayGap: 0 }); // every goal is offered
     const nets = [];
     let guard = 0;
-    while (!s.finished && guard++ < 60 * 400) {
-      for (const e of s.step(null)) if (e.type === EVT.NET) nets.push(s.latest.time);
+    while (!s.finished && s.time < until && guard++ < 60 * 900) {
+      for (const e of s.step(s.inputFromBot())) if (e.type === EVT.NET) nets.push(s.latest.time);
       const r = s.takeReplay();
       if (!r) continue;
       // The same span and the same clock as the game (main.js, startReplay).
@@ -434,12 +448,25 @@ function realGoals() {
   return recordedGoals;
 }
 
-/** The chooser as the game calls it for a picture of w x h. */
-function chooseFor(goal, w, h) {
+/** The chooser as the game calls it for a picture of w x h (`previous`: the seat of the replay before, '' for none). */
+function chooseFor(goal, w, h, previous = '') {
   const { r, timing, path } = goal;
   return chooseReplayCamera({
     anchors: ANCHORS, sun: SUN, side: r.side, shooter: r.shooter, players: r.players, shooterId: r.shooterId, variety: r.index, path,
-    shots: replayShots(r.track, timing), releaseTime: r.releaseTime, shooterHand: r.shooterHand, aspect: w / h, viewHeight: h,
+    shots: replayShots(r.track, timing), releaseTime: r.releaseTime, shooterHand: r.shooterHand, aspect: w / h, viewHeight: h, previous,
+  });
+}
+
+/** The recorded goals with the seat the game gives each: the replays of a match follow one another. */
+function chooseInTurn(goals, w, h) {
+  let previous = '';
+  let match = '';
+  return goals.map((goal) => {
+    if (`${goal.category}${goal.seed}` !== match) { match = `${goal.category}${goal.seed}`; previous = ''; }
+    const seat = chooseFor(goal, w, h, previous);
+    const before = previous;
+    previous = seat.name;
+    return { goal, seat, before };
   });
 }
 
@@ -485,7 +512,7 @@ function formerChoice({ r, path }) {
   return best;
 }
 
-test('goal replays: the chosen seat keeps the ball in the picture all the way into the net and never faces the sun, and so does every seat off the court', () => {
+test('goal replays: the chosen seat keeps the ball in the picture all the way into the net and never faces the sun, and so does every seat off the court that may be chosen', () => {
   const ndc = { x: 0, y: 0, depth: 0 };
   const goals = realGoals();
   assert.ok(goals.length >= 12, `enough goals to judge (${goals.length})`);
@@ -497,12 +524,17 @@ test('goal replays: the chosen seat keeps the ball in the picture all the way in
       const best = chooseFor(goal, w, h);
       chosen.add(best.name);
       assert.equal(best.view.ballOut, 0, `the judge saw the ball leave the chosen seat ${best.name}`);
-      const seats = replaySeats({ anchors: ANCHORS, side: r.side, shooter: r.shooter });
+      assert.ok(replaySeats({ anchors: ANCHORS, side: r.side, shooter: r.shooter }).length >= 12);
+      // The seats as they were judged for this goal (the cranes stand behind its run-up).
+      const seats = best.seats.map((c) => ({ name: c.name, at: { x: c.x, y: c.y, z: c.z }, view: c.view }));
       assert.ok(seats.length >= 12 && seats.every((c) => c.at.y > 0.8 && Number.isFinite(c.at.x + c.at.z)));
       for (const seat of seats) {
         // A seat on the court itself can have the ball fly past its lens: the chooser must then refuse it.
         const offCourt = Math.abs(seat.at.x) > 20.5 || Math.abs(seat.at.z) > 10.5;
         if (!offCourt && seat.name !== best.name) continue;
+        // A seat that looks down on the ball (the net right under the seats behind the goal) is refused
+        // for that: its lens is held level and lets the ball go (see 'goal replays show people standing').
+        if (seat.view.steep > REPLAY_STEEP) { assert.notEqual(seat.name, best.name); continue; }
         const { d } = director(w, h);
         d.setMode('replay', { at: seat.at });
         const clock = createReplayClock(timing);
@@ -537,16 +569,24 @@ test('goal replays: over 30 and more real goals the shooter is in view from the 
   const sum = { before: 0, former: 0, now: 0, formerOpening: 0, nowOpening: 0, formerBulk: 0, nowBulk: 0, nowBall: 0, n: 0 };
   const used = {};
   let worst = 0;
+  let steepest = 0;
+  let sameInTurn = 0;
+  let pairs = 0;
   for (const [w, h] of [[844, 390], [667, 375], [1280, 720]]) {
-    for (const goal of goals) {
+    // The replays of a match follow one another: each seat is chosen knowing the one before, as in the game.
+    for (const { goal, seat: now, before: previous } of chooseInTurn(goals, w, h)) {
       const { r, timing, category, seed } = goal;
       const where = `${w}x${h}, ${category} seed ${seed}, goal at ${r.goalTime.toFixed(1)} s`;
       assert.ok(r.track.length > 150 && r.track[0].time <= r.releaseTime - 1.4, `the track covers the replay (${where})`);
       const shots = replayShots(r.track, timing, 1 / 60); // every frame of a 60 Hz screen
       const judge = (at) => judgeReplaySeat({ at, shots, shooterId: r.shooterId, shooterHand: r.shooterHand, releaseTime: r.releaseTime, anchors: ANCHORS, sun: SUN, aspect: w / h, viewHeight: h });
-      const now = chooseFor(goal, w, h);
       const a = judge(formerChoice(goal));
       const b = judge(now);
+      // People are shown standing: the shooter is never seen from above, the lens never points at the floor.
+      assert.ok(b.steep <= REPLAY_STEEP, `${now.name}: the ball or the shooter is seen from ${b.steep.toFixed(0)} degrees above (${where})`);
+      assert.ok(b.axis <= REPLAY_STEEP + 0.01, `${now.name}: the lens points ${b.axis.toFixed(0)} degrees down (${where})`);
+      steepest = Math.max(steepest, b.steep);
+      if (previous) { pairs++; if (seatPlace(previous) === seatPlace(now.name)) sameInTurn++; }
       used[now.name] = (used[now.name] || 0) + 1;
       sum.before += b.before; sum.former += a.hidden; sum.now += b.hidden;
       sum.formerOpening += a.opening; sum.nowOpening += b.opening; sum.formerBulk += a.bulk; sum.nowBulk += b.bulk; sum.nowBall += b.ballHidden; sum.n++;
@@ -555,6 +595,7 @@ test('goal replays: over 30 and more real goals the shooter is in view from the 
       assert.ok(b.hidden / b.before <= 0.3, `${now.name}: the shooter is hidden on ${b.hidden} of ${b.before} frames before the release (${where})`);
       assert.ok(b.opening <= 0.35, `${now.name}: the replay opens on somebody else's back (${(b.opening * 100).toFixed(0)} % of its first second, ${where})`);
       assert.ok(b.bulk <= 0.6, `${now.name}: bodies larger than the shooter fill the foreground (${b.bulk.toFixed(2)}, ${where})`);
+      assert.ok(b.giant <= 0.1, `${now.name}: a body taller than the picture stands at its edge on ${(b.giant * 100).toFixed(0)} % of the pictures (${where})`);
       assert.equal(b.ballOut, 0, `${now.name}: the ball leaves the picture (${where})`);
       assert.ok(b.sunDeg > 30, `${now.name} looks into the sun (${b.sunDeg.toFixed(0)} degrees, ${where})`);
       // nobody walks through the lens at any moment of the replay
@@ -574,6 +615,210 @@ test('goal replays: over 30 and more real goals the shooter is in view from the 
   const names = Object.keys(used);
   assert.ok(names.length >= 4, `several seats are used (${names.join(', ')})`);
   assert.ok(Math.max(...Object.values(used)) <= sum.n * 0.6, `no seat takes nearly every replay (${JSON.stringify(used)})`);
+  // A replay reads as television: the seats that film the shot from the side take most replays,
+  // the broadcast platform first, and no replay ends over the net behind the goal.
+  const sideOn = names.filter((n) => /^(platform|touchLine|seaLine|highSide|lowSide)/.test(n)).reduce((a, n) => a + used[n], 0);
+  assert.ok(sideOn >= sum.n * 0.5 && used.platform === Math.max(...Object.values(used)), `side-on seats film ${sideOn} of ${sum.n} replays (${JSON.stringify(used)})`);
+  assert.ok(!names.some((n) => n.startsWith('behindGoal')), `a seat behind the goal was chosen (${names.join(', ')})`);
+  t.diagnostic(`the ball and the shooter are seen from ${steepest.toFixed(0)} degrees above at most; ${sameInTurn} of ${pairs} replays are filmed from the place of the replay before`);
+  assert.ok(sameInTurn <= pairs * 0.15, `replays in a row from the same place: ${sameInTurn} of ${pairs}`);
+});
+
+// The visitor's match of the delivery check (seed 2541, the casual bot): its fifth goal, at 84.5 s, was
+// replayed from the crane above the attack, which stood over the start of the run-up. The replay
+// opened on a picture from straight above in which the shooter seemed to lie on the floor.
+let visitGoals = null;
+function visitorGoals() {
+  if (!visitGoals) visitGoals = recordGoals([{ category: 'F', seed: 2541, difficulty: 'easy', halfSeconds: 120, bot: 'casual', until: 112 }]);
+  return visitGoals;
+}
+
+/**
+ * Runs the real replay camera from a seat at 60 pictures a second and measures what it does: how
+ * steeply the lens points down (axis), from how high the subject is seen (steep: the ball on every
+ * picture, the shooter's chest up to the release; end: the same over the last third of a second),
+ * on how many pictures the bound is broken, the lens of the first picture, and how far the picture
+ * turns between two pictures of the first half second, as a share of the lens.
+ */
+function filmFrom(at, goal, w, h) {
+  const { r, timing } = goal;
+  const { d, camera } = director(w, h);
+  d.setMode('replay', { at });
+  const out = { axis: 0, steep: 0, end: 0, steepFrames: 0, frames: 0, firstLens: 0, swing: 0 };
+  const deg = 180 / Math.PI;
+  const shots = replayShots(r.track, timing, 1 / 60);
+  let before = null;
+  for (const shot of shots) {
+    d.update(1 / 60, { subject: shot.ball, ball: shot.ball });
+    const p = camera.position;
+    const l = camera.target;
+    out.frames++;
+    out.axis = Math.max(out.axis, Math.atan2(p.y - l.y, Math.hypot(l.x - p.x, l.z - p.z)) * deg);
+    let above = Math.atan2(p.y - shot.ball.y, Math.hypot(shot.ball.x - p.x, shot.ball.z - p.z)) * deg; // from the lens to the ball
+    if (shot.time <= r.releaseTime + 0.05) {
+      const sh = shot.players[r.shooterId];
+      above = Math.max(above, Math.atan2(p.y - sh.y - 1.2, Math.hypot(sh.x - p.x, sh.z - p.z)) * deg); // and to the shooter's chest
+    }
+    out.steep = Math.max(out.steep, above);
+    if (out.frames > shots.length - 20) out.end = Math.max(out.end, above);
+    if (above > REPLAY_STEEP) out.steepFrames++;
+    const dir = [l.x - p.x, l.y - p.y, l.z - p.z];
+    const len = Math.hypot(...dir);
+    if (out.frames === 1) out.firstLens = camera.fov;
+    else if (out.frames <= 30) out.swing = Math.max(out.swing, Math.acos(Math.min(1, (dir[0] * before[0] + dir[1] * before[1] + dir[2] * before[2]) / (len * before[3]))) * deg / camera.fov);
+    before = [...dir, len];
+  }
+  return out;
+}
+
+test('goal replays show people standing from the first picture to the last: no lens points down by more than 35 degrees, and a seat that looks down on the shooter or on the ball from higher is moved or refused', (t) => {
+  assert.ok(REPLAY_STEEP <= 35, 'the bound itself');
+  const visit = visitorGoals();
+  const fifth = visit.find((g) => Math.abs(g.r.goalTime - 84.5) < 0.3);
+  assert.ok(fifth, `the goal of 84.5 s is recorded (${visit.map((g) => g.r.goalTime.toFixed(1)).join(' ')})`);
+  // The yardstick of the opening: the crane where it used to stand, 9 m behind the release whatever the run-up.
+  const former = replaySeats({ anchors: ANCHORS, side: fifth.r.side, shooter: fifth.r.shooter }).find((c) => c.name === 'behindAttackHigh');
+  const was = filmFrom(former.at, fifth, 844, 390);
+  assert.ok(was.steep > 55 && was.steepFrames > 20, `from there the shooter was under the lens (${was.steep.toFixed(0)} degrees for ${was.steepFrames} pictures): the yardstick works`);
+  assert.ok(was.axis <= REPLAY_STEEP + 0.01, `even from there the lens no longer points at the floor (${was.axis.toFixed(0)} degrees; it turned to 82)`);
+  const judgeAt = (at, goal, w, h) => judgeReplaySeat({ at, shots: replayShots(goal.r.track, goal.timing, 1 / 60), shooterId: goal.r.shooterId, shooterHand: goal.r.shooterHand, releaseTime: goal.r.releaseTime, anchors: ANCHORS, sun: SUN, aspect: w / h, viewHeight: h });
+  const judged = judgeAt(former.at, fifth, 844, 390);
+  assert.ok(Math.abs(judged.steep - was.steep) < 1, `the seat judge measures it (${judged.steep.toFixed(0)} against ${was.steep.toFixed(0)} degrees)`);
+
+  let filmed = 0;
+  let refusedBehindGoal = 0;
+  let steepest = 0;
+  let steepestEnd = 0;
+  let widestFirst = 0;
+  let hardestSwing = 0;
+  let dearly = 0;
+  const yard = { end: 0, swing: 0, lens: 0 };
+  const goals = [...visit, ...realGoals().filter((g, i) => i % 4 === 0)];
+  for (const goal of goals) {
+    const { r, category, seed } = goal;
+    for (const [w, h] of [[844, 390], [1280, 720]]) {
+      const where = `${w}x${h}, ${category} seed ${seed}, goal at ${r.goalTime.toFixed(1)} s`;
+      const best = chooseFor(goal, w, h);
+      assert.ok(best.seats.length >= 12);
+      for (const seat of best.seats) {
+        const v = filmFrom(seat, goal, w, h);
+        assert.ok(v.axis <= REPLAY_STEEP + 0.01, `${seat.name}: the lens points ${v.axis.toFixed(1)} degrees down (${where})`);
+        assert.ok(Math.abs(seat.view.steep - v.steep) < 2, `${seat.name}: the judge saw it as it is (${seat.view.steep.toFixed(1)} against ${v.steep.toFixed(1)} degrees, ${where})`);
+        // The cranes above the attack stand behind the start of the run-up (unless it starts beyond their rail, 36 m from the goal line).
+        if (seat.name.startsWith('behindAttack') && 20 - r.side * seat.x < 35.9) assert.ok(v.steep <= REPLAY_STEEP, `${seat.name} films the run-up from ${v.steep.toFixed(0)} degrees above (${where})`);
+        // The ball ends in the net right under the seats behind the goal: the replay would end looking
+        // down on it (the yardstick of the end), so they are refused, whatever else they show.
+        if (seat.name.startsWith('behindGoal')) {
+          assert.ok(v.end > REPLAY_STEEP && v.steepFrames > 10, `${seat.name} ends on the net seen from ${v.end.toFixed(0)} degrees above (${where})`);
+          assert.ok(seat.score < best.score - 5, `${seat.name} is refused (${seat.score.toFixed(2)} against ${best.name} ${best.score.toFixed(2)}, ${where})`);
+          yard.end = Math.max(yard.end, v.end);
+          refusedBehindGoal++;
+        }
+        // Refused is refused: a seat within the bound is taken before any seat that breaks it, even when
+        // the refused one would show more of the shooter.
+        if (seat.view.steep > REPLAY_STEEP && seat.view.hiddenShare < best.view.hiddenShare - 0.08) dearly++;
+        if (seat.name !== best.name) continue;
+        assert.equal(v.steepFrames, 0, `${seat.name} was chosen and looks down on its subject from ${v.steep.toFixed(0)} degrees (${where})`);
+        assert.ok(best.view.steep <= REPLAY_STEEP, 'and the judge knew');
+        // No swing at the opening: the first picture through a long lens, and the picture never
+        // turns by more than a twentieth of itself from one picture to the next in the first half second.
+        assert.ok(v.firstLens <= 45 && v.swing <= 0.05, `${seat.name} opens through a lens of ${v.firstLens.toFixed(0)} degrees and turns by ${(100 * v.swing).toFixed(0)} % of it per picture (${where})`);
+        steepest = Math.max(steepest, v.steep);
+        steepestEnd = Math.max(steepestEnd, v.end);
+        widestFirst = Math.max(widestFirst, v.firstLens);
+        hardestSwing = Math.max(hardestSwing, v.swing);
+        filmed++;
+      }
+      // (the yardstick of the swing: the crane where it used to stand)
+      const old = replaySeats({ anchors: ANCHORS, side: r.side, shooter: r.shooter }).find((c) => c.name === 'behindAttack');
+      const o = filmFrom(old.at, goal, w, h);
+      yard.swing = Math.max(yard.swing, o.swing);
+      yard.lens = Math.max(yard.lens, o.firstLens);
+    }
+  }
+  assert.ok(filmed >= 20 && refusedBehindGoal >= 60, `replays filmed (${filmed}), seats behind the goal refused (${refusedBehindGoal})`);
+  assert.ok(dearly >= 3, `the bound comes before the view: ${dearly} times a refused seat would have hidden less of the shooter`);
+  assert.ok(yard.end > 55 && yard.swing > 0.15 && yard.lens > 50, `the yardsticks work: the net from ${yard.end.toFixed(0)} degrees above behind the goal; from the former crane a first lens of ${yard.lens.toFixed(0)} degrees and a swing of ${(100 * yard.swing).toFixed(0)} % per picture`);
+  t.diagnostic(`${filmed} replays filmed from the chosen seat: the subject seen from ${steepest.toFixed(0)} degrees above at most (${steepestEnd.toFixed(0)} at the end), first lens ${widestFirst.toFixed(0)} degrees at most, swing ${(100 * hardestSwing).toFixed(1)} % of the picture per picture at most; behind the goal the net would be seen from ${yard.end.toFixed(0)} degrees, the former crane swung by ${(100 * yard.swing).toFixed(0)} %`);
+
+  // A seat that cannot be moved far enough is refused: a fast break from the shooter's own half
+  // starts under the crane, which does not leave the court.
+  const players = Array.from({ length: 14 }, (_, i) => ({ x: -15 + i * 2, y: 0, z: 9.6, facing: 0, top: 1.8 })); // along the side line, out of the way
+  const track = [];
+  for (let i = 0; i <= 150; i++) {
+    const x = -16 + Math.min(1, i / 120) * 24.5; // 24 m in two seconds: nobody runs that fast, the judge does not mind
+    const frame = players.map((p) => ({ ...p }));
+    frame[3] = { x, y: 0, z: 0.5, facing: 0, top: 1.8 };
+    track.push({ time: i / 60, ball: { x: i <= 120 ? x + 0.2 : x + 0.2 + (i - 120) * 0.35, y: 1.8, z: 0.6 }, players: frame });
+  }
+  const timing = { from: 0.05, to: 2.5, slowFrom: 1.7, speed: 0.75, slowSpeed: 0.34 };
+  const c = chooseReplayCamera({ anchors: ANCHORS, sun: SUN, side: 1, shooter: { x: 8.5, z: 0.5 }, players: track[120].players, shooterId: 3, variety: 0, shots: replayShots(track, timing), releaseTime: 2, aspect: 844 / 390, viewHeight: 390 });
+  const crane = c.seats.find((x) => x.name === 'behindAttackHigh');
+  const under = judgeReplaySeat({ at: crane, shots: replayShots(track, timing), shooterId: 3, releaseTime: 2, anchors: ANCHORS, sun: SUN, aspect: 844 / 390, viewHeight: 390 });
+  assert.ok(under.steep > REPLAY_STEEP, `the run-up starts under the crane (${under.steep.toFixed(0)} degrees)`);
+  assert.ok(crane.score < c.score - 5 && !c.name.startsWith('behindAttack'), `the crane is refused (${crane.score.toFixed(2)} against ${c.name} ${c.score.toFixed(2)})`);
+  assert.ok(c.view.steep <= REPLAY_STEEP);
+});
+
+test('two goal replays in a row are not filmed from the same place when another place shows the shot nearly as well', (t) => {
+  assert.equal(seatPlace('behindGoalTop'), 'behindGoal', 'the raised twins of a seat are the same place');
+  assert.equal(seatPlace('behindGoalHigh'), seatPlace('behindGoal'));
+  assert.equal(seatPlace('cornerSeaHigh'), 'cornerSea');
+  assert.notEqual(seatPlace('highSide'), seatPlace('lowSide'), 'the two side lines are two places');
+  const goals = [...realGoals(), ...visitorGoals()];
+  let moved = 0;
+  let stayed = 0;
+  let free = 0;
+  let sameBefore = 0;
+  let sameNow = 0;
+  let pairs = 0;
+  let lost = 0;
+  let previous = '';
+  let previousFree = '';
+  let match = '';
+  for (const goal of goals) {
+    const { r, category, seed } = goal;
+    const where = `${category} seed ${seed}, goal at ${r.goalTime.toFixed(1)} s, after ${previous || 'nothing'}`;
+    if (`${category}${seed}` !== match) { match = `${category}${seed}`; previous = ''; previousFree = ''; }
+    const alone = chooseFor(goal, 844, 390); // what the seats are worth, nothing before
+    const now = chooseFor(goal, 844, 390, previous);
+    const best = alone.seats.reduce((a, b) => (b.score > a.score ? b : a));
+    assert.equal(alone.name, best.name, 'without a replay before, the best seat');
+    // A rival: another place, within reach of the best score, that hides the shooter hardly more.
+    const rivals = alone.seats.filter((x) => seatPlace(x.name) !== seatPlace(previous) && x.score >= best.score - REPLAY_NEARLY.score && x.hidden <= best.hidden + REPLAY_NEARLY.hidden);
+    const rival = rivals.length ? rivals.reduce((a, b) => (b.score > a.score ? b : a)) : null;
+    if (previous) {
+      pairs++;
+      if (seatPlace(previousFree) === seatPlace(alone.name)) sameBefore++;
+      if (seatPlace(previous) === seatPlace(now.name)) sameNow++;
+    }
+    if (!previous || seatPlace(best.name) !== seatPlace(previous)) {
+      assert.equal(now.name, best.name, `the best seat is another place already: it is taken (${where})`);
+      free++;
+    } else if (rival) {
+      assert.equal(now.name, rival.name, `${rival.name} (${rival.score.toFixed(2)}) shows the shot nearly as well as ${best.name} (${best.score.toFixed(2)}): the replay moves there (${where})`);
+      assert.notEqual(seatPlace(now.name), seatPlace(previous));
+      lost = Math.max(lost, best.score - now.score);
+      moved++;
+    } else {
+      assert.equal(now.name, best.name, `no other place comes near ${best.name} (${best.score.toFixed(2)}): it is kept (${where})`);
+      stayed++;
+    }
+    // Whatever was chosen shows the shot: the shooter in view, the ball to the net.
+    assert.ok(now.view.hiddenShare <= alone.view.hiddenShare + REPLAY_NEARLY.hidden + 1e-9 && now.view.ballOut === 0 && now.view.steep <= REPLAY_STEEP, `${now.name} against ${alone.name} (${where})`);
+    previous = now.name;
+    previousFree = alone.name;
+  }
+  t.diagnostic(`${goals.length} goals: ${free} free choices, ${moved} moved to another place (${lost.toFixed(2)} of score given up at most), ${stayed} kept for want of a rival; same place twice in a row ${sameBefore} of ${pairs} without the rule, ${sameNow} with it`);
+  assert.ok(moved >= 5, `the rule acts on this sample (${moved} replays moved)`);
+  assert.ok(lost <= REPLAY_NEARLY.score + 1e-9 && REPLAY_NEARLY.score <= 0.2 && REPLAY_NEARLY.hidden <= 0.05);
+  assert.equal(sameNow, stayed, 'the same place twice in a row only for want of a rival');
+  assert.ok(sameBefore >= 2 * sameNow + 4, `fewer repeats than without the rule (${sameBefore} -> ${sameNow} of ${pairs})`);
+  // The same goal twice: the second replay is filmed from elsewhere whenever a rival is near.
+  const first = chooseFor(goals[0], 844, 390);
+  const second = chooseFor(goals[0], 844, 390, first.name);
+  const near = first.seats.filter((x) => seatPlace(x.name) !== seatPlace(first.name) && x.score >= first.score - REPLAY_NEARLY.score && x.hidden <= first.view.hiddenShare + REPLAY_NEARLY.hidden);
+  assert.equal(seatPlace(second.name) !== seatPlace(first.name), near.length > 0);
 });
 
 test('the seat judge sees what the picture shows: a body on the line of sight hides the shooter, a raised seat looks over it', () => {
@@ -599,11 +844,48 @@ test('the seat judge sees what the picture shows: a body on the line of sight hi
   players[9] = { x: 20.0, y: 0, z: -9.2, facing: 0, top: 1.8 };
   v = judge(ANCHORS.cornerSW);
   assert.ok(v.bulk > 0.5, `large in the foreground (${v.bulk.toFixed(2)})`);
+  // two defenders nine metres from the seat behind the goal, beside the line of sight: the shooter is
+  // seen between them, and the bottom edge of the picture cuts them at the chest
+  players[9] = { x: 14.5, y: 0, z: 0.9, facing: Math.PI, top: 1.8 };
+  players[10] = { x: 14.5, y: 0, z: -0.9, facing: Math.PI, top: 1.8 };
+  v = judge(ANCHORS.goalRight);
+  assert.ok(v.hidden === 0 && v.edge > 0.8, `backs along the bottom edge of the picture (${v.edge.toFixed(2)}), the shooter in view (${v.hidden} hidden)`);
+  players[10] = { x: -5, y: 0, z: 9.5, facing: 0, top: 1.8 };
+  v = judge(ANCHORS.goalRight);
+  assert.ok(v.edge > 0.4 && v.edge < 0.6, `one back counts for half (${v.edge.toFixed(2)})`);
+  players[9] = { x: 16.5, y: 0, z: 0.9, facing: Math.PI, top: 1.8 };
+  v = judge(ANCHORS.goalRight);
+  assert.equal(v.edge, 0, 'the top of a head at the edge is not a back');
+  // One body a metre from a low seat beside the court is taller than the picture: a wall of jersey at
+  // its edge (what the venue engineer saw from lowSide), and a seat that shows it is not chosen.
+  players[9] = { x: 9.0, y: 0, z: 6.5, facing: 0, top: 1.8 };
+  v = judge({ x: 8.5, y: 1.25, z: 7.5 }); // (where the lowSide seat of this shot stands)
+  assert.ok(v.giant > 0.9, `taller than the picture on nearly every picture (${v.giant.toFixed(2)}; the shooter hidden on ${v.hidden} of ${v.before})`);
+  const g = chooseReplayCamera({ anchors: ANCHORS, sun: SUN, side: 1, shooter: { x: 10, z: 0 }, players, shooterId: 3, variety: 0, shots: replayShots(track, timing), releaseTime: 2, aspect: 844 / 390, viewHeight: 390 });
+  assert.ok(g.view.giant === 0, `${g.name} is chosen and shows no such body (${g.view.giant.toFixed(2)})`);
+  for (const seat of g.seats) if (seat.view.giant > 0.25) assert.ok(seat.score < g.score - 1, `${seat.name} shows it (${seat.view.giant.toFixed(2)}) and is marked down (${seat.score.toFixed(2)} against ${g.score.toFixed(2)})`);
+  assert.ok(g.seats.some((seat) => seat.view.giant > 0.25), 'and at least one seat of the list would have shown it');
   // and the chooser acts on it
   players[9] = { x: 13.5, y: 0, z: 0, facing: Math.PI, top: 1.8 };
   const c = chooseReplayCamera({ anchors: ANCHORS, sun: SUN, side: 1, shooter: { x: 10, z: 0 }, players, shooterId: 3, variety: 0, shots: replayShots(track, timing), releaseTime: 2, aspect: 844 / 390, viewHeight: 390 });
   assert.notEqual(c.name, 'behindGoal');
   assert.equal(c.view.hidden, 0, `${c.name} shows the shooter`);
+});
+
+test('a body taller than the picture at its edge counts against a seat, whatever else is in view (a real goal: the side line seat of a demonstration)', () => {
+  // Demonstration F, seed 23, the goal at 301.1 s: from the low seat on the side line (tvLow, 2.6 m from
+  // the side line) a player standing at the line is taller than the picture on three pictures in ten,
+  // a wall of jersey at the edge, while the shooter stays in view: nothing else spoke against the seat
+  // and it was chosen. What the venue engineer saw from the low seats.
+  const goal = recordGoals([{ category: 'F', seed: 23, difficulty: 'easy', halfSeconds: 120 }]).find((g) => Math.abs(g.r.goalTime - 301.1) < 0.1);
+  assert.ok(goal, 'the goal at 301.1 s of the demonstration');
+  for (const [w, h] of [[844, 390], [1280, 720]]) {
+    const c = chooseFor(goal, w, h, 'platform');
+    const low = c.seats.find((seat) => seat.name === 'touchLine');
+    assert.ok(low.view.giant > 0.15 && low.view.hiddenShare < 0.1, `the side line seat shows such a body on ${(low.view.giant * 100).toFixed(0)} % of the pictures, the shooter in view (${w}x${h})`);
+    assert.ok(c.name !== 'touchLine' && c.view.giant <= 0.05, `${c.name} is chosen (${(c.view.giant * 100).toFixed(0)} %, ${w}x${h})`);
+    assert.ok(low.score < c.score - 0.5, `and the side line seat is well behind (${low.score.toFixed(2)} against ${c.score.toFixed(2)}, ${w}x${h})`);
+  }
 });
 
 test('half-time: the broadcast camera leaves the dead ball for the players, with a wider lens, and cuts when the teams change ends', () => {

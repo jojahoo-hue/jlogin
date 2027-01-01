@@ -533,3 +533,165 @@ seen with a temporary trace: the shoulder is moved 6 to 10 cm after the plan in 
 - reports/finitions-mouvement.json updated (move-6 fixed, weaknesses, two requests for the sim owner).
 - NOT DONE: (b) hips +16 cm when a ball caught at full stretch becomes a carry; (d) blocker's planted foot; the keeper's
   helping hand in a dive with the ball; tir-3 (7 m wind-up showing the corner, pick-up seen from close).
+
+## FINAL TOUCH-UP PASS (started 15:31 UTC, Jan 1) : items tir-1 (collapse after release), tir-2 (keeper lift regression), tir-3 (stiff set shot), tir-4 (gk throw + long pass sheets), tir-5 (optional: hips / blocker foot)
+Scratch of this pass: `work/anim/ft/` (scripts in ft/s/, pictures in ft/). Rules: sim frozen (body.js included), no git.
+- 15:31 reading reports, notes, code. NOTHING CHANGED YET in SITE.
+- 15:50 copies of the files as found at the start of this pass: ft/*.start.js (upper, animator, stances, arms, settle, studio, locomotion).
+- 15:58 METHOD: I develop in a scratch mirror `ft/trees/w` (sim + render/athlete + tests/anim.* + dev/athlete.html; assets and vendor linked;
+  made by `ft/s/mktree.sh w`) and copy the changed anim files to SITE only at green checkpoints (each copy is logged below).
+  If you take over: `diff -rq ft/trees/w/js/game/render/athlete/anim SITE/js/game/render/athlete/anim` shows what is not yet live.
+  Scripts take SITE=<tree> (ft/s/body.mjs, sum.mjs, scan36.mjs, anim_scan.mjs). Trees: ft/trees/cur (live code at 15:50),
+  ft/trees/old (same sim, animator/arms/settle/upper of tir/before = before the throw pass) for bisecting tir-2.
+
+### 17:xx state (written after a context cut; everything below is still ONLY in scratch trees, SITE untouched)
+- tir-2 FINDING (baseline, 36 matches of scan36): old animation code (tir/before) on today's sim gives float 16 / worst 0.5246 /
+  feet 454 / hands 461; current code gives float 16 / 0.5246 / feet 450 / hands 57. So the rise in floating keepers and foot
+  steps does NOT come from the last pass's animation edits: it comes with today's simulation (matches differ). The defect itself
+  (keeper off the floor a few frames at the end of a leg save on the run) is still mine to trace: seed 452 t=27.20 p7.
+  Logs: ft/logs/scan36-old.log, scan36-cur.log, anim_scan-old.log, anim_scan-cur.log.
+- tir-1 in tree ft/trees/w (upper.js, animator.js, stances.js): soft bound of the trunk (boundTrunk: lean 0.72 air / 0.64 floor,
+  turn 0.74 past square), follow-through pitch re-authored (bump then back up), head locked on the aim during windup/throw
+  (ctx.lookLock, lockW in animator applyLook), jump stance lean 0.22*land -> 0.08*land.
+  That version breaks ONE assertion of tests/anim.throw.test.mjs (jumpShot M/R elbow 70 deg at release, limit 60).
+- Experiments for that are in ft/trees/dbg (copy of w + `globalThis.__tune` tunables + `__dbgT` hooks: NEVER copy dbg to SITE).
+  Run: `s/relt.sh '<json tunables>' [demos]`. Best so far (all bodies release elbow <= 45, palm gap 0.3 cm, lean after <= 39,
+  chest <= 41 past square, lean step <= 9 deg/frame):
+  {"pre":1,"girdle":0.3,"fwdF":0.42,"fwdM":0.34,"fullF":0.6,"fullM":0.42,"xk":0.7,"rF":0.24,"rM":0.56,"rt0":0.15,"rt1":0.7,"lag":0.004}
+  meaning: bound the turn BEFORE the arm-room solver (pre), let the shoulder girdle give up to 0.3 rad first (girdle),
+  size the trunk at release by the arm length of the body (long arms: less forward pitch, less chest through, more lateral lean
+  away, which starts earlier), longer follow-through bump (xk), pop filter hand lag 4 mm during a throw (settle.js) = F palm gap.
+  NEXT: bake these into tree w as clean code (no TU), run anim tests in w, sheets, then landing, tests, copy to SITE.
+
+### SUCCESSOR of the final touch-up pass took over at 17:45 UTC (file clock; the predecessor's last file is of 16:07)
+- State found: SITE anim files identical to ft/*.start.js (nothing of the pass is live). Tree ft/trees/w holds the tir-1 candidate WITH the
+  "best set" already baked in (long-arm sizing, boundTurn before the solver, inline girdle, slack 0.004); ft/trees/dbg = same + hooks.
+- Plan: verify w (rel.mjs, sum.mjs, anim tests in w), look at sheets, finish tir-1 (landing, neighbours check on replays), copy to SITE;
+  then tir-2 keeper trace, tir-3 set shot, tir-4 sheets, tir-5 if time. Log below, newest last.
+- 18:10 tir-1 candidate in ft/trees/w is GREEN in the tree (anim tests 33/33 with my new test). What I added on top of the predecessor:
+  * upper.js: the follow-through arm is ONE decelerating arc round the shoulder (state `arc`, `relH`, `relE`), held by
+    `ctx.wristGoal(0, .., 1, true)`, hand and elbow side carried from the release (`ctx.handEnd`, `ctx.hingeEnd` set by animator.js);
+    ends low in front of the body (hip height, 6 cm past the middle). Old coast+blend braked to half speed and sped up again, and the
+    pop filter threw the arm behind the body (that was the one failing assertion "down and across" for jumpShot F/R).
+  * arms.js calmElbow: previous elbow side and hinge are TRANSPORTED with the shoulder->wrist line (`linePrev`, qfromTo) before they are
+    compared: a fast swing no longer reads as a twist (was 100+ deg forearm turn in the frames after the release). `a.aim` flag.
+  * ik.js solveLimb: a limb that is nearly straight or bent the wrong way is laid straight and bent about its hinge (was: elbow -5/-6 deg
+    in gkDive M/L).
+  * stances.js jump(): after a throw (`state.threw`) the arms come down beside the body for the landing instead of the plain-jump arms.
+  * tests/anim.throw.test.mjs: + "after the release the arm comes down in one sweep that only slows".
+  Backups: ft/w-upper.before-arc.js, ft/w-upper.arc-goal.js, ft/ik.start.js, ft/anim.throw.test.start.mjs. Trees ft/trees/x and dbg =
+  debug hooks (`__dbgT`, `__stage`): NEVER copy to SITE. My scripts: ft/s2/ (turns, handdir, sweep, armtrace, stage, elbmin, dbgt).
+  Sheets looked at: ft/r2/*.png. NEXT: copy w -> SITE (animator, arms, ik, settle, stances, upper + tests/anim.throw.test.mjs), SITE anim
+  tests, whole suite, replay stills of 4 goals on the high tier.
+- 18:20 tir-1 COPIED TO SITE (animator, arms, ik, settle, stances, upper + tests/anim.throw.test.mjs). SITE anim tests 33/33, whole suite
+  257/257 (ft/logs/suite-tir1.log). Replay stills on the high tier NOT yet taken.
+- 19:00 tir-2 DONE in tree w and COPIED TO SITE (animator.js, arms.js, tests/anim.ground.test.mjs, tests/anim.steps.test.mjs):
+  * cause of the floating keeper: plantFeet clamps the standing foot down while the other foot has a goal (leg save); the clamp ended in
+    the frame the save ended, the standing foot was put at its stride height (0.5 m) in one frame while the save foot was still out.
+    Now `ft.keep`: comes down over 0.1 s as the other foot goes out, stays down until the save foot is back (its `oy` ease done), then
+    eases off over 0.14 s.
+  * one-frame foot steps: the velocity guard of a free foot was disarmed in the frame after a `back` frame (restyle / landing / end of a
+    foot goal), so a second change of place went through (40 cm in a frame: seed 517 t=11.22 p12). `ft.tv` now stays valid (velocity
+    taken from the shown place `lwx`).
+  * arms.js: the transport of the previous elbow side is now ONLY for the follow-through arm (`carried = a.goal && a.aim`); applied to
+    every arm it made more hand jumps in catches (2034 vs 1942 over 0.25 m).
+  * scan36 (ft/s2/scan36b.mjs, logs/scan36b-w4.log) before -> after: float 16 -> 1 frame, worst 0.5246 -> 0.288 m (the one left is a
+    keeper getting up from a dive into a leg reach, 1 frame, as before), feet over 0.1/0.15/0.25 m 68960/17215/450 -> 54632/12557/246,
+    hands over 0.25/0.5 m 1988/57 -> 1932/59 (the +2 over 0.5 are episodes that were already 0.36 to 0.45, e.g. seed 452 t=99.10).
+  * tests: anim.ground "a goalkeeper who ends a leg save on the run stays on the floor" (fails on old code), anim.steps "a foot that was
+    given a new place in one frame is not given another in the next" (fails on old code) + count bound frames/14000.
+  NEXT: SITE anim tests + whole suite after tir-2, then tir-1 replay stills (high tier), then tir-3 (set shot).
+- 19:20 SITE anim tests 35/35 after tir-2. Whole suite started in the background (ft/logs/suite-tir2.log).
+- 19:20 tir-1 replay stills on the HIGH tier, camera that stays on the shooter (script ft/s2/rp-follow.mjs, it uses __game.setCamera):
+  ft/match/gF21-1-a.jpg gF21-1-b.jpg (the goal of the reviewer's crop-rF21-1), gF21-3-all.jpg, gM33-1-all.jpg, gM33-2-all.jpg,
+  gF7-1-all.jpg, gM11-1-all.jpg, side views sM11-1v1-all.jpg sM33-2v1-all.jpg. Console clean in all nine runs.
+  What I see: trunk about 30 deg forward after the release, head up on the goal, arm down and across, upright at the landing.
+  Where the sim carries the shooter into a blocker (M33 goal 2, M11 goal 1) the bodies still overlap (hips and all): that is the
+  place of the bodies, not the fold; the head no longer dives into the defender's chest.
+- NEXT: tir-3 (set shot: body moves while the ball waits), in tree w. Then tir-4 sheets, final pictures.
+
+## 19:55 tir-3 in progress (tree ft/trees/w, NOT yet in SITE)
+- Whole SITE suite after tir-2: 263 tests, 263 pass (ft/logs/suite-tir2.log).
+- tir-3 code in tree w (backup of upper.js before: ft/w-upper.before-tir3.js):
+  - upper.js over-arm floor branch: state BW (time since the front foot is due), `pre`, `load`, `bow`; hips lead (`sH`),
+    rib cage taken along 10 %, bow in the plane of the throw (pitch -bowA*cos, roll -bowA*sin, and the forward part
+    of the off-side roll cancelled while bow > 0), hips forwards +0.08*load, elbow folds with pre, other arm starts in
+    with pre, stride 0.40/-0.36 (was 0.30/-0.30), hip drop 0.06 (was 0.035).
+  - animator.js: no blend at windup -> throw of an over-arm throw whose wind-up was complete (`swing`, `lastArmT`):
+    the blend held the whole body for one frame.
+  - tests/anim.throw.test.mjs: new test "setShot: while the ball waits the body does not ..." (recordShape); fails on
+    the old code (other arm still 5 frames), passes on tree w. Tree w anim tests 36/36.
+- Measures (s2/bowvals.mjs, s2/shape.mjs, s2/still.mjs, s2/hold.mjs): hips forwards before the swing 3.8 to 5.1 cm
+  and opening 4 to 9 deg (old: 2 to 3.4 cm, -3 to 2 deg); line hips->shoulders deepest 11 to 24 deg back, 4 to 13 deg
+  deeper than when the ball is up (old 0 to 2, F/L 8); release elbow 4/28/4/18 deg (F/R, M/L, F/L, M/R; old 12/21/9/24).
+- NEXT: scan36b on tree w (no regression on floats/steps), sheets r3/, copy to SITE, SITE anim tests, then tir-4.
+
+## 20:45 tir-3 and the tir-4 tooling are LIVE in SITE (anim tests 38/38 there)
+- Copied from tree w: anim/upper.js, anim/animator.js, anim/studio.js, anim/dev/harness.js, anim/dev/demos.js (NEW),
+  tests/anim.throw.test.mjs. Tree w == SITE for athlete/ and tests/anim.*.
+- tir-3 final: hips travel 0.08*load + 0.05*sC (13 cm by the release, walking or standing: more put the shoulder of a
+  standing long-armed thrower under the ball, elbow 56 deg at the release in the long pass).
+  scan36 after tir-3 (ft/logs/scan36b-w5.log, before the last hip change): float 1, worst 0.288, feet 54672/12563/246,
+  hands 1966 over 0.25 m / 58 over 0.5 m (before tir-3: 1932 / 59; baseline 1988 / 57).
+- tir-4: anim/dev/demos.js adds the demos gkThrow and longPass (measured on real matches with s2/find-throws.mjs),
+  usable as ?sheet=gkThrow / ?demo=longPass in dev/athlete.html and by runDemo. Sheets ft/r4/. New tests
+  "gkThrow/longPass: reads as a throw ..." in tests/anim.throw.test.mjs.
+  Release elbows now: setShot 7/21/4/18, gkThrow 4/11/5/16, longPass 27/10/23/7 (F/R, M/L, F/L, M/R).
+- NEXT: match stills of a keeper throw and a long pass (s2/match-throw.mjs, quality=high), final sheets into
+  work/anim/final-*.png (list: tir/final-list.txt + final-gkThrow, final-longPass), whole suite, short match with a
+  clean console, then StructuredOutput. tir-5 only if time.
+
+## 19:20 UTC by the clock (the two headings above carry estimated times) state: tir-1 to tir-4 LIVE and green; one regression of this pass found and fixed; tir-5 NOT shipped
+- Whole SITE suite on the tir-1..tir-4 code: 266 tests, 266 pass (ft/logs/suite-final.log).
+- Final pictures re-rendered from SITE into work/anim/: final-run, final-jumpShot(.png, -three, -front, -release),
+  final-setShot, final-pass, final-catch, final-gkDive, final-gkThrow (side over three quarters), final-longPass.
+  Match stills (quality=high, console clean): match-gkThrow-F21.jpg, match-gkThrow-M33.jpg, match-longPass-F21.jpg,
+  and the release picture of each (match-*-release.png). Script: ft/s2/match-throw.mjs.
+- REGRESSION of this pass found by ft/s2/hipjump.mjs and fixed: settle.js held the palm to 4 mm in EVERY throw (tir-1,
+  for the palm gap of over-arm throws); in a push pass of a player who straightens up that took the hips 8 cm in one
+  frame (M seed 33, p12 at 90.2 s, p5 at 5.88 s). Now `throwKind !== 'push'` only. New test in tests/anim.steps.test.mjs
+  ("the hips of a passer who straightens up ..."), fails without the fix (7.6 cm). SITE anim tests 39/39.
+  Whole suite running again: ft/logs/suite-final2.log (background). READ IT before reporting.
+- tir-5a reproduced, root cause found, NOT shipped: F ai normal seed 101, p5, t=123.117 (catch -> carry of a lob caught
+  at 1.9 m): arms.js assist(..., hips = 2) takes the hips up to 0.3 m in ONE frame for a held ball (here +12.9 cm up,
+  +6.7 cm forwards; shown +10.9 cm). A rate limit there (2 m/s, held ball, body on its feet; file ft/w-arms.tir5.js)
+  brings the step to 6.4 cm with the palm still on the ball (0.3 cm) and anim tests 39/39, BUT the same player then sinks
+  25 cm (hips 0.64) as she starts to run from the wide stance, against 10 cm on the live code: the feet stay in the wide
+  stance longer. Needs the foot re-placement at the start of a run looked at together. Left out; SITE arms.js unchanged.
+  (Without the restriction to a held ball the limit broke "gkDive M/L: handL 11 cm from its collider".)
+- tir-5b (planted foot of a blocker who runs): not attempted.
+- Trees: ft/trees/w == SITE (athlete/ and tests/anim.*). ft/trees/wd, x, dbg have debug hooks: never copy.
+- NEXT: read suite-final2.log; one more short match for the console (match-throw.mjs); StructuredOutput.
+
+## 19:55 UTC: tir-5b DONE and LIVE; tir-5a left; last whole suite running
+- Whole SITE suite after the push-pass fix: 267 tests, 267 pass (ft/logs/suite-final2.log). Final pictures rendered again
+  from SITE at 19:30: pixel-identical to the 19:09 ones.
+- scan36b on SITE before tir-5b (ft/logs/scan36b-site-final.log): float 1, worst lift 0.288, feet over 0.1/0.15/0.25 m
+  54717/12567/246, hands over 0.25/0.5 m 1926/57.
+- tir-5b (blocker's planted foot) FIXED in animator.js `dragBackFoot`: with the arms up (`ctx.rise` = 1) the back foot is
+  dragged "as far as the leg needs"; the drag is skipped while the other foot needs the hips lower than they may go, then
+  applied all at once: 35 to 47 cm in a frame (F idle easy 140 p6 t=36.25; F random hard 322 p10 t=3.23; M random normal
+  543 p3 t=54.55; found with ft/s2/foottrace.mjs + dragtrace.mjs on tree wd). Now at most (body speed + DRAG_SPEED 3 m/s)
+  per frame. Those three: 45/40/36 cm -> 10 to 14 cm. scan36b (ft/logs/scan36b-w6.log): feet over 0.25 m 246 -> 199
+  (block classes 45 -> 1), over 0.1/0.15 m 54514/12442, float 1, hands 1926/57 unchanged. Throw demos: back foot a little
+  smoother after the release (ft/s2/demofeet.mjs), only the keeper-throw sheet differs by a few pixels at 1.30 s.
+  New test in tests/anim.steps.test.mjs ("the far foot of a blocker on the move ..."), fails without the fix (0.45 m).
+  Tree w and SITE anim tests 40/40. Copied to SITE. Whole suite running: ft/logs/suite-final3.log (background).
+- tir-5a NOT shipped (see above; candidate in ft/w-arms.tir5.js).
+- NEXT: read suite-final3.log; render finals again from SITE (ft/final-new2/list.txt, then montage gkThrow/longPass and copy
+  to work/anim/); one short match for the console (ft/s2/match-throw.mjs); StructuredOutput.
+
+## 20:10 UTC: PASS FINISHED (everything below is live in SITE and green)
+- Whole SITE suite on the final code (after tir-5b): 268 tests, 268 pass, 0 fail (ft/logs/suite-final3.log).
+- Final pictures rendered from the final SITE code into work/anim/ (final-*.png, 11 files); only final-gkThrow.png differs
+  from the 19:30 render (back foot a few pixels at 1.30 s).
+- Two short automatic matches on the final code, quality=high: M seed 33 (to 26 s) and F seed 21 (to 77.5 s): console
+  clean (ft/logs/match-final-*.log, pictures ft/match5/, copy match-gkThrow-M33-final.jpg).
+- LEFT OPEN: tir-5a (hips +11 cm in the frame a ball caught at full stretch becomes a carry; F ai normal 101 p5 t=123.117;
+  cause arms.js assist hips = 2; candidate ft/w-arms.tir5.js makes the start of the run sink 11 cm deeper, so not shipped).
+- ft/trees/w == SITE for js/game/render/athlete and tests/anim.*. Trees wd, x, dbg carry debug hooks: never copy.
+- Nothing is running. No git used.
+- 20:20 UTC: four goal replays on the FINAL code, high tier, camera on the shooter (ft/s2/rp-follow.mjs; F21, M33, F7, M11,
+  first goal of each): console clean in all four; copies work/anim/replay-final-{F21,M33,F7,M11}.jpg. The shooter stays
+  about 30 deg forward, head up, arm down, lands on legs that give, stands up. M11: four players bunch up and overlap
+  around the landing (simulation placement, not the collapse).

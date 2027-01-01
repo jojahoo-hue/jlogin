@@ -51,7 +51,7 @@ export async function launchGame(container, options = {}) {
     matches: 0, token: 0, crowd: 0.3, crowdBump: 0,
     inputOverride: null, cameraOverride: null, bot: null,
     dirty: true, ready: false, raf: 0, lastNow: 0, frames: 0, resultShown: false, penaltyRole: '', shown: null, introLive: false,
-    lookName: 'court', scorer: -1, resultFrame: undefined, resultStar: -1, idle: true,
+    lookName: 'court', scorer: -1, resultFrame: undefined, resultStar: -1, idle: true, lastSeat: '',
     rebuilding: false, rebuildAgain: false, wantQuality: '', pendingStart: null, load: null, touched: false, preloadCategory: '',
   };
 
@@ -446,6 +446,7 @@ export async function launchGame(container, options = {}) {
     G.session = G.shown = G.replay = null;
     G.resultShown = G.introLive = G.paused = false;
     G.scorer = -1;
+    G.lastSeat = '';
     G.resultFrame = undefined;
     G.resultStar = -1;
     G.pendingStart = null;
@@ -602,7 +603,9 @@ export async function launchGame(container, options = {}) {
       anchors: G.world.venue.anchors, sun: G.world.venue.sun, side: r.side, shooter: r.shooter, players: r.players, shooterId: r.shooterId, variety: r.index + (debug.rcam | 0), path,
       shots: replayShots(r.track, timing), releaseTime: r.releaseTime, shooterHand: r.shooterHand,
       aspect: Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight), viewHeight: Math.max(1, container.clientHeight),
+      previous: G.lastSeat, // two replays in a row are not filmed from the same place
     });
+    G.lastSeat = camera.name;
     G.replay = { clock: createReplayClock(timing), camera, info: r };
     G.state = 'replay';
     G.stateTime = 0;
@@ -703,7 +706,7 @@ export async function launchGame(container, options = {}) {
           if (role !== G.penaltyRole && s.latest.match.phase === PHASE.RESTART) enterCamera(true);
         }
         const r = s.takeReplay();
-        if (r && !startReplay(r)) s.dropReplay();
+        if (r && !startReplay(r)) s.dropReplay(r); // (not shown: it does not count for the spacing of the replays)
         if (s.finished && G.state === 'play') {
           G.state = 'result';
           G.stateTime = 0;

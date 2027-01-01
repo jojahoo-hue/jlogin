@@ -1,12 +1,16 @@
 // Camera director: decides where the one camera of the game stands, what it looks at and how wide.
 // It drives any object shaped like a THREE.PerspectiveCamera (position.set, lookAt, fov,
-// updateProjectionMatrix) and imports nothing, so its rules are unit-tested in Node.
+// updateProjectionMatrix) and imports no renderer, so its rules are unit-tested in Node. Its one
+// import is a constant of the simulation: where the camera of the 7 m throws stands, which the
+// simulation needs too (it keeps that place clear of players), written once.
 //
 // Modes: menu (slow drift over the court), intro (three cuts: the bay, the court from the floor, the
 // broadcast platform), broadcast (the gameplay camera: damped follow that looks ahead of the attack),
 // penalty (behind the thrower, for both roles), replay (a position chosen by rules, long lens on
 // the ball), result (slow arc around the winners, then one of them beside the invitation card), fixed
 // (debug and posters).
+
+import { PENALTY_VIEW } from './sim/penalties.js';
 
 const DEG = Math.PI / 180;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -19,6 +23,26 @@ const damp = (dt, tau) => (dt <= 0 ? 0 : 1 - Math.exp(-dt / tau));
 const REPLAY_NEAR = 5.5;
 /** Widest lens of a replay camera, degrees (the venue shows its goal anchors at 58). */
 const REPLAY_WIDE = 60;
+/**
+ * A replay shows people standing, from its first picture to its last: a replay camera never looks
+ * down on its subject from more than REPLAY_STEEP degrees above the horizontal. The subject is the
+ * ball at every moment (and whoever holds it), and the shooter up to the release. Two guards:
+ * replay() never points the lens down more steeply than that, and the seat judge measures the sight
+ * lines over the whole replay (`steep`), so that the chooser refuses a seat that breaks the bound: a
+ * seat over the run-up (the shooter seems to lie on the floor) as well as a seat over the goal (the
+ * replay ends on the net seen from above).
+ */
+export const REPLAY_STEEP = 35;
+const TAN_STEEP = Math.tan(REPLAY_STEEP * DEG);
+const CRANE_SLOPE = Math.tan((REPLAY_STEEP - 5) * DEG);
+/**
+ * Two replays in a row are not filmed from the same place when another place shows the shot nearly
+ * as well: within `score` of the best seat, and hiding the shooter on no more than `hidden` more of
+ * the pictures up to the release (the raised twins of a seat are the same place).
+ */
+export const REPLAY_NEARLY = Object.freeze({ score: 0.2, hidden: 0.05 });
+/** Where a seat stands, whatever its height: 'behindGoalTop' and 'behindGoalHigh' are 'behindGoal'. */
+export const seatPlace = (name) => String(name || '').replace(/(High|Top)$/, '');
 /** Widest lens of the broadcast camera, degrees, and how near the edge of the picture the ball may come (1 = the edge). */
 const BROADCAST_WIDE = 60;
 const BROADCAST_EDGE = 0.93;
@@ -79,18 +103,25 @@ function segmentDistance(px, pz, ax, az, bx, bz) {
 }
 
 /**
- * The seats a goal replay can be filmed from, best first when nothing speaks against them. The
- * defence always stands between its goal and the shooter, so the seats near the goal line have
- * raised twins that look over the defenders (the lower one is preferred when its view is clear),
- * and others look at the shot from the attack's side of the defence (the side lines at the
- * shooter's level, and from behind the attack).
+ * The seats a goal replay can be filmed from. `base` is what a seat is worth when nothing speaks
+ * against it: the seats that film the shot from the side, as television does (the broadcast
+ * platform first, then the two side lines), come before the corners and the cranes behind the
+ * attack. Most seats have a raised twin that looks over the bodies in between (the lower one is
+ * preferred when its view is clear). The three seats behind the goal come last: the anchor stands
+ * 3.5 m behind the goal line, in front of the ball-stop net, so the ball ends in the net right
+ * under them and the replay would end looking down on it (the chooser refuses them for that, see
+ * REPLAY_STEEP; they are kept for a venue whose anchor stands further back).
  * @param {object} o
  * @param {object} o.anchors venue.anchors
  * @param {number} o.side +1 | -1: the goal at x = side * 20
  * @param {{x: number, z: number}} o.shooter where the shot was released
+ * @param {number} [o.runUp] how far from the goal line the ball and the shooter are at the most
+ *        during the replay up to the release (metres; default: where the shot was released). The
+ *        cranes above the attack stand behind that point: a shooter who ran up from under the seat
+ *        would be filmed from straight above.
  * @returns {{name: string, at: {x: number, y: number, z: number}, target: object, base: number}[]}
  */
-export function replaySeats({ anchors, side, shooter }) {
+export function replaySeats({ anchors, side, shooter, runUp = 0 }) {
   const A = anchors;
   const goal = { x: side * 20, y: 1.2, z: 0 };
   const mid = { x: (shooter.x + goal.x) / 2, y: 1.3, z: shooter.z / 2 };
@@ -103,29 +134,36 @@ export function replaySeats({ anchors, side, shooter }) {
   const sea = side > 0 ? A.cornerSW : A.cornerSE;
   const along = clamp(shooter.x - side * 1.5, -17, 17);
   const back = clamp(shooter.x - side * 3, -16, 16); // a little behind the shooter: the throw comes towards the lens
-  const crane = { x: clamp(shooter.x - side * 9, -12, 12), z: clamp(shooter.z * 0.55, -5, 5) };
+  // 9 m behind the release, and far enough behind the start of the run-up to look at it (a ball on
+  // the floor included) from less than REPLAY_STEEP above.
+  const start = side * Math.min(side * shooter.x, 20 - (runUp || 20 - side * shooter.x));
+  const crane = (y) => ({ x: side * clamp(Math.min(side * shooter.x - 9, side * start - y / CRANE_SLOPE), -16, 12), y, z: clamp(shooter.z * 0.55, -5, 5) });
   return [
-    { name: 'behindGoal', at: behind, target: on, base: 1.0 },
-    { name: 'behindGoalHigh', at: raised(behind, 4.7), target: on, base: 0.97 },
-    { name: 'cornerStand', at: stand, target: mid, base: 0.95 },
-    { name: 'lowSide', at: { x: along, y: 1.25, z: clamp(shooter.z + lat * 7.5, -11, 11) }, target: mid, base: 0.95 },
-    { name: 'highSide', at: { x: along, y: 3.2, z: clamp(shooter.z - lat * 8.5, -11.3, 11.3) }, target: mid, base: 0.93 },
-    { name: 'behindGoalTop', at: raised(behind, 5.9), target: on, base: 0.9 }, // under the roof trusses
+    { name: 'platform', at: A.tv ? { x: clamp(shooter.x * 0.6, -10, 10), y: A.tv.y, z: A.tv.z } : null, target: mid, base: 1.0 }, // the broadcast camera, zoomed in
+    { name: 'touchLineHigh', at: { x: back, y: A.tvLow.y + 1.1, z: A.tvLow.z }, target: mid, base: 0.95 },
+    { name: 'seaLineHigh', at: A.reverse ? { x: back, y: A.reverse.y + 1.4, z: A.reverse.z } : null, target: mid, base: 0.95 },
+    { name: 'touchLine', at: { x: clamp(mid.x, -14, 14), y: A.tvLow.y, z: A.tvLow.z }, target: mid, base: 0.94 },
+    { name: 'seaLine', at: A.reverse ? { x: back, y: A.reverse.y, z: A.reverse.z } : null, target: mid, base: 0.94 },
+    { name: 'highSide', at: { x: along, y: 3.2, z: clamp(shooter.z - lat * 8.5, -11.3, 11.3) }, target: mid, base: 0.92 },
+    { name: 'cornerStand', at: stand, target: mid, base: 0.9 },
     { name: 'cornerStandHigh', at: raised(stand, 4.8), target: mid, base: 0.9 },
-    { name: 'platform', at: A.tv ? { x: clamp(shooter.x * 0.6, -10, 10), y: A.tv.y, z: A.tv.z } : null, target: mid, base: 0.9 }, // the broadcast camera, zoomed in
-    { name: 'behindAttack', at: { x: crane.x, y: 3.1, z: crane.z }, target: goal, base: 0.86 },
-    { name: 'cornerSea', at: sea, target: mid, base: 0.85 },
-    { name: 'seaLine', at: A.reverse ? { x: back, y: A.reverse.y, z: A.reverse.z } : null, target: mid, base: 0.85 },
-    { name: 'behindAttackHigh', at: { x: crane.x, y: 4.2, z: crane.z }, target: goal, base: 0.84 },
-    { name: 'cornerSeaHigh', at: raised(sea, 4.6), target: mid, base: 0.84 },
-    { name: 'seaLineHigh', at: A.reverse ? { x: back, y: A.reverse.y + 1.4, z: A.reverse.z } : null, target: mid, base: 0.82 },
-    { name: 'touchLine', at: { x: clamp(mid.x, -14, 14), y: A.tvLow.y, z: A.tvLow.z }, target: mid, base: 0.8 },
-    { name: 'touchLineHigh', at: { x: back, y: A.tvLow.y + 1.1, z: A.tvLow.z }, target: mid, base: 0.8 },
+    { name: 'lowSide', at: { x: along, y: 1.25, z: clamp(shooter.z + lat * 7.5, -11, 11) }, target: mid, base: 0.88 },
+    { name: 'cornerSea', at: sea, target: mid, base: 0.87 },
+    { name: 'cornerSeaHigh', at: raised(sea, 4.6), target: mid, base: 0.87 },
+    { name: 'behindAttack', at: crane(3.1), target: goal, base: 0.85 },
+    { name: 'behindAttackHigh', at: crane(4.2), target: goal, base: 0.84 },
+    { name: 'behindGoal', at: behind, target: on, base: 0.8 },
+    { name: 'behindGoalHigh', at: raised(behind, 4.7), target: on, base: 0.8 },
+    { name: 'behindGoalTop', at: raised(behind, 5.9), target: on, base: 0.78 }, // under the roof trusses
   ].filter((c) => c.at);
 }
 
 /** Half the width of a body as the seat judge sees it: trunk, shoulders, arms held out (metres). */
 const BODY_RADIUS = 0.3;
+/** What a picture with backs along its bottom edge all the way to the release costs a seat (a hidden shooter costs 2.2). */
+const EDGE_WEIGHT = 0.8;
+/** What breaking the bound of REPLAY_STEEP costs a seat: more than everything else a seat can lose together. */
+const REFUSED = 10;
 const _scratchCamera = { position: { set() {} }, lookAt() {}, fov: 40, updateProjectionMatrix() {} };
 const _pa = { x: 0, y: 0, depth: 0 };
 const _pb = { x: 0, y: 0, depth: 0 };
@@ -154,11 +192,18 @@ function covers(px, py, a, b, r, aspect) {
  * @param {number} o.releaseTime tape time of the release
  * @param {object} o.anchors venue.anchors @param {object} o.sun direction towards the sun
  * @param {number} [o.aspect] width / height of the picture @param {number} [o.viewHeight] CSS pixels
- * @returns {{shots: number, before: number, hidden: number, hiddenShare: number, opening: number, bulk: number, ballHidden: number, ballOut: number, sunDeg: number}}
+ * @returns {{shots: number, before: number, hidden: number, hiddenShare: number, opening: number, bulk: number, giant: number, edge: number, steep: number, axis: number, ballHidden: number, ballOut: number, sunDeg: number}}
  *   before: pictures up to the release; hidden: how many of them do not show the shooter (head, or two
  *   of head / chest / hips / throwing arm, behind somebody or outside the picture); hiddenShare: the
  *   same as a share, the wind-up counting double; opening: the share hidden in the first second;
- *   bulk: how much bodies larger than the shooter fill the foreground, per picture; ballHidden: share
+ *   bulk: how much bodies larger than the shooter fill the foreground, per picture; giant: the share
+ *   of the pictures in which such a body is taller than the picture itself; edge: how much
+ *   of the pictures up to the release has backs along its bottom edge (bodies in front of the shooter
+ *   that the edge cuts above the knees, with a tenth of the picture's height or more showing: one
+ *   such body counts for half a picture, two or more for a whole one); steep: from how high the
+ *   subject is seen, at most over the whole replay (degrees above the horizontal, see REPLAY_STEEP:
+ *   the ball on every picture, the shooter's chest up to the release); axis: how steeply the lens
+ *   points down, at most; ballHidden: share
  *   of the pictures after the release where a body hides the ball; ballOut: pictures without the ball
  *   (it passes too near the seat); sunDeg: closest the lens comes to the sun
  */
@@ -166,7 +211,7 @@ export function judgeReplaySeat({ at, shots, shooterId, shooterHand = 'R', relea
   const d = createDirector({ camera: _scratchCamera, anchors, sun });
   d.setViewport(aspect * viewHeight, viewHeight);
   d.setMode('replay', { at });
-  const out = { shots: shots.length, before: 0, hidden: 0, hiddenShare: 0, opening: 0, bulk: 0, ballHidden: 0, ballOut: 0, sunDeg: 180 };
+  const out = { shots: shots.length, before: 0, hidden: 0, hiddenShare: 0, opening: 0, bulk: 0, giant: 0, edge: 0, steep: 0, axis: 0, ballHidden: 0, ballOut: 0, sunDeg: 180 };
   let weight = 0;
   let weighted = 0;
   let early = 0;
@@ -183,8 +228,11 @@ export function judgeReplaySeat({ at, shots, shooterId, shooterHand = 'R', relea
     const fov = d.fov;
     const tan = Math.tan(fov * DEG / 2);
     out.sunDeg = Math.min(out.sunDeg, sunAngle(pos, look, sun));
+    out.axis = Math.max(out.axis, Math.atan2(pos.y - look.y, Math.hypot(look.x - pos.x, look.z - pos.z)) / DEG);
     const sh = shot.players[shooterId];
     const before = sh && shot.time <= releaseTime + 0.05;
+    out.steep = Math.max(out.steep, Math.atan2(pos.y - shot.ball.y, Math.hypot(shot.ball.x - pos.x, shot.ball.z - pos.z)) / DEG);
+    if (before) out.steep = Math.max(out.steep, Math.atan2(pos.y - sh.y - 1.2, Math.hypot(sh.x - pos.x, sh.z - pos.z)) / DEG);
     const flying = shot.time > releaseTime + 0.05;
     let count = 0; // points to test in this picture
     let share = 0.4;
@@ -210,6 +258,8 @@ export function judgeReplaySeat({ at, shots, shooterId, shooterHand = 'R', relea
       for (let k = 0; k < 4; k++) if (pts[k * 3 + 2] <= 0.2 || Math.abs(pts[k * 3]) > 1 || Math.abs(pts[k * 3 + 1]) > 1) mask |= 1 << k;
     }
     let bulk = 0;
+    let backs = 0;
+    let giant = false;
     for (let i = 0; i < shot.players.length; i++) {
       const q = shot.players[i];
       _pt.x = q.x; _pt.z = q.z;
@@ -228,12 +278,18 @@ export function judgeReplaySeat({ at, shots, shooterId, shooterHand = 'R', relea
         if (sh && depth < pts[5] - 1 && Math.min(Math.abs(_pa.x), Math.abs(_pb.x)) < 1 + r / aspect && Math.max(_pa.y, _pb.y) > -1 && Math.min(_pa.y, _pb.y) < 1) {
           const size = (q.top - q.y) / (2 * depth * tan);
           bulk += clamp(size / Math.max(0.2, share) - 1.2, 0, 1);
+          if (size > 1) giant = true; // taller than the picture: a wall of jersey at its edge
+          // ...and cut by the bottom edge above the knees: a back along the edge, not a player.
+          // (what shows of it is at least a tenth of the picture high: the top of a head is not counted)
+          if (_pa.y < -1 && _pb.y > -0.8 && Math.abs(_pb.x) < 0.95 && (_pb.y + 1) < 0.75 * (_pb.y - _pa.y)) backs++;
         }
       }
       // The ball in flight behind a body (the shooter's own as long as the ball is near the hand does not count).
       if (flying && !(mask & 16) && depth < pts[14] - 0.35 && (i !== shooterId || Math.hypot(shot.ball.x - q.x, shot.ball.z - q.z) > 1.2) && covers(pts[12], pts[13], _pa, _pb, r * 0.8, aspect)) mask |= 16;
     }
     out.bulk += Math.min(2, bulk);
+    if (giant) out.giant++;
+    if (before) out.edge += Math.min(1, backs / 2);
     if (before) {
       const lost = (mask & 1) || ((mask >> 1 & 1) + (mask >> 2 & 1) + (mask >> 3 & 1)) >= 2;
       const w = shot.time > releaseTime - 0.45 ? 2 : 1; // the wind-up and the throw are what the replay is for
@@ -249,6 +305,8 @@ export function judgeReplaySeat({ at, shots, shooterId, shooterHand = 'R', relea
   out.hiddenShare = weight ? weighted / weight : 0;
   out.opening = early ? earlyHidden / early : 0;
   out.bulk = shots.length ? out.bulk / shots.length : 0;
+  out.giant = shots.length ? out.giant / shots.length : 0;
+  out.edge = out.before ? out.edge / out.before : 0;
   out.ballHidden = after ? afterHidden / after : 0;
   return out;
 }
@@ -272,12 +330,20 @@ export function judgeReplaySeat({ at, shots, shooterId, shooterHand = 'R', relea
  * @param {number} [o.releaseTime] tape time of the release (with shots)
  * @param {'R'|'L'} [o.shooterHand]
  * @param {number} [o.aspect] width / height of the picture @param {number} [o.viewHeight] CSS pixels
- * @returns {{name: string, x: number, y: number, z: number, score: number, sunDeg: number, view: ?object}}
+ * @param {string} [o.previous] name of the seat of the replay before this one: its place is left to
+ *        another place that shows the shot nearly as well (REPLAY_NEARLY)
+ * @returns {{name: string, x: number, y: number, z: number, score: number, sunDeg: number, view: ?object, seats: {name: string, score: number, x: number, y: number, z: number, hidden: number}[]}}
+ *          seats: every seat that was judged, where it stands, its score and the share of the pictures up to the release on which it hides the shooter
  */
-export function chooseReplayCamera({ anchors, sun, side, shooter, players, shooterId = -1, variety = 0, path = null, shots = null, releaseTime = 0, shooterHand = 'R', aspect = 16 / 9, viewHeight = 720 }) {
+export function chooseReplayCamera({ anchors, sun, side, shooter, players, shooterId = -1, variety = 0, path = null, shots = null, releaseTime = 0, shooterHand = 'R', aspect = 16 / 9, viewHeight = 720, previous = '' }) {
   let best = null;
+  const last = seatPlace(previous);
+  const seats = [];
+  const judgedSeats = [];
   const judged = !!(shots && shots.length > 4 && shooterId >= 0);
-  replaySeats({ anchors, side, shooter }).forEach((c, i) => {
+  let runUp = 0;
+  if (judged) for (const shot of shots) if (shot.time <= releaseTime) runUp = Math.max(runUp, 20 - side * shot.players[shooterId].x, 20 - side * shot.ball.x);
+  replaySeats({ anchors, side, shooter, runUp }).forEach((c, i) => {
     let deg = sunAngle(c.at, c.target, sun);
     if (path) {
       for (const p of path) {
@@ -295,7 +361,11 @@ export function chooseReplayCamera({ anchors, sun, side, shooter, players, shoot
       // A hidden shooter is the worst a replay can do, and worst of all in its first second.
       // (A glimpse lost here and there is not worth a worse seat: the first few per cent are free.)
       score -= 2.2 * Math.max(0, view.hiddenShare - 0.04) + 0.8 * Math.max(0, view.opening - 0.1) + 0.6 * clamp(view.bulk - 0.1, 0, 1) + 0.5 * Math.max(0, view.ballHidden - 0.05);
+      score -= EDGE_WEIGHT * Math.max(0, view.edge - 0.15); // a row of backs along the bottom edge
+      score -= 1.2 * clamp(view.giant * 4, 0, 1); // one body that fills the height of the picture, for a quarter of the replay: as bad as hiding half of it
       if (view.ballOut) score -= 1 + 3 * view.ballOut / view.shots; // a replay never loses the ball
+      // Nor looks down on its subject: such a seat is refused, it is taken only if every seat breaks the bound.
+      if (view.steep > REPLAY_STEEP) score -= REFUSED + (view.steep - REPLAY_STEEP) * 0.05;
       // Nobody may walk through the lens at any moment of the replay.
       for (let n = 0; n < shots.length; n += 3) for (const p of shots[n].players) nearest = Math.min(nearest, Math.hypot(p.x - c.at.x, Math.max(0, c.at.y - p.top), p.z - c.at.z));
     } else {
@@ -313,8 +383,22 @@ export function chooseReplayCamera({ anchors, sun, side, shooter, players, shoot
     if (deg < 38) score -= (38 - deg) * 0.08; // back-lit: strongly discouraged
     if (nearest < 2.2) score -= (2.2 - nearest) * 0.9; // somebody right in front of the lens
     if ((variety + i) % 3 === 0) score += judged ? 0.1 : 0.12; // goals in a row are not all shown from the same seat
-    if (!best || score > best.score) best = { name: c.name, x: c.at.x, y: c.at.y, z: c.at.z, score, sunDeg: deg, view };
+    const seat = { name: c.name, x: c.at.x, y: c.at.y, z: c.at.z, score, sunDeg: deg, view, seats };
+    seats.push({ name: c.name, score, x: c.at.x, y: c.at.y, z: c.at.z, hidden: view ? view.hiddenShare : 0, view, sunDeg: deg, nearest });
+    judgedSeats.push(seat);
+    if (!best || score > best.score) best = seat;
   });
+  // Two replays in a row from the same place look like the same replay: the best of the other
+  // places takes this one, if it shows the shot nearly as well.
+  if (best && last && seatPlace(best.name) === last) {
+    let other = null;
+    for (const seat of judgedSeats) {
+      if (seatPlace(seat.name) === last || seat.score < best.score - REPLAY_NEARLY.score) continue;
+      if (seat.view && seat.view.hiddenShare > best.view.hiddenShare + REPLAY_NEARLY.hidden) continue;
+      if (!other || seat.score > other.score) other = seat;
+    }
+    if (other) return other;
+  }
   return best;
 }
 
@@ -518,8 +602,10 @@ export function createDirector({ camera, anchors, sun }) {
     // presentation): the camera stands on the other side, so nobody walks through the lens.
     const lateral = (keeper ? -1 : 1) * side;
     const phone = viewHeight < 520 || aspect > 2;
-    // 3.4 m up: the players who walk to and from the line pass under the lens, not through it.
-    pos.x = side * 6.2; pos.y = 3.4; pos.z = lateral * 2.9;
+    // Behind the 7 m line and to the side, at the place the simulation keeps clear (PENALTY_VIEW in
+    // sim/penalties.js: whoever has nothing to do in the foreground walks around it). 3.4 m up: the
+    // players who walk to and from the line pass under the lens, not through it.
+    pos.x = side * PENALTY_VIEW.x; pos.y = 3.4; pos.z = lateral * PENALTY_VIEW.z;
     look.x = side * 20; look.y = 0;
     const base = -lateral * 0.45;
     if (cut) look.z = base;
@@ -588,6 +674,7 @@ export function createDirector({ camera, anchors, sun }) {
     look.x += (sx - look.x) * k;
     look.y += (clamp(s.y, 0.6, 2.4) - look.y) * k;
     look.z += (sz - look.z) * k;
+    levelOut();
     // A long lens, about 4.5 m of height in the frame at the ball (a little more on phones). The
     // distance is the one to the ball itself: a ball that comes to the camera opens the lens, so
     // the shot is followed all the way into the net.
@@ -606,8 +693,23 @@ export function createDirector({ camera, anchors, sun }) {
       look.x += (s.x - look.x) * 0.4;
       look.y += (clamp(s.y, 0.3, 2.6) - look.y) * 0.4;
       look.z += (s.z - look.z) * 0.4;
+      // ...but never to look down on it from above: a ball right under the seat is a seat to refuse
+      // (the seat judge counts the ball as lost there), not a picture of the floor to show.
+      levelOut();
     }
     focusDistance = Math.hypot(look.x - pos.x, look.y - pos.y, look.z - pos.z);
+  }
+
+  /** Holds the lens of a replay at REPLAY_STEEP degrees down at most: the point looked at moves away along the ground. */
+  function levelOut() {
+    const reach = (pos.y - look.y) / TAN_STEEP;
+    let dx = look.x - pos.x;
+    let dz = look.z - pos.z;
+    let g = Math.hypot(dx, dz);
+    if (g >= reach) return;
+    if (g < 0.05) { dx = -pos.x; dz = -pos.z; g = Math.hypot(dx, dz) || 1; if (g === 1 && !dx && !dz) dx = 1; } // straight down: towards the centre of the court
+    look.x = pos.x + (dx / g) * reach;
+    look.z = pos.z + (dz / g) * reach;
   }
 
   function result(dt, view) {

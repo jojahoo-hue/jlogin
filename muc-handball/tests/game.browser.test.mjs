@@ -698,46 +698,92 @@ test('a download that stalls: the bar says what has arrived, "Retour" leads out 
   });
 });
 
-test('a team that is abandoned is not downloaded for nothing: "Retour" and a change of team stop its files, a tap brings the chosen team', { timeout: LONG }, async () => {
+test('a team that is abandoned is not downloaded for nothing: "Retour" and a change of team stop its files, a tap brings the chosen team', { timeout: LONG }, async (t) => {
+  // What the network did, in the order the browser reported it: { kind: 'asked' | 'received' | 'failed' | 'mark', url, error }.
+  // The test reads this record, not the clock: how many files are in flight when the visitor leaves
+  // depends on how busy the machine is, and every one of them must be stopped, however many.
+  const net = [];
   const held = [];
-  const finished = [];
+  const team = /\/assets\/athletes\//; // everything of the bodies, both teams
+  const women = /\/assets\/athletes\/(f-[^/]*\.bin|scalp-f\.png|skin-f-[^/]*|manifest-f\.json)(\?|$)/; // what only the women's team needs
+  const body = /assets\/athletes\/f-l\d\.bin/;
   await prepared(async (page) => {
-    await page.route(/assets\/athletes\/f-l\d\.bin/, (route) => { held.push(route); }); // the women's bodies never arrive
-    page.on('requestfinished', (r) => finished.push(r.url()));
+    await page.route(body, (route) => { held.push(route); }); // the women's bodies never arrive
+    page.on('request', (r) => net.push({ kind: 'asked', url: r.url() }));
+    page.on('requestfinished', (r) => net.push({ kind: 'received', url: r.url() }));
+    page.on('requestfailed', (r) => net.push({ kind: 'failed', url: r.url(), error: (r.failure() || {}).errorText || '' }));
   }, 'quality=low&seed=3&intro=0&governor=0', async (page, ctx) => {
-    const line = /^\[requestfailed\] \S+\/assets\/athletes\/f-l3\.bin net::ERR_ABORTED$/;
-    const given = () => ctx.logs.filter((l) => line.test(l)).length;
+    const name = (e) => `${e.kind} ${e.url.replace(/^.*\/assets\/athletes\//, '')}${e.error ? ` ${e.error}` : ''}`;
+    const mark = (what) => { net.push({ kind: 'mark', url: what }); return net.length - 1; };
+    const stops = () => net.map((e, i) => (e.kind === 'failed' && body.test(e.url) && e.error === 'net::ERR_ABORTED' ? i : -1)).filter((i) => i >= 0);
     const asked = async (n, what) => {
-      for (let i = 0; i < 100 && held.length < n; i++) await page.waitForTimeout(100);
+      for (let i = 0; i < 300 && held.length < n; i++) await page.waitForTimeout(100);
       assert.equal(held.length, n, what);
     };
+    /** Waits until the browser reports the nth held body as stopped; its place in the record is where the team was left. */
     const givenUp = async (n, what) => {
-      for (let i = 0; i < 50 && given() < n; i++) await page.waitForTimeout(100);
-      assert.equal(given(), n, `${what} (${ctx.logs.join(' | ')})`);
+      for (let i = 0; i < 300 && stops().length < n; i++) await page.waitForTimeout(100);
+      assert.equal(stops().length, n, `${what} (${net.map(name).join(' | ')})`);
+      return stops()[n - 1];
+    };
+    /**
+     * The women's team was left at `from` of the record (the moment its held body is reported stopped):
+     * up to `to`, no file of that team is asked for and none arrives, and every file of it that was on
+     * its way is stopped, however many they were. `nothing`: no file of any team is asked for at all.
+     * Returns how many of its files had been stopped by then (the held body is one of them).
+     */
+    const left = (from, to, what, nothing = false) => {
+      const after = net.slice(from + 1, to);
+      const askedFor = after.filter((e) => e.kind === 'asked' && (nothing ? team : women).test(e.url));
+      assert.deepEqual(askedFor.map(name), [], `${what}: asked for after the team was left`);
+      assert.deepEqual(after.filter((e) => e.kind === 'received' && women.test(e.url)).map(name), [], `${what}: received after the team was left`);
+      // Each request of the women's team made before: it arrived before the team was left, or it was stopped.
+      const open = new Map();
+      let stoppedFiles = 0;
+      net.slice(0, to).forEach((e, i) => {
+        if (e.kind === 'mark' || !women.test(e.url)) return;
+        if (e.kind === 'asked') { if (i < from) open.set(e.url, (open.get(e.url) || 0) + 1); return; }
+        if (!open.get(e.url)) return;
+        if (e.kind === 'received') assert.ok(i < from, `${what}: ${name(e)} arrived after the team was left`);
+        else { assert.equal(e.error, 'net::ERR_ABORTED', `${what}: ${name(e)}`); stoppedFiles++; }
+        open.set(e.url, open.get(e.url) - 1);
+      });
+      const pending = [...open].filter(([, n]) => n > 0).map(([url]) => url.replace(/^.*\//, ''));
+      assert.deepEqual(pending, [], `${what}: still on their way after the team was left`);
+      return stoppedFiles;
     };
     await asked(1, 'the team shown as chosen is on its way behind the menu');
     // The visitor plays, finds the wait long and goes back: the download stops, and nothing starts behind the menu.
     await press(page, '^jouer');
-    await page.waitForFunction(() => getComputedStyle(document.querySelector('.mh-notice-back')).display !== 'none', null, { timeout: 20000 });
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.mh-notice-back')).display !== 'none', null, { timeout: 60000 });
     assert.equal(held.length, 1, 'the match waits for the download that the menu began');
     await page.click('.mh-notice-back');
-    await givenUp(1, '"Retour" aborts the download');
+    const first = await givenUp(1, '"Retour" aborts the download');
     await page.waitForTimeout(2000);
     assert.equal(held.length, 1, 'nothing is fetched in the menu after "Retour"');
+    const tap = mark('a tap in the menu');
+    const stopped = [left(first, tap, 'after "Retour"', true)];
     // A tap on the menu is a visitor who goes on: the team shown as chosen is fetched again.
     await press(page, '^féminine');
     await asked(2, 'a tap in the menu brings the chosen team');
     // The other team: the women's download stops, the men come.
     await press(page, '^masculine');
-    await page.waitForFunction(() => window.__game.info().render.athleteCount === 14 && window.__game.internals.world.athleteKey.startsWith('M:'), null, { timeout: 60000 });
-    await givenUp(2, 'the download of the team that was left is aborted');
+    await page.waitForFunction(() => window.__game.info().render.athleteCount === 14 && window.__game.internals.world.athleteKey.startsWith('M:'), null, { timeout: 120000 });
+    const second = await givenUp(2, 'the download of the team that was left is aborted');
     await press(page, '^jouer');
     await state(page, ['play']);
     await page.waitForTimeout(500);
-    assert.equal(finished.filter((u) => /assets\/athletes\/f-l\d\.bin/.test(u)).length, 0, 'no body of the women was received');
+    stopped.push(left(second, mark('the match is on'), 'after the change of team'));
+    assert.equal(net.filter((e) => e.kind === 'received' && body.test(e.url)).length, 0, 'no body of the women was received');
     assert.equal(held.length, 2, 'nor asked for again (their close-up level included)');
-    assert.deepEqual(ctx.logs.filter((l) => !line.test(l)), []);
-    assert.equal(given(), 2);
+    assert.equal(stops().length, 2);
+    // Nothing else went wrong: the only lines of the console are the files of the bodies that were stopped.
+    const aborted = /^\[requestfailed\] \S+\/assets\/athletes\/\S+ net::ERR_ABORTED$/;
+    assert.deepEqual(ctx.logs.filter((l) => !aborted.test(l)), []);
+    assert.equal(ctx.logs.length, net.filter((e) => e.kind === 'failed').length, 'every line of the console is one of the stopped files');
+    assert.deepEqual(net.filter((e) => e.kind === 'failed' && !(team.test(e.url) && e.error === 'net::ERR_ABORTED')).map(name), [], 'no file failed for another reason');
+    assert.ok(stopped[0] >= 1 && stopped[1] >= 2, `files on their way were stopped each time (${stopped.join(', then ')} in all)`);
+    t.diagnostic(`files of the women's team stopped on their way: ${stopped[0]} at "Retour", ${stopped[1] - stopped[0]} at the change of team (a busy machine has more of them in flight)`);
   });
 });
 
@@ -858,6 +904,75 @@ test('"Recommencer" in the middle of a replay leaves nothing of it on the new ma
     assert.doesNotMatch(hud.text, /\bBUT\b/, 'no goal splash on a match that has no goal');
     assert.deepEqual(ctx.logs, []);
   });
+});
+
+test('"Passer" in the real game: in the bottom right corner during the fly-over and a replay, with nothing over or under it, and a press or Enter skips', { timeout: LONG }, async () => {
+  const seen = seedWith(60, (f) => f.firstReplay > 0 && f.firstReplay < 2400, 'a goal replayed in its first 40 seconds');
+  /** Runs in the page: what is on the screen with the button (the picture itself apart). */
+  function pageLook() {
+    const g = window.__game;
+    const skip = document.querySelector('.mh-skip');
+    const visible = (e) => {
+      for (let n = e; n && n.nodeType === 1; n = n.parentElement) { const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.02) return false; }
+      const r = e.getBoundingClientRect();
+      return r.width > 2 && r.height > 2;
+    };
+    const box = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; };
+    const b = skip.getBoundingClientRect();
+    // every point of a grid over the button belongs to the button
+    let covered = 0;
+    for (let i = 1; i < 6; i++) for (let j = 1; j < 4; j++) { const top = document.elementFromPoint(b.left + b.width * i / 6, b.top + b.height * j / 4); if (!top || !skip.contains(top)) covered++; }
+    // everything else that shows a word or an icon: text leaves, buttons, the stick
+    const root = document.getElementById('game') || document.body;
+    const others = [...root.querySelectorAll('*')].filter((e) => !skip.contains(e) && e.tagName !== 'CANVAS' && (e.tagName === 'BUTTON' || e.classList.contains('mh-stick') || (!e.children.length && e.textContent.trim())) && visible(e));
+    const overlap = others.filter((e) => { const r = e.getBoundingClientRect(); return !(r.left >= b.right || r.right <= b.left || r.top >= b.bottom || r.bottom <= b.top); }).map((e) => String(e.className || e.tagName));
+    const tag = document.querySelector('.mh-notice-tag');
+    const pause = document.querySelector('.mh-pause');
+    return {
+      state: g.info().state, live: !!g.internals.introLive, w: innerWidth, h: innerHeight, shown: visible(skip), box: box(skip), covered, overlap,
+      pause: visible(pause) ? box(pause) : null, tag: tag && visible(tag) ? { text: tag.textContent, box: box(tag) } : null,
+      hud: visible(document.querySelector('.mh-hud')), others: others.length,
+    };
+  }
+  const corner = (m, where) => {
+    assert.ok(m.shown && m.covered === 0, `${where}: the button is on the screen and nothing lies over it (${JSON.stringify(m.box)})`);
+    assert.ok(m.box[3] - m.box[1] >= 44 && m.box[2] - m.box[0] >= 88, `${where}: large enough (${m.box[2] - m.box[0]} x ${m.box[3] - m.box[1]} px)`);
+    assert.ok(m.box[2] <= m.w - 6 && m.box[2] >= m.w - 28 && m.box[3] <= m.h - 6 && m.box[3] >= m.h - 28, `${where}: in the bottom right corner (${JSON.stringify(m.box)} of ${m.w} x ${m.h})`);
+    assert.deepEqual(m.overlap, [], `${where}: nothing under the button`);
+    assert.ok(m.pause && m.pause[3] < m.box[1], `${where}: the pause button is there too, above it`);
+    assert.equal(m.hud, false, `${where}: the HUD (score, coaching line, banners, reminders of the keys) is away while there is something to skip`);
+  };
+  for (const [width, height, touch] of [[1280, 720, 0], [667, 375, 1]]) {
+    await open(`auto=1&demo=1&quality=low&freeze=1&seed=${seen.seed}&governor=0&half=60${touch ? '&touch=1' : ''}`, async (page, ctx) => {
+      const where = `${width}x${height}`;
+      await page.evaluate(() => window.__game.stepFrames(40));
+      let m = await page.evaluate(`(${pageLook.toString()})()`);
+      assert.ok(m.state === 'intro' && !m.live, `${where}: the fly-over`);
+      corner(m, `${where}, fly-over`);
+      assert.equal(m.tag, null);
+      // A press in the middle of the button: the fly-over is over, the teams are on the court.
+      await page.waitForTimeout(350);
+      await page.mouse.click((m.box[0] + m.box[2]) / 2, (m.box[1] + m.box[3]) / 2);
+      await page.evaluate(() => window.__game.stepFrames(2));
+      m = await page.evaluate(`(${pageLook.toString()})()`);
+      assert.ok(m.live || m.state === 'play', `${where}: a press skips the fly-over (${m.state})`);
+      assert.equal(m.shown, false, `${where}: and the button leaves`);
+      // The first replay.
+      const reached = await page.evaluate(() => { const g = window.__game; for (let k = 0; k < 6000 && g.info().state !== 'replay'; k++) g.stepFrames(1, false); return g.stepFrames(20).state; });
+      assert.equal(reached, 'replay');
+      m = await page.evaluate(`(${pageLook.toString()})()`);
+      corner(m, `${where}, replay`);
+      assert.ok(m.tag && /ralenti/i.test(m.tag.text) && m.tag.box[2] < m.box[0] && m.tag.box[3] < m.box[1], `${where}: the label of the replay is in the opposite corner (${JSON.stringify(m.tag)})`);
+      await page.waitForTimeout(350);
+      if (touch) await page.mouse.click(m.box[2] - 14, m.box[1] + 8); // near a corner of the button
+      else await page.keyboard.press('Enter');
+      await page.evaluate(() => window.__game.stepFrames(2));
+      m = await page.evaluate(`(${pageLook.toString()})()`);
+      assert.equal(m.state, 'play', `${where}: ${touch ? 'a press' : 'Enter'} skips the replay`);
+      assert.ok(!m.shown && m.tag === null && m.hud, `${where}: the button and the label leave, the HUD is back`);
+      assert.deepEqual(ctx.logs, []);
+    }, { width, height });
+  }
 });
 
 test('behind the menu the bodies of the chosen team are loaded; a change of team is followed at once; a metered connection waits for a tap', { timeout: LONG }, async () => {

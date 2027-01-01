@@ -54,7 +54,7 @@ export function createMessages({ teams, category }) {
 
   const element = el('div', 'mh-msgs', [msg, goal, card]);
 
-  let current = null; // { prio, t0, awaitsRestart }
+  let current = null; // { prio, t0, ttl, awaitsRestart, team }
   let msgTimer = 0;
   let goalTimer = 0;
   let cardTimer = 0;
@@ -75,7 +75,7 @@ export function createMessages({ teams, category }) {
   function show(o) {
     const t = now();
     if (current && current.prio > o.prio && t - current.t0 < current.ttl) return false;
-    current = { prio: o.prio, t0: t, ttl: o.ttl, awaitsRestart: !!o.awaitsRestart };
+    current = { prio: o.prio, t0: t, ttl: o.ttl, awaitsRestart: !!o.awaitsRestart, team: o.team === undefined ? -1 : o.team };
     title.textContent = o.title;
     sub.textContent = o.sub || '';
     sub.classList.toggle('is-empty', !o.sub);
@@ -184,7 +184,7 @@ export function createMessages({ teams, category }) {
         if (current && current.awaitsRestart && now() - current.t0 < 1500) {
           // "Jet de 7 mètres" is already the headline of the foul that earned it.
           if (name !== title.textContent) chips.append(el('span', 'mh-chip mh-chip-next', name));
-          chips.append(chip);
+          if (current.team !== e.team) chips.append(chip); // (the goalkeeper's team is already named beside the save)
           extend(2400);
         } else if (e.kind !== RESTART.SEVEN_METRE || !(s && s.match && s.match.mode === 'penalties')) {
           show({ title: name, chips: [chip], tone: 'neutral', prio: PRIO_RESTART, ttl: 1900 });
@@ -216,9 +216,15 @@ export function createMessages({ teams, category }) {
         showGoal(e, s);
         break;
       case EVT.SAVE: {
+        // (The session hands this event on only once the ball is kept out for good: a ball that the
+        // goalkeeper touches and that goes in never comes here. See js/game/session.js.)
         const p = players[e.by];
         lastSaveAt = now();
-        if (p) show({ title: e.held ? H.saveHeld : H.save, chips: [teamChip(p.team, short(p.team))], tone: tone(s, p.team), prio: PRIO_MINOR, ttl: 1500 });
+        // A ball turned behind the goal line is known to be saved on the tick the referee gives the
+        // throw: the save keeps the headline and the throw is named beside it, instead of taking
+        // the banner over three pictures later. (Not in a shoot-out: the verdict of the throw follows.)
+        const throwFollows = !e.held && !(s && s.match && s.match.mode === 'penalties');
+        if (p) show({ title: e.held ? H.saveHeld : H.save, chips: [teamChip(p.team, short(p.team))], tone: tone(s, p.team), prio: PRIO_MINOR, ttl: 1500, awaitsRestart: throwFollows, team: p.team });
         break;
       }
       case EVT.BLOCK: {

@@ -280,6 +280,61 @@ test('a period card clears the whistle banner and the goal splash, and says that
   });
 });
 
+test('a save keeps its banner when the referee gives the throw a moment later: "Arrêt !" stays the headline, the throw is named beside it', { timeout: TIMEOUT }, async () => {
+  await session(async (page, go) => {
+    for (const [w, h] of PHONES) {
+      await go('screen=hud&scene=attack&touch=1', w, h);
+      const r = await page.evaluate(async () => {
+        const { createHud } = await import('../js/game/ui/hud.js');
+        const box = document.createElement('div');
+        box.style.cssText = 'position:fixed;inset:0';
+        document.body.append(box);
+        const hud = createHud(box, {});
+        const base = window.__ui.feed.snapshot;
+        const snap = (phase) => ({ ...base, match: { ...base.match, phase } });
+        const read = () => {
+          const m = box.querySelector('.mh-msg');
+          const b = m.getBoundingClientRect();
+          return { on: m.classList.contains('is-on'), title: m.querySelector('.mh-msg-title').textContent, chips: [...m.querySelectorAll('.mh-chip')].map((c) => c.textContent), left: Math.round(b.left), right: Math.round(b.right), width: innerWidth };
+        };
+        const out = {};
+        hud.update(snap('play'));
+        // The goalkeeper of team 1 (id 7) turns the ball behind the line: the session says "save" on the
+        // tick the ball is out, and the simulation gives the goalkeeper's throw on that tick or the next.
+        hud.onEvent({ type: 'save', by: 7, held: false, touched: true }, snap('play'));
+        out.save = read();
+        hud.onEvent({ type: 'restart', kind: 'goalkeeperThrow', team: 1, x: 18, z: 0 }, snap('restart'));
+        out.thrown = read();
+        await new Promise((done) => setTimeout(done, 1700)); // the save's own time is over: the banner was extended for the throw
+        out.later = read();
+        // A ball that the goalkeeper holds is in play at once: nothing follows, and a later whistle has its own banner.
+        hud.onEvent({ type: 'save', by: 7, held: true, touched: true }, snap('play'));
+        out.held = read();
+        hud.onEvent({ type: 'restart', kind: 'throwIn', team: 0, x: 0, z: 10 }, snap('restart'));
+        out.after = read();
+        // A ball parried over the side line: the throw-in is the attackers', and says so.
+        await new Promise((done) => setTimeout(done, 2000)); // (the banner of that whistle has had its time)
+        hud.onEvent({ type: 'save', by: 7, held: false, touched: true }, snap('play'));
+        hud.onEvent({ type: 'restart', kind: 'throwIn', team: 0, x: 15, z: 10 }, snap('restart'));
+        out.side = read();
+        out.names = { short: [0, 1].map((t) => (base.teams ? base.teams[t].short : '')) };
+        hud.dispose(); box.remove();
+        return out;
+      });
+      const H = STRINGS.hud;
+      const where = `${w}x${h}`;
+      assert.ok(r.save.on && r.save.title === H.save && r.save.chips.length === 1, `the save is announced (${JSON.stringify(r.save)}, ${where})`);
+      assert.ok(r.thrown.on && r.thrown.title === H.save, `the throw does not take the banner over (${JSON.stringify(r.thrown)}, ${where})`);
+      assert.deepEqual(r.thrown.chips, [r.save.chips[0], H.restart.goalkeeperThrow], `the throw is named beside the save, the team once (${where})`);
+      assert.ok(r.later.on && r.later.title === H.save, `and the banner stays long enough to be read (${where})`);
+      assert.ok(r.thrown.left >= 0 && r.thrown.right <= r.thrown.width, `the banner fits the screen (${r.thrown.left} to ${r.thrown.right} of ${r.thrown.width}, ${where})`);
+      assert.ok(r.held.on && r.held.title === H.saveHeld);
+      assert.ok(r.after.title === H.restart.throwIn, `a ball held is in play: a later whistle has its own banner (${JSON.stringify(r.after)}, ${where})`);
+      assert.ok(r.side.title === H.save && r.side.chips.length === 3 && r.side.chips[1] === H.restart.throwIn, `a throw-in for the other team names that team too (${JSON.stringify(r.side)}, ${where})`);
+    }
+  });
+});
+
 test('the half-time card fits the screen of every phone, with its three lines', { timeout: TIMEOUT }, async () => {
   await session(async (page, go) => {
     for (const [w, h] of [...PHONES, [568, 320], [1280, 720]]) {
@@ -423,6 +478,79 @@ test('touch controls are on screen only while they do something: gone at once in
     await page.goto(`${ctx.server.url}/dev/ui.html?screen=hud&scene=attack&touch=1`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__ready === true && !!document.querySelector('style[data-mh-css-fallback]'), null, { timeout: TIMEOUT });
     check(await walk(page), 'emergency styles');
+  });
+});
+
+test('"Passer" sits in the bottom right corner at every size, inside the safe areas of a phone held sideways, clear of everything else, and answers a press and the keyboard', { timeout: TIMEOUT }, async () => {
+  await session(async (page, go) => {
+    for (const [w, h, touch] of [[844, 390, 1], [667, 375, 1], [568, 320, 1], [1280, 720, 0]]) {
+      await go(`screen=hud&scene=attack${touch ? '&touch=1' : ''}`, w, h);
+      const measure = () => page.evaluate(() => {
+        const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, cls: String(e.className).split(' ')[0] }; };
+        const shown = (e) => { for (let n = e; n && n.nodeType === 1; n = n.parentElement) { const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden') return false; } return e.getClientRects().length > 0; };
+        const skip = document.querySelector('.mh-skip');
+        const b = box(skip);
+        const top = document.elementFromPoint((b.l + b.r) / 2, (b.t + b.b) / 2);
+        // The pause button stays up with it; the game hides the HUD while there is something to skip
+        // (tests/game.browser.test.mjs holds that), but the coaching line, the referee's banner and
+        // the score are measured where they stand all the same: "Passer" is clear of them.
+        // (Not the reminder of the keys, which has the same corner on a desktop and is part of that HUD.)
+        const others = [...document.querySelectorAll('.mh-pause, .mh-tip, .mh-msg, .mh-goal, .mh-sb, .mh-stick')].filter((e) => shown(e) && !skip.contains(e));
+        return { skip: b, shown: shown(skip), onTop: !!top && skip.contains(top), others: others.map(box), font: parseFloat(getComputedStyle(skip).fontSize), text: skip.textContent.trim() };
+      });
+      const where = `${w}x${h}`;
+      // The page redraws from its snapshot on every frame: the fly-over before the match (nobody to steer, something to skip).
+      const skippable = (on) => page.evaluate((yes) => {
+        const c = window.__ui.controls;
+        const snap = window.__ui.feed.snapshot;
+        snap.match.phase = yes ? 'intro' : 'play';
+        snap.user.context = yes ? 'none' : 'attack';
+        c.setContext(snap.user.context);
+        c.setSkippable(yes);
+      }, on);
+      await page.evaluate(() => { window.__skips = 0; window.__ui.controls.onSkip(() => { window.__skips++; }); });
+      await skippable(true);
+      const m = await measure();
+      assert.ok(m.shown && m.onTop && m.text === STRINGS.hud.skip, `${where}: the button is shown, on top, with its word (${JSON.stringify(m.skip)})`);
+      assert.ok(m.skip.b - m.skip.t >= 44 && m.skip.r - m.skip.l >= 88 && m.font >= 13, `${where}: large enough for a thumb (${(m.skip.r - m.skip.l).toFixed(0)} x ${(m.skip.b - m.skip.t).toFixed(0)} px, ${m.font.toFixed(1)} px letters)`);
+      // The corner: its right and bottom edges within 28 px of the edges of the screen, and inside them.
+      assert.ok(m.skip.r <= w - 6 && m.skip.r >= w - 28 && m.skip.b <= h - 6 && m.skip.b >= h - 28, `${where}: in the bottom right corner (right edge ${m.skip.r.toFixed(0)} of ${w}, bottom edge ${m.skip.b.toFixed(0)} of ${h})`);
+      for (const o of m.others) assert.ok(o.l >= m.skip.r || o.r <= m.skip.l || o.t >= m.skip.b || o.b <= m.skip.t, `${where}: "Passer" and ${o.cls} overlap (${JSON.stringify(o)})`);
+      assert.ok(m.others.some((o) => o.cls === 'mh-pause') && m.others.some((o) => o.cls === 'mh-tip'), `${where}: the pause button and the coaching line were measured (${m.others.map((o) => o.cls).join(' ')})`);
+      // A phone held sideways with its notch on the right and its home bar below (47 px and 21 px on
+      // an iPhone): the stylesheet reads env(safe-area-inset-*) into these two variables.
+      await page.evaluate(() => { for (const e of document.querySelectorAll('.mh-layer')) { e.style.setProperty('--mh-sr', 'max(47px, .9em)'); e.style.setProperty('--mh-sb', 'max(21px, .7em)'); } });
+      await page.waitForTimeout(80);
+      const safe = await measure();
+      assert.ok(safe.skip.r <= w - 47 && safe.skip.b <= h - 21 && safe.skip.r >= w - 47 - 12 && safe.skip.b >= h - 21 - 4, `${where}: inside the safe areas, and still in the corner (right edge ${safe.skip.r.toFixed(0)}, bottom edge ${safe.skip.b.toFixed(0)})`);
+      for (const o of safe.others) assert.ok(o.l >= safe.skip.r || o.r <= safe.skip.l || o.t >= safe.skip.b || o.b <= safe.skip.t, `${where}, with safe areas: "Passer" and ${o.cls} overlap`);
+      await page.evaluate(() => { for (const e of document.querySelectorAll('.mh-layer')) { e.style.removeProperty('--mh-sr'); e.style.removeProperty('--mh-sb'); } });
+      await page.waitForTimeout(80);
+      // A press in the middle of the button (a tap and a click reach it the same way).
+      const cx = (m.skip.l + m.skip.r) / 2;
+      const cy = (m.skip.t + m.skip.b) / 2;
+      await page.waitForTimeout(350);
+      await page.mouse.click(cx, cy);
+      assert.equal(await page.evaluate(() => window.__skips), 1, `${where}: a press skips`);
+      // ...and near each of its corners: the whole of what is drawn answers.
+      await page.mouse.click(m.skip.l + 12, m.skip.b - 5);
+      await page.mouse.click(m.skip.r - 12, m.skip.t + 5);
+      assert.equal(await page.evaluate(() => window.__skips), 3, `${where}: the corners of the button answer too`);
+      // A thumb that was coming down on the shooting button when "Passer" took its place did not ask to skip.
+      await page.evaluate(() => { const c = window.__ui.controls; c.setSkippable(false); c.setSkippable(true); });
+      await page.mouse.click(cx, cy);
+      assert.equal(await page.evaluate(() => window.__skips), 3, `${where}: a press in the first instant is not a skip`);
+      await page.waitForTimeout(350);
+      // The keyboard: Enter from anywhere, and the button can be reached with Tab and shows where the focus is.
+      await page.keyboard.press('Enter');
+      assert.equal(await page.evaluate(() => window.__skips), 4, `${where}: Enter skips`);
+      const focus = await page.evaluate(() => { const b = document.querySelector('.mh-skip'); b.focus(); return { is: document.activeElement === b, tab: b.tabIndex, type: b.tagName }; });
+      assert.deepEqual(focus, { is: true, tab: 0, type: 'BUTTON' }, `${where}: a real button in the tab order`);
+      await page.keyboard.press('Enter');
+      assert.ok(await page.evaluate(() => window.__skips) >= 5, `${where}: Enter on the button skips`);
+      await skippable(false);
+      assert.equal((await measure()).shown, false, `${where}: gone when there is nothing to skip`);
+    }
   });
 });
 

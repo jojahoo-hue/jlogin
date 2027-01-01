@@ -18,8 +18,12 @@ sans ce dossier.
   constats et les chiffres restent utiles. Le script de vérification de la page a été conservé dans
   `tools/site-test.mjs`.
 - Les comptes rendus décrivent l'état du code au moment où ils ont été écrits. Un défaut signalé dans
-  un compte rendu ancien peut avoir été corrigé depuis : les plus récents sont `finitions-*.json`,
-  `derniere-*.json` et les deux vérifications (`verification-finale.json`,
-  `verification-livraison.json`).
+  un compte rendu ancien peut avoir été corrigé depuis : les plus récents sont `derniere-*.json`,
+  `retouches-*.json` et les vérifications (`verification-livraison.json`, puis
+  `verification-retouches.json`).
+- La simulation rejoue exactement le même match d'une fois sur l'autre dans un même moteur, mais
+  Node et le navigateur s'écartent par arrondis au bout de quelques minutes de jeu (le score final
+  peut différer). Un test qui prévoit dans Node ce que jouera le navigateur ne doit donc porter que
+  sur le début d'un match.
 - Pour reprendre le travail : lire `SPEC.md`, puis la note du module concerné, puis lancer
   `node --test tests/*.test.mjs` à la racine du site (environ six minutes) avant toute modification.

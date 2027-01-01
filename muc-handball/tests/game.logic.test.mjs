@@ -7,9 +7,10 @@ import assert from 'node:assert/strict';
 import { lerpAngle, lerpPhase, makeBlend, blendSnapshots, turnSnapshot, turnEvent, stickToInput, makeResult } from '../js/game/snapshots.js';
 import { createStepper, createGovernor, GOVERNOR_LADDER } from '../js/game/timing.js';
 import { createTape, createReplayClock } from '../js/game/replay.js';
-import { createSession, DT } from '../js/game/session.js';
+import { createSession, shotKeptOut, KEEPER_TOUCH, REPLAY_GAP, DT } from '../js/game/session.js';
 import { createMatch } from '../js/game/sim/index.js';
 import { EVT, PHASE } from '../js/game/sim/contracts.js';
+import { crowdBump } from '../js/game/options.js';
 import { BOTS, PENALTY_BOTS } from '../js/game/sim/testkit.js';
 
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
@@ -519,6 +520,174 @@ test('a session plays a whole demo match and offers a replay for the goals', () 
   assert.equal(res.won, null);
   assert.equal(res.score[0] + res.score[1], goals);
   assert.deepEqual(makeResult(s.latest).score, res.score);
+});
+
+/**
+ * Plays a session to its end and follows every shot that a goalkeeper touched: what the listeners
+ * of the session were told (a touch, then a save or nothing), and what became of the ball.
+ */
+function followSaves(choice, bot) {
+  const s = createSession(choice, { bot });
+  const shots = []; // { touch, said, goal } ticks, -1 when it did not happen
+  let shot = null;
+  let n = 0;
+  const problems = [];
+  while (!s.finished && n < 60 * 1500) {
+    const events = s.step(s.inputFromBot());
+    n++;
+    for (const e of events) {
+      if (e.type === EVT.RELEASE && e.kind === 'shot') shot = null;
+      else if (e.type === KEEPER_TOUCH) {
+        if (crowdBump(e) !== 0) problems.push('the stand rises for a touch');
+        if (!shot) { shot = { touch: n, said: -1, goal: -1, time: s.time, by: e.by }; shots.push(shot); }
+      } else if (e.type === EVT.SAVE) {
+        if (!shot) problems.push(`a save without a touch at ${s.time.toFixed(2)} s`);
+        else if (shot.said >= 0) problems.push(`the same save twice at ${s.time.toFixed(2)} s`);
+        else if (shot.goal >= 0) problems.push(`a save after its goal at ${s.time.toFixed(2)} s`);
+        else shot.said = n;
+        if (e.touched !== true || e.by !== (shot && shot.by) || !(crowdBump(e) > 0)) problems.push('the save event is not the one of the touch');
+      } else if (e.type === EVT.GOAL && shot) shot.goal = n;
+    }
+  }
+  return { session: s, shots, problems };
+}
+
+test('a save is announced only when it is one: a ball that the goalkeeper touches and that goes in says nothing, and a real save is not kept waiting', () => {
+  // The visitor's match of the delivery check (seed 2541): the keeper touches the shot at 66.28 s,
+  // the goal is given at 66.45 s. The banner "ARRÊT !" came up between the two.
+  const visit = followSaves({ mode: 'match', category: 'F', difficulty: 'easy', halfSeconds: 120, seed: 2541 }, BOTS.casual(2541));
+  const conceded = visit.shots.find((x) => Math.abs(x.time - 66.28) < 0.02);
+  assert.ok(conceded, `the touch of 66.28 s is reported as a touch (${visit.shots.map((x) => x.time.toFixed(2)).join(' ')})`);
+  assert.ok(conceded.goal - conceded.touch === 10 && conceded.said < 0, `nothing says "save" for the goal of 66.45 s (${JSON.stringify(conceded)})`);
+
+  const runs = [visit];
+  for (const seed of [3, 7, 8, 12, 20]) {
+    runs.push(followSaves({ mode: 'match', category: seed % 2 ? 'F' : 'M', difficulty: 'normal', halfSeconds: 120, seed }, BOTS.alwaysShoot(seed)));
+    runs.push(followSaves({ mode: 'penalties', category: seed % 2 ? 'F' : 'M', difficulty: 'easy', seed }, PENALTY_BOTS.reader(seed)));
+    runs.push(followSaves({ mode: 'penalties', category: seed % 2 ? 'M' : 'F', difficulty: 'normal', seed: seed + 100 }, PENALTY_BOTS.mash(seed)));
+  }
+  let touched = 0;
+  let saves = 0;
+  let silent = 0;
+  let atOnce = 0;
+  let soon = 0;
+  let worst = 0;
+  let keeperChips = 0;
+  for (const run of runs) {
+    assert.deepEqual(run.problems, []);
+    let stood = 0;
+    for (const x of run.shots) {
+      touched++;
+      assert.ok(x.said >= 0 || x.goal >= 0, `a touched shot ends as a save or as a goal (${JSON.stringify(x)})`);
+      assert.ok(!(x.said >= 0 && x.goal >= 0), `a save was announced for a ball that ended in the goal (${JSON.stringify(x)})`);
+      if (x.goal >= 0) { silent++; continue; }
+      saves++;
+      stood++;
+      const wait = x.said - x.touch;
+      if (wait === 0) atOnce++;
+      if (wait <= 12) soon++;
+      worst = Math.max(worst, wait);
+    }
+    // The result card: only the saves that stood, for the teams and for the visitor.
+    const res = run.session.result();
+    const raw = run.session.latest.stats;
+    assert.equal(res.stats.teams[0].saves + res.stats.teams[1].saves, stood, 'team saves on the card = the saves that stood');
+    assert.ok(res.stats.user.saves <= raw.user.saves && res.stats.user.saves <= res.stats.teams[0].saves, 'the visitor\'s saves are among them');
+    if (res.mode === 'penalties') {
+      const kept = res.penalties.results[1].filter((scored) => !scored).length; // throws at the visitor's goal that stayed out
+      assert.ok(res.stats.user.saves <= kept, `the visitor keeps no more throws than stayed out (${res.stats.user.saves} of ${kept})`);
+      keeperChips += raw.user.saves - res.stats.user.saves;
+    }
+    assert.deepEqual(makeResult(run.session.latest).stats, raw, 'without the session the statistics are shown as they are');
+  }
+  assert.ok(touched > 150 && silent >= 8, `the sample has goals off the keeper (${silent} of ${touched})`);
+  assert.ok(keeperChips >= 1, 'and a throw that the visitor touched in goal without keeping it out');
+  // A real save is not kept waiting: known on the tick of the touch for three in four, within 0.2 s for nine in ten.
+  assert.ok(atOnce / saves > 0.7, `saves announced on the tick of the touch: ${atOnce} of ${saves}`);
+  assert.ok(soon / saves > 0.88, `saves announced within 0.2 s: ${soon} of ${saves}`);
+  assert.ok(worst <= 150, `the longest wait, for a ball that hangs in front of the line: ${worst} ticks`);
+});
+
+test('shotKeptOut: in hands, out of play, going away or past the post is a save; anything that may still cross the line between the posts is not', () => {
+  const snap = (ball, phase = PHASE.PLAY) => ({ ball: { holder: -1, ...ball }, match: { phase } });
+  const keeper = { x: 19.2, z: 0 };
+  assert.equal(shotKeptOut(snap({ x: 19, y: 1, z: 0, vx: -6, vy: 2, vz: 1 }), 1, keeper), true, 'parried back into the court');
+  assert.equal(shotKeptOut(snap({ x: 19, y: 1, z: 0, vx: 3, vy: 2, vz: 0.5, holder: 7 }), 1, keeper), true, 'held');
+  assert.equal(shotKeptOut(snap({ x: 19, y: 1, z: 0, vx: 3, vy: 2, vz: 0.5 }, PHASE.RESTART), 1, keeper), true, 'the referee has whistled');
+  assert.equal(shotKeptOut(snap({ x: 19.2, y: 1, z: 0.4, vx: 4, vy: 1, vz: 0.5 }), 1, keeper), false, 'deflected, still going in');
+  assert.equal(shotKeptOut(snap({ x: 18.8, y: 0.9, z: 0.2, vx: 3.2, vy: 6, vz: -2.5 }), 1, keeper), false, 'popped up in front of the line: it can drop under the bar');
+  assert.equal(shotKeptOut(snap({ x: 19.7, y: 1, z: 1.2, vx: 4, vy: 0, vz: 9 }), 1, keeper), true, 'about to pass the post');
+  assert.equal(shotKeptOut(snap({ x: 18.7, y: 1, z: 0.1, vx: 2.3, vy: 3, vz: -5.3 }), 1, keeper), false, 'going wide, but still on the goalkeeper: a second contact may send it in');
+  assert.equal(shotKeptOut(snap({ x: 18.7, y: 1, z: -1.4, vx: 2.3, vy: 3, vz: -5.3 }), 1, keeper), true, 'going wide and clear of the goalkeeper');
+  assert.equal(shotKeptOut(snap({ x: 20.2, y: 1, z: 0.5, vx: 3, vy: 0, vz: 0 }), 1, keeper), false, 'behind the line between the posts: the goal is about to be given');
+  assert.equal(shotKeptOut(snap({ x: 20.2, y: 2.6, z: 0.5, vx: 3, vy: 0, vz: 0 }), 1, keeper), true, 'over the bar');
+  assert.equal(shotKeptOut(snap({ x: -19.2, y: 1, z: 0.4, vx: -4, vy: 1, vz: 0.5 }), -1, { x: -19.3, z: 0 }), false, 'the same at the other goal');
+  assert.equal(shotKeptOut(snap({ x: -19, y: 1, z: 0, vx: 6, vy: 2, vz: 1 }), -1, { x: -19.3, z: 0 }), true);
+});
+
+/** Plays a match to its end; the goals that count for a replay and the replays that were offered. */
+function replaysOf(choice, extras = {}, onReplay = null) {
+  const s = createSession(choice, extras);
+  const goals = []; // { time, clock, team }
+  const replays = [];
+  let n = 0;
+  while (!s.finished && n++ < 60 * 900) {
+    for (const e of s.step(s.inputFromBot())) if (e.type === EVT.GOAL) goals.push({ time: s.time, clock: s.played, team: e.team });
+    const r = s.takeReplay();
+    if (!r) continue;
+    replays.push(r);
+    if (onReplay) onReplay(s, r, replays.length);
+  }
+  return { session: s, goals, replays };
+}
+
+test('replays are spaced out: the first goal of the visitor\'s team is always replayed, then a goal only when the replay before it was due 35 s of match time ago; the same in a demonstration', (t) => {
+  assert.equal(REPLAY_GAP, 35);
+  const counts = [];
+  for (const [seed, demo] of [[2541, false], [3, false], [8, false], [5, true]]) {
+    const choice = { mode: 'match', category: seed % 2 ? 'F' : 'M', difficulty: 'easy', halfSeconds: 120, seed, demo };
+    const bot = () => (demo ? null : BOTS.casual(seed));
+    // Every goal that can be replayed (its shot is on the tape): what the game did before.
+    const all = replaysOf(choice, { bot: bot(), replayGap: 0 });
+    const now = replaysOf(choice, { bot: bot() });
+    const mine = all.goals.filter((g) => demo || g.team === 0);
+    assert.deepEqual(now.goals, all.goals, 'the match itself is the same');
+    assert.ok(all.replays.length >= mine.length - 2 && all.replays.length >= 9, `without spacing nearly every goal is replayed (${all.replays.length} of ${mine.length})`);
+    for (const r of now.replays) assert.ok(demo || r.team === 0, 'only the visitor\'s goals');
+    // The rule, applied by hand to the goals that can be replayed.
+    const expected = [];
+    let last = -Infinity;
+    for (const r of all.replays) {
+      const clock = all.goals.find((g) => g.time === r.goalTime).clock;
+      assert.ok(Math.abs(clock - r.clock) < 1e-9, 'a replay is due at the reading of the clock at its goal (the clock is stopped)');
+      if (clock - last < REPLAY_GAP) continue;
+      expected.push(r.goalTime);
+      last = clock;
+    }
+    assert.deepEqual(now.replays.map((r) => r.goalTime), expected, `seed ${seed}: the replays are those of the rule`);
+    assert.equal(now.replays[0].goalTime, all.replays[0].goalTime, 'the first goal is replayed');
+    if (!demo) assert.equal(now.replays[0].goalTime, mine[0].time, 'and it is the first goal of the visitor\'s team');
+    for (let i = 1; i < now.replays.length; i++) assert.ok(now.replays[i].clock - now.replays[i - 1].clock >= REPLAY_GAP, 'at least 35 s of match time apart');
+    // The match clock, not the simulation's time: it stands still after a goal and at half-time.
+    const end = now.session;
+    assert.ok(Math.abs(end.played - 240) < 0.5 && end.time > end.played + 30, `the match clock ran 2 x 120 s (${end.played.toFixed(1)} s) in ${end.time.toFixed(0)} s of simulation`);
+    // (a demonstration between two computer teams can be a low-scoring match: ten goals here)
+    assert.ok(now.replays.length >= (demo ? 4 : 5) && now.replays.length <= 7, `seed ${seed}: ${now.replays.length} replays in a match of 2 x 120 s (5 to 7 expected) for ${mine.length} goals`);
+    counts.push(`${now.replays.length} of ${mine.length}${demo ? ' (demonstration)' : ''}`);
+  }
+  t.diagnostic(`replays per match on the default settings: ${counts.join(', ')}`);
+
+  // A replay that could not be shown (main.js gives it back) does not count: the next goal is replayed.
+  const choice = { mode: 'match', category: 'F', difficulty: 'easy', halfSeconds: 120, seed: 2541 };
+  const plain = replaysOf(choice, { bot: BOTS.casual(2541) });
+  const given = replaysOf(choice, { bot: BOTS.casual(2541) }, (s, r, n) => { if (n === 1) s.dropReplay(r); });
+  const mine = plain.goals.filter((g) => g.team === 0);
+  assert.ok(mine[1].clock - mine[0].clock < REPLAY_GAP, 'the second goal comes within 35 s of the first');
+  assert.notEqual(plain.replays[1].goalTime, mine[1].time, 'so it is not replayed');
+  assert.equal(given.replays[1].goalTime, mine[1].time, 'unless the first replay was not shown');
+  // dropReplay() without a replay (the fast-forward of the dev page calls it on every tick) changes nothing
+  const dropped = replaysOf(choice, { bot: BOTS.casual(2541) }, (s) => s.dropReplay());
+  assert.deepEqual(dropped.replays.map((r) => r.goalTime), plain.replays.map((r) => r.goalTime));
 });
 
 test('the same seed gives the same match, bots included', () => {

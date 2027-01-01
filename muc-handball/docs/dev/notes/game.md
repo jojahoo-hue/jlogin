@@ -237,3 +237,122 @@ verified; jeu-4 and jeu-5 NOT started. Plan: verify jeu-1 in browser pictures, t
   M seed 17: console clean (jeu2/rt-final.png). No em or en dash in my 39 files. No process left running (only defunct
   chrome-headless entries that were there before). Nothing in progress. Open requests: BODY owner, onProgress reports (n, n) before
   the manifest is read although its doc says the total is 0 until then (world.js followBytes works around it).
+
+## FINAL TOUCH-UP pass (started Jan 1 2027; closed list jeu-1..jeu-6; sim frozen) -- keep current
+Items in order: jeu-1 false "ARRÊT !" on a goal off the keeper (ui/hud-messages.js + sound/crowd/stats), jeu-2 replay seats
+(a) bound on the downward pitch, (b) bodies cut by the bottom edge, (c) no same seat twice in a row + tests in game.camera,
+jeu-3 replay spacing 35 s (session.js GOAL branch, test in game.logic), jeu-4 "PASSER" to the bottom right corner,
+jeu-5 fragile test 'a team that is abandoned...', jeu-6 camera.js reads PENALTY_VIEW from sim/penalties.js.
+Scratch for this pass: work/game/fin/. Status of each: TODO unless said otherwise below.
+- (start) reading code; nothing changed yet.
+- jeu-1 CODE + NODE TESTS DONE (browser look TODO). Reproduced: the banner is real but lasts the gap between the touch and the goal
+  (0.17 s on seed 2541, median 0.22 s, max 1.6 s over 240 matches) plus its 0.22 s fade, not 1.5 s (f-108 has no banner; the
+  reviewer's hudText lists hidden text). The crowd sound (cheer + 1.6 s applause, or groan) was also played for it.
+  Fix at one place, js/game/session.js step(): the sim's 'save' event (every keeper touch of a shot) becomes KEEPER_TOUCH
+  (constant in snapshots.js); the EVT.SAVE event (same fields + touched: true) is emitted on the tick shotKeptOut() says the ball
+  stays out (held / out of play / going away / past the post and clear of the keeper), never when the goal comes. Listeners
+  unchanged except audio/index.js (slap on KEEPER_TOUCH, crowd on SAVE). Result card: sim already takes team saves back in match
+  mode; in the shoot-out it does not (team and user.saves keep the conceded touch) -> session.result() = makeResult(latest, conceded).
+  Numbers (fin/savescan2.mjs, 240 matches/shoot-outs): 2013 touched shots, 195 went in -> nothing said; 1818 saves, 0 false,
+  76 % on the tick of the touch, 93 % within 0.2 s, p99 0.72 s. Variants tried are in fin/judge-variants*.log (predicting "over the
+  bar" or "wide" at once gives 2 to 8 false banners per 1820).
+  Tests: game.logic 'a save is announced only when it is one...' and 'shotKeptOut: ...'.
+  (jeu-1, later) shotKeptOut also waits when a ball comes back off the post onto the keeper's back (2 false banners in 600 fresh
+  matches before that). Final numbers, fin/savescan2-1-40.log + savescan2-41-140.log: 840 matches/shoot-outs, 7054 touched shots,
+  620 in (nothing said), 6434 saves, 0 false, 76 % on the tick, 91 to 93 % within 0.2 s, p99 0.7 s, max 2 s (ball hanging on the line).
+  Browser: fin/repro1.mjs (seed 2541, 66.28 s: keeperTouch, no banner, goal at 66.45). Audio untested in a browser (headless).
+- jeu-2 IN PROGRESS (camera.js). Findings: fin/pitch.mjs shows the visitor's replay #7 (behindAttackHigh) with the lens 82 deg down
+  and the shooter seen from 61 deg; cause = the "ball never lost" fit loop of replay() turning the camera onto a ball under the seat.
+  Plan: (a) REPLAY_STEEP clamp of the lens in replay() + judge.steep (sight line to the shooter) refused by the chooser;
+  (b) judge.edge = bodies cut by the bottom edge in the foreground, mild penalty; (c) chooseReplayCamera({previous}) = place of the
+  previous replay loses to any other place within REPLAY_NEARLY; main.js keeps G.lastSeat. Tests in game.camera (recorded goals).
+- jeu-2 CODE + NODE TESTS DONE (browser pictures partly looked at: fin/rp-5-*.jpg, rp-6-*.jpg; final look TODO with jeu-4).
+  camera.js: REPLAY_STEEP 45 (lens; replay() levelOut() after the damping and inside the "ball never lost" loop, whose turning
+  was the cause), REPLAY_STEEP_SHOOTER 35 (judge.steep = sight line to the shooter's chest up to the release; chooser: -1 and more),
+  replaySeats({runUp}) puts the two cranes (behindAttack, behindAttackHigh) behind the start of the run-up (they stood over it),
+  judge.edge (bodies in front of the shooter cut above the knees by the bottom edge, >= 10 % of the picture showing; weight 0.8
+  above 0.15), chooseReplayCamera({previous}) + seatPlace() + REPLAY_NEARLY {score .15, hidden .05}; result has .seats (all seats
+  with score, position, hidden). main.js G.lastSeat. Tests (game.camera 17/17): 'goal replays show people standing...',
+  'two goal replays in a row...', edge cases in 'the seat judge sees...', recorded-goals test now chooses in turn.
+  Numbers: recorded goals, shooter hidden 0.8 % of frames (0.5 % before this pass, 3 % allowed); same place twice in a row
+  8 -> 1 of 51. fin/pitch.mjs [visit|demo|all] prints per-replay steepness / edge / same place; DETAIL=<goal time> lists all seats.
+- jeu-3 CODE DONE in session.js (REPLAY_GAP 35 s on the MATCH CLOCK `played`, extras.replayGap for tests, dropReplay(taken) gives
+  the slot back when main.js could not start the replay). fin/replaycount.mjs: casual easy 2x120 s -> 5 to 7 replays (12 seeds:
+  6 6 6 7 6 6 6 6 5 6 6 6); with the simulation's own time instead of the clock it was 6 to 9. Unit test TODO, browser count TODO.
+
+### SUCCESSOR picked up the FINAL TOUCH-UP pass at 17:45 UTC (predecessor cut off ~16:07 in jeu-4). Scratch: work/game/fin2/.
+State found (17:46): game.logic + game.camera Node tests 35/35 green with the predecessor's changes. In the files beyond his notes:
+jeu-3 unit test written ('replays are spaced out...', green), jeu-4 STARTED (css/game.css .mh-skip bottom right, dom.js fallback,
+touch.js 300 ms guard; pictures fin/skip-*.png, NOT judged, no test). jeu-5, jeu-6 NOT started.
+New inputs for jeu-2 from the lead: film-maker's seat distribution at 1280x720 (steep high seats = most replays; side-on seats should
+win when they show the shot; END of replay counts as much as the opening), venue engineer: lowSide one very large body at the edge,
+behindAttack(+High) hard swing in the first frames (lens starting at 60 deg).
+Plan: verify jeu-1 in browser, redo jeu-2 measurement (distribution at both sizes), jeu-3 browser count, jeu-4, jeu-5, jeu-6.
+- (successor, 18:20) jeu-2 REWORKED in camera.js after measuring (fin2/dist.mjs = first-goal seat over seeds 1-300 at 1280x720 and 844x390
+  + what the real camera does from it over the WHOLE replay; fin2/why.mjs = per-seat penalties; fin2/demo2.mjs = venue engineer's case;
+  fin2/sheet.mjs = browser contact sheet of the nth replay of a seed from named seats). Found with the predecessor's state:
+  behindGoalTop 178/300 at both sizes, ending with the lens at 45 deg (its clamp) and the ball seen from 64 deg above = the film-maker's complaint.
+  Changes: ONE bound REPLAY_STEEP = 35 (REPLAY_STEEP_SHOOTER removed): lens axis (replay() levelOut) and judge.steep = sight line to the
+  ball on EVERY picture + to the shooter's chest up to the release; a seat over the bound loses REFUSED = 10 (taken only if all break it).
+  The 3 behind-goal seats always break it (anchor 3.5 m behind the goal line, ball ends in the net under them): kept in the list, last.
+  Bases re-ranked side-on first (platform 1.0, touchLineHigh/seaLineHigh .95, touchLine/seaLine .94, highSide .92, corners .9/.87,
+  lowSide .88, cranes .85/.84, behind goal .8/.78). Crane run-up now counts the ball too, slope from the floor. judge.giant (a body
+  taller than the picture) costs up to 1.2. REPLAY_NEARLY.score 0.15 -> 0.2. seats[] entries carry view/sunDeg/nearest.
+  Now: first goal 1280x720 platform 238, seaLineHigh 40, behindAttackHigh 6, corners 13, ...; 844x390 platform 232, seaLineHigh 49.
+  All replays of 30 matches (176): platform 69-73, seaLineHigh 30-36, behindAttackHigh 30, corners ~28; worst lens 32 deg, worst sight 34.
+  Venue findings: swing at the cranes cured (old place: lens first 52 deg, 36 % of the lens per frame; now 33 deg, 3 %); lowSide is
+  refused by the judge (score -4 to -5 on his two replays; giant 1.00).
+  TODO jeu-2: update tests/game.camera.test.mjs (they still import REPLAY_STEEP_SHOOTER -> currently broken), sheets at both sizes, main.js unchanged.
+
+### 19:10 UTC successor, state after jeu-2 / jeu-1 / jeu-3 browser checks
+- jeu-2 tests DONE: tests/game.camera.test.mjs rewritten for the single bound REPLAY_STEEP = 35 (17/17 pass at 18:50; rerun after
+  the last assertion still to do). Sheets looked at 640x360, 1280x720, 844x390 (fin2/D1.jpg D2.jpg P1.jpg P2.jpg): every seat
+  chosen often reads as TV first to last picture. The "wide first picture with tiny players" was an artefact of
+  window.__game.render() (js/game/debug.js aimed the replay camera at the LIVE ball): fixed in debug.js (render() now uses the
+  taped ball during a replay). Not a visitor bug.
+- jeu-3 browser count (default F easy 2x120, casual bot, fin2/chosen.mjs seed 99 ...): seeds 2541/1/2/3 -> 6, 5, 7, 6 replays,
+  console clean. Live celebration of a goal without replay looked at (fin2/live.mjs, live-2541-2.jpg): "BUT !" splash with
+  team, number, position, speed for 1.8 s, scorers arms up, camera stays on the goal, then throw-off caption. Complete.
+- jeu-1 browser (fin2/banner.mjs, banner.jpg): seed 2541, 66.28 keeperTouch -> no banner, no crowd bump; 66.45 goal -> BUT
+  splash. Real saves (117.87 touch -> 118.32 save when the ball passed over; 136.07 -> 136.47): "Arrêt !" banner.
+  FOUND AND FIXED: the goalkeeper-throw banner ("Renvoi") replaced "Arrêt !" three pictures after it appeared whenever the
+  save was known on the tick the ball went out (the late-known saves). js/game/ui/hud-messages.js: the save banner now awaits
+  the restart (awaitsRestart: !held, team), the throw is appended as a chip, the team chip is not repeated.
+  Test: tests/ui.browser.test.mjs 'a save keeps its banner when the referee gives the throw a moment later...'.
+- NOTE: the browser match and the Node match of the same seed diverge from tick ~1866 (last float digits, Math functions):
+  browser times of events are not Node times. Not a bug, but do not expect Node event times in the page.
+- STILL TO DO: jeu-2 (b) written decision + mutation checks; jeu-4 judge + test; jeu-5; jeu-6; whole suite; final match.
+
+### 19:55 UTC successor
+- jeu-2 DONE. Final distribution (fin2/dist-first-final.txt, dist-all-final.txt): first goal seeds 1-300: 1280x720 platform 238,
+  seaLineHigh 40, behindAttackHigh 6, corners 13, others 3; 844x390 platform 232, seaLineHigh 49, behindAttackHigh 7...
+  All replays of 30 matches (176): 1280x720 platform 69, seaLineHigh 30, behindAttackHigh 30, cornerStandHigh 10,
+  cornerSeaHigh 9, seaLine 8, cornerSea 7, touchLineHigh 5, behindAttack 3, highSide 3, cornerStand 2; worst sight 34 deg.
+  (b) decided: backs cut by the bottom edge are counted apart (`edge`, weight 0.8 above 0.15, tests at the seat-judge test),
+  not inside "shooter hidden"; added `giant` (a body taller than the picture) with a real-goal test (demo F seed 23, 301.1 s).
+  Mutation checks on a scratch copy (fin2/mut): refusal off, previous rule off, giant penalty off, levelOut off, bound 45,
+  crane at its former place: each turns at least one camera test red.
+- jeu-4 DONE: CSS of the predecessor kept (bottom right, safe areas through --mh-sr/--mh-sb, 46 px high). Tests added:
+  tests/ui.browser.test.mjs '"Passer" sits in the bottom right corner at every size...' (844x390, 667x375, 568x320, 1280x720;
+  simulated safe areas 47/21 px; press, corners, 300 ms guard, Enter, focus) and tests/game.browser.test.mjs '"Passer" in the
+  real game...' (1280x720 keyboard+mouse, 667x375 touch; fly-over and replay; HUD hidden so no tip/keys can collide).
+- NEXT: jeu-5 (fragile abandon test), jeu-6 (PENALTY_VIEW), whole suite, final match, report.
+
+### 18:31 UTC (real clock; the "19:10" and "19:55" headings above were guesses, about 17:50 and 18:20) successor
+- jeu-5 DONE: tests/game.browser.test.mjs 'a team that is abandoned...' rewritten on the ORDER of network events (asked /
+  received / failed, as the browser reports them) instead of an exact list of aborted files. Reproduced the failure first
+  (1 of 3 runs beside three Node match loops: skins and f-rig.bin aborted in flight). New version: 5 of 5 green beside the
+  same load (load average 7 to 9 on 4 cores), 3 of those runs had 4 or 5 files in flight. Load script: fin2/load.mjs.
+- jeu-6 DONE: js/game/camera.js imports PENALTY_VIEW from ./sim/penalties.js (header comment updated), penalty() reads it;
+  tests/game.camera.test.mjs '7 m cameras' asserts the camera stands there for both roles.
+- NEXT: module tests, whole suite, short automatic match, dash scan, report.
+
+### 18:51 UTC successor: ALL SIX ITEMS DONE
+- Whole suite after the last code edit of camera.js / tests: node --test tests/*.test.mjs = 261 pass, 0 fail (579 s, machine
+  shared). Afterwards one more edit (hud-messages.js: the save banner does not await a restart in a shoot-out), then
+  tests/ui.*.test.mjs 21/21 and four game.browser tests (two whole automatic matches low/high tier, touch controls, "Passer")
+  green, and a whole automatic match at 844x390 low tier (fin2/chosen.mjs 2541 99): 5 replays, console clean.
+- No em or en dash in my files (38 scanned). No process left running. Scratch copies fin2/mut and fin2/site-nearly removed.
+- Not sure about / weaknesses: see the report (platform takes ~79 % of FIRST goals; shooter partly hidden 7 % (share
+  measure) from the side-on seats; behind-goal seats never chosen at this venue; audio not heard; Node and browser matches
+  of one seed diverge after ~1866 ticks).

@@ -55,7 +55,14 @@ export function installDebug(G, api) {
     start(choice) { G.state = 'menu'; return api.startMatch(choice || {}); },
     menu() { api.toMenu(); },
     /** Draws the current state again (after a resize or a camera change). */
-    render() { if (G.director) G.director.update(0, G.session ? { ball: (G.shown || G.session.latest).ball } : {}); api.draw(0); },
+    render() {
+      if (G.director) {
+        // (a replay looks at the ball of its tape, not at the live one, which lies in the net)
+        const taped = G.replay ? G.tape.ballAt(G.replay.clock.time) : null;
+        G.director.update(0, taped ? { subject: taped, ball: taped } : G.session ? { ball: (G.shown || G.session.latest).ball } : {});
+      }
+      api.draw(0);
+    },
     info() {
       const s = G.session;
       const m = s ? s.latest.match : null;

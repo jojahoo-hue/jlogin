@@ -29,7 +29,7 @@ export function createStances(ctx, sampler, loco) {
   const dejected = sampler.clip('dejected');
   const Qc = new Float64Array(NB * 4), hipC = new Float64Array(3);
   const inp = { phase: 0, vx: 0, vz: 0, period: 0, low: 0, double: false, ready: 0 };
-  const state = { dive: 1, foot: false, land: new Float64Array(2), lowS: new Float64Array(2), readyS: new Float64Array(2) };
+  const state = { dive: 1, foot: false, threw: false, land: new Float64Array(2), lowS: new Float64Array(2), readyS: new Float64Array(2) };
 
   const refresh = (ps) => fk(rig, ps.Q, ps.hip, ps.P);
   // Ankle relative to the hip joint of that leg (metres for the 1.80 m body), knee towards the pole offset.
@@ -89,7 +89,8 @@ export function createStances(ctx, sampler, loco) {
       const kick = smooth(clamp01(ctx.throwS * 0.38 + ctx.throwF * 0.9));
       const land = Math.max(down, smooth(ctx.throwF * 1.3));
       const L0 = LEG / k;
-      setTrunk(pose, 0, 0.04 + 0.22 * land, 0, 0.5);
+      // (the trunk of a jump shot is the arm layer's: here only the little the legs coming down take it forwards)
+      setTrunk(pose, 0, 0.04 + 0.08 * land, 0, 0.5);
       hip[0] = 0; hip[1] = H * 0.985; hip[2] = 0.02 * k;
       fk(rig, Q, hip, P);
       leg(pose, O, -ctx.tx * 0.02, L0 * lerp(lerp(-0.94, -0.86, kick), -0.965, land), lerp(lerp(-0.2 * rise, -0.36, kick), 0.14, land),
@@ -109,7 +110,13 @@ export function createStances(ctx, sampler, loco) {
         const fwd = side === rig.L ? 0.06 : -0.05;
         leg(pose, side, -side.sx * 0.025, -LEG / k * (0.975 - soft), fwd * (1 - down) + 0.04, 0, -0.2, 1, side.sx * 0.1, lerp(0.7, 0.12, down));
       }
-      if (p.arm === 'free') {
+      if (p.arm === 'free' && state.threw) {
+        // The end of a jump shot: the arms come down beside the body for the landing, the hand of the throw from
+        // in front of the other hip. (The arms of a plain jump, elbows out and hands at the chest, showed for the
+        // last tenth of a second of the flight.)
+        arm(pose, T, ctx.tx * 0.02, -0.46, 0.15, ctx.tx * 0.3, -0.7, -0.7);
+        arm(pose, O, -ctx.tx * 0.14, -0.4, 0.12, -ctx.tx * 0.5, -0.4, -0.6);
+      } else if (p.arm === 'free') {
         for (const side of [rig.L, rig.R]) { arm(pose, side, side.sx * 0.2, -0.3, 0.18, side.sx * 0.6, -0.4, -0.5); }
       }
     }
@@ -292,6 +299,8 @@ export function createStances(ctx, sampler, loco) {
       if (ctx.stanceChanged) state.dive = lat >= 0 ? 1 : -1;
       state.foot = p.arm === 'reach' && ctx.aim[1] < 0.8 * k && !(p.vy > 0.5);
     }
+    // (a jump in which the ball was thrown ends as a jump shot does, see jump())
+    if (st !== 'jump') state.threw = false; else if (p.arm === 'throw') state.threw = true;
     if (st === 'jump') jump();
     else if (st === 'dive') dive();
     else if (st === 'down') down();

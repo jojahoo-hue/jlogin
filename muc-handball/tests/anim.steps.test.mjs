@@ -158,8 +158,99 @@ test('in matches (AI and the user bots) no foot and no hand is put somewhere els
   assert.ok(worst.hand[0] < MAX_HAND_STEP, `${worst.hand[1]}: a hand is put ${worst.hand[0].toFixed(2)} m from where its motion had it going`);
   // As found: one ankle in 390 athlete-frames was moved by more than 0.25 m in a frame; today one in 25 000.
   assert.ok(over.foot < frames / 5000, `${over.foot} ankles in ${frames} athlete-frames are more than 0.25 m from where their motion had them going`);
+  // (one in 11 500 until a foot that had just been given a new place kept its guard for the next frame: one in 16 800)
+  assert.ok(over.foot < frames / 14000, `${over.foot} ankles in ${frames} athlete-frames are more than 0.25 m from where their motion had them going`);
   // Hands: one in 9 000 athlete-frames was moved by more than 0.5 m in a frame; today one in 77 000 (10 in these
   // matches). What is left: the helping hand of a keeper who takes the ball in a dive (0.87 m, the elbow changes
   // side), a ball caught at full stretch that becomes a carry (0.6 m), arms raised at the edge of their reach.
   assert.ok(over.hand < frames / 30000, `${over.hand} hands in ${frames} athlete-frames are more than 0.5 m from where their motion had them going`);
+});
+
+test('a foot that was given a new place in one frame is not given another in the next: a defender whose side steps become a run', () => {
+  // (M, alwaysPass bot, hard, seed 517, player 12 at 11.2 s: the left foot was 40 cm away in one frame)
+  const match = createMatch({ seed: 517, userTeam: 0, halfSeconds: 60, category: 'M', difficulty: 'hard' });
+  const bot = BOTS.alwaysPass();
+  const athlete = makeAthlete(match.roster[12], 'M');
+  const W = [0, 0, 0], a = new Float64Array(6), b = new Float64Array(6);
+  let snap = match.snapshot(), n = 0, slow = 0;
+  for (let tick = 0; snap.time < 12; tick++) {
+    match.step(bot(snap, tick));
+    snap = match.snapshot();
+    const p = snap.players[12];
+    athlete.update(p, snap.ball, DT);
+    const P = athlete.anim.P;
+    for (let c = 0; c < 2; c++) {
+      const j = c ? J.FOOT_R : J.FOOT_L, o = c * 3;
+      toWorld(athlete.anim, P[j * 3], P[j * 3 + 1], P[j * 3 + 2], W);
+      if (n >= 2 && snap.time > 10.5 && Math.hypot(p.vx, p.vz) < 2.5) {
+        const d = Math.hypot(W[0] - 2 * a[o] + b[o], W[1] - 2 * a[o + 1] + b[o + 1], W[2] - 2 * a[o + 2] + b[o + 2]);
+        assert.ok(d < 0.2, `t=${snap.time.toFixed(2)}, ${p.stance}, ${Math.hypot(p.vx, p.vz).toFixed(1)} m/s: an ankle is put ${d.toFixed(2)} m from where its motion had it going`);
+        slow++;
+      }
+      b[o] = a[o]; b[o + 1] = a[o + 1]; b[o + 2] = a[o + 2];
+      a[o] = W[0]; a[o + 1] = W[1]; a[o + 2] = W[2];
+    }
+    n++;
+  }
+  assert.ok(slow > 60, 'the player walks or stands in the seconds looked at');
+});
+
+test('the hips of a passer who straightens up are not taken to their place in one frame: the tight hold of the hand on the ball is for the fast throws', () => {
+  // (M, AI against AI, normal, seed 33, player 12 at 90.2 s and player 5 at 5.88 s: a push pass as the player
+  // stops and rises. The hand may lag 2 cm behind a ball that slow; held to 4 mm, as in an over-arm throw, the
+  // hold took the whole body to where the filter had not let it go yet: the hips 8 cm in a frame.)
+  for (const [id, from, to] of [[5, 5.6, 6.1], [12, 89.9, 90.5]]) {
+    const match = createMatch({ seed: 33, userTeam: -1, halfSeconds: 60, category: 'M', difficulty: 'normal' });
+    const athlete = makeAthlete(match.roster[id], 'M');
+    const k = athlete.anim.rig.scale;
+    let snap = match.snapshot(), a = null, b = null, pushes = 0;
+    while (snap.time < to) {
+      match.step();
+      snap = match.snapshot();
+      const p = snap.players[id];
+      athlete.update(p, snap.ball, DT);
+      const h = [athlete.anim.pelvis[0] / k, athlete.anim.pelvis[1] / k, athlete.anim.pelvis[2] / k];
+      if (snap.time > from && a && b) {
+        const d = Math.hypot(h[0] - 2 * a[0] + b[0], h[1] - 2 * a[1] + b[1], h[2] - 2 * a[2] + b[2]);
+        assert.ok(d < 0.05, `player ${id} t=${snap.time.toFixed(2)}, ${p.arm}/${p.throwKind}: the hips are ${(d * 100).toFixed(1)} cm from where their motion had them going`);
+        if (p.arm === 'throw' && p.throwKind === 'push') pushes++;
+      }
+      b = a; a = h;
+    }
+    assert.ok(pushes > 8, `player ${id} makes a push pass in the seconds looked at`);
+  }
+});
+
+test('the far foot of a blocker on the move is drawn in under the body, not put there in one frame', () => {
+  // (The back foot of a body that rises onto the front leg is dragged along as far as the leg needs. With the
+  // arms up in a block and the body moving, that was the whole way at once, the frame the other foot stopped
+  // asking the hips to stay low: 45 cm, 40 cm and 36 cm in these three.)
+  const cases = [['F', 'idle', 140, 'easy', 6, 36.0, 36.4], ['F', 'random', 322, 'hard', 10, 3.0, 3.4], ['M', 'random', 543, 'normal', 3, 54.3, 54.7]];
+  for (const [category, botName, seed, difficulty, id, from, to] of cases) {
+    const match = createMatch({ seed, userTeam: 0, halfSeconds: 60, category, difficulty });
+    const bot = botName === 'random' ? BOTS.random(seed) : BOTS[botName]();
+    const athlete = makeAthlete(match.roster[id], category);
+    const W = [0, 0, 0], a = new Float64Array(6), b = new Float64Array(6);
+    let snap = match.snapshot(), n = 0, blocks = 0;
+    for (let tick = 0; snap.time < to; tick++) {
+      match.step(bot(snap, tick));
+      snap = match.snapshot();
+      const p = snap.players[id];
+      athlete.update(p, snap.ball, DT);
+      const P = athlete.anim.P;
+      for (let c = 0; c < 2; c++) {
+        const j = c ? J.FOOT_R : J.FOOT_L, o = c * 3;
+        toWorld(athlete.anim, P[j * 3], P[j * 3 + 1], P[j * 3 + 2], W);
+        if (n >= 2 && snap.time > from) {
+          const d = Math.hypot(W[0] - 2 * a[o] + b[o], W[1] - 2 * a[o + 1] + b[o + 1], W[2] - 2 * a[o + 2] + b[o + 2]);
+          assert.ok(d < 0.2, `${category} ${botName} ${seed}, player ${id}, t=${snap.time.toFixed(2)}, ${p.stance}/${p.arm}, ${Math.hypot(p.vx, p.vz).toFixed(1)} m/s: an ankle is put ${d.toFixed(2)} m from where its motion had it going`);
+        }
+        b[o] = a[o]; b[o + 1] = a[o + 1]; b[o + 2] = a[o + 2];
+        a[o] = W[0]; a[o + 1] = W[1]; a[o + 2] = W[2];
+      }
+      if (snap.time > from && p.arm === 'block' && Math.hypot(p.vx, p.vz) > 1.4) blocks++;
+      n++;
+    }
+    assert.ok(blocks > 6, `${category} ${botName} ${seed}: player ${id} blocks on the move in the seconds looked at`);
+  }
 });

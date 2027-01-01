@@ -1,0 +1,86 @@
+{
+  "status": "partial",
+  "summary": "tir-1 to tir-4 are fixed and live in SITE, and the blocker's-foot half of the optional tir-5 is too; the other half of tir-5 (hips jumping 11 cm when a ball caught at full stretch becomes a carry) is reproduced and explained but not fixed. That open half is the only reason the status is \"partial\".\n\nChecks on the final code:\n- Whole suite `node --test tests/*.test.mjs` in SITE: 268 tests, 268 pass, 0 fail. Animation tests alone: 40/40.\n- Two short automatic matches in `dev/game.html` at quality=high (M seed 33 to 26 s, F seed 21 to 77.5 s) and four goal replays (F21, M33, F7, M11): console clean every time, no errors, no three.js warnings.\n- Nothing under `SITE/js/game/sim/` changed. `index.js` and `dev/athlete.html` were not touched. No git, no process left running.\n\nOne regression of my own, found and fixed before the end: the tight palm hold I added for tir-1 also applied to push passes and popped a passer's hips up to 8 cm in one frame. It now applies only to over-arm and side-arm throws, with a test.\n\nFinal pictures are rendered from the final SITE code into /tmp/claude-0/s/147725518373/scratchpad/work/anim/ : the nine existing `final-*.png` plus `final-gkThrow.png` and `final-longPass.png` (each: side sheet over three-quarters sheet).\n\n**Does the whole throw now read as one movement to a handball player?** Yes, with reservations. On the sheets and the match stills, the jump shot and the three floor throws each go through run or stride, ball cocked behind the head with the other arm pointing, hips leading, trunk bowing under the ball, elbow leading, whip, release in front of the head, arm down and across, and a landing on legs that give. The reservations:\n- The give in the legs at landing is modest.\n- Male bodies lean 33 to 35 degrees to the off side at release, and the right-handed man's jump-shot elbow is still bent 37 degrees; both come from the release point fixed by the frozen simulation.\n- The wrist still waits about 0.08 s under the ball at the top because the held ball waits there.\n- After a floor throw the body holds its forward lean with arms hanging until the simulation ends the state.\n- In a crowd (M seed 11 replay) whole bodies still overlap where the simulation puts them together.\n\nWorth remembering (learned in this session's code reading, nothing from memory): in `settle.js` and `arms.js`, a hand that must be on the ball can move the hips the whole way in one frame, which is the source of the hip pops; the held ball's release point is fixed relative to the player by the simulation, which limits how straight a long arm can be at release. No fact in this report came from memory.",
+  "results": [
+    {
+      "id": "tir-1",
+      "verdict": "fixed",
+      "evidence": "Reproduced first: after the release the trunk went to 55 deg forward, the chest 69 deg past square, the head 29 to 41 deg down, and the hand braked then sped up again. Changed: follow-through arc and trunk bounds (upper.js), look lock on the goal and landing (animator.js), elbow carried along the throw line (arms.js), IK fold guard (ik.js), jump trunk and arms after the throw (stances.js). Measured now: trunk at most 35 to 39 deg in the jump shot and 32 to 33 in the set shot; chest at most 47 deg past square; head on the aim until landing; hand speed falls steadily after release; palm 0.3 to 0.4 cm from the ball. Four tests added to tests/anim.throw.test.mjs (trunk after release, straight arm and palm, landing, one-sweep follow-through); the existing assertions are unchanged and pass. Stills of four goal replays on the final code, high tier, camera on the shooter (F21, M33, F7, M11, first goal of each; /tmp/claude-0/s/147725518373/scratchpad/work/anim/replay-final-*.jpg): trunk about 30 deg forward, head up, arm down, landing on bent legs then upright; console clean in all four. Nine earlier replay runs on the tir-1 code showed the same."
+    },
+    {
+      "id": "tir-2",
+      "verdict": "fixed",
+      "evidence": "Reproduced: M, alwaysShoot, easy, seed 452, t = 27.20, player 7: lowest foot went from 0.07 to 0.52 m while grounded. Cause: the feet let go of the floor at the end of a leg save on the run, and the foot velocity guard had a hole. Fixed in animator.js (feet keep their floor place; guard stays armed). Over 36 other matches (4.5 million athlete-frames), start of this pass to final code: floating frames 16 to 1; worst lift 0.525 to 0.288 m; foot steps over 0.1 / 0.15 / 0.25 m 68960 / 17215 / 450 to 54514 / 12442 / 199; hand steps over 0.25 / 0.5 m 1988 / 57 to 1926 / 57, so the gain on hands is kept. Tests: tests/anim.ground.test.mjs (the keeper of that seed stays on the floor), tests/anim.steps.test.mjs (tighter foot count, seed 517 foot test). The one floating frame left (F random hard seed 322, t = 24.27, keeper getting up from a dive, 0.29 m) was already there before this pass."
+    },
+    {
+      "id": "tir-3",
+      "verdict": "fixed",
+      "evidence": "Reproduced: same pose from 0.98 to 1.18 s, other arm still 5 to 6 frames, hips forward only 2 to 3.4 cm and not opening before the swing, trunk line deepening 0 to 2 deg. Changed in upper.js: the body starts loading 0.08 s into the wind-up, hips travel forward and open, the trunk bows in the plane of the throw and lets go into the whip, longer stride, other arm pulls through; in animator.js the blend that held the last pose at wind-up to swing is removed. Measured now on all four bodies: hips forward 3.8 to 5.1 cm and opening 4 to 9 deg before the swing, 13 to 14 cm by mid-swing, 17 to 18 cm at release; trunk line 11 to 24 deg back at its deepest (4.4 to 13 deg deeper than with the ball up), let go by the release; no part keeps its shape for more than 2 frames (0.033 s). Elbow at release in the set shot: 7 / 21 / 4 / 18 deg (F right, M left, F left, M right), from 37 to 53 on the male bodies originally; palm 0.3 to 0.4 cm off the ball, from up to 1.3 cm. New test in tests/anim.throw.test.mjs (\"while the ball waits the body does not\") fails on the code from the start of this pass. Not closed: the wrist itself stays about 5 frames under the waiting ball (its path is the frozen simulation's), and the right-handed man's jump-shot elbow is still 37 deg. Sheets: final-setShot.png and /tmp/claude-0/s/147725518373/scratchpad/work/anim/ft/r3/."
+    },
+    {
+      "id": "tir-4",
+      "verdict": "fixed",
+      "evidence": "Sheets rendered, side over three quarters, 14 steps of 0.055 s: final-gkThrow.png (male right-handed keeper, running) and final-longPass.png (female right-handed back, standing). They use two scripted dev demos I added (anim/dev/demos.js, not loaded by the game) timed from real matches: wind-up 0.23 s, release 0.18 s into the swing, 13 to 15 m flat throws. Match stills at quality=high, console clean: keeper throw F seed 21 (t = 9.58, 14.2 m), keeper throw M seed 33 (15.8 m; shot again on the final code as match-gkThrow-M33-final.jpg), long pass by the centre back F seed 21 (t = 76.78, 11.6 m). What did not read as a throw was the standing long pass: wrist only 5 cm in front of the shoulder and elbow 56 deg at release on male bodies. Fixed by giving the hips the same travel standing as walking. Release elbows now 4 / 11 / 5 / 16 deg (keeper throw) and 27 / 10 / 23 / 7 (long pass). Two tests added to tests/anim.throw.test.mjs, one per throw, passing for all four bodies: stride onto the opposite foot, arm cocked behind the head, hips then elbow leading, hand over 9 m/s and elbow under 40 deg at release, hand down and across after."
+    },
+    {
+      "id": "tir-5",
+      "verdict": "deferred",
+      "evidence": "Half done. FIXED and live, the blocker's planted foot: reproduced in three matches (F idle easy seed 140 player 6 t = 36.25; F random hard seed 322 player 10 t = 3.23; M random normal seed 543 player 3 t = 54.55): a foot on the floor jumped 45, 40 and 36 cm in one frame. Cause: with the arms up, animator.js dragBackFoot pulls the back foot as far as the leg needs, is skipped while the other foot holds the hips low, then applies the whole distance at once. It is now limited to the body's speed plus 3 m/s. Those three cases: 10 to 14 cm. Over 36 matches: foot steps over 0.25 m 246 to 199, of which blockers 45 to 1; floating frames and hand counts unchanged. New test in tests/anim.steps.test.mjs fails without the fix (0.45 m). NOT FIXED, the hips at a full-stretch catch: reproduced (F, AI, normal, seed 101, player 5, t = 123.117: hips 0.893 to 1.002 m in one frame). Cause: when the catch becomes a carry the hand is attached at once and arms.js assist moves the hips up to 0.3 m in that frame to reach the ball (here 12.9 cm up, 6.7 cm forward). A rate limit there (kept at /tmp/claude-0/s/147725518373/scratchpad/work/anim/ft/w-arms.tir5.js) cut the step to 6.4 cm with the palm still on the ball and all animation tests green, but the player then sank 11 cm deeper (hips 0.64 m against 0.75) as she started to run from the wide stance, so I did not ship it. It needs the foot placement at the start of a run looked at together."
+    }
+  ],
+  "files": [
+    "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/upper.js",
+    "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/animator.js",
+    "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/arms.js",
+    "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/ik.js",
+    "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/settle.js",
+    "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/stances.js",
+    "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/studio.js",
+    "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/dev/harness.js",
+    "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/dev/demos.js",
+    "/home/user/jlogin/muc-handball/tests/anim.throw.test.mjs",
+    "/home/user/jlogin/muc-handball/tests/anim.ground.test.mjs",
+    "/home/user/jlogin/muc-handball/tests/anim.steps.test.mjs",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/NOTES.md",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-run.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-jumpShot.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-jumpShot-front.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-jumpShot-three.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-jumpShot-release.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-setShot.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-pass.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-catch.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-gkDive.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-gkThrow.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-longPass.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/match-gkThrow-F21.jpg",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/match-gkThrow-M33.jpg",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/match-gkThrow-M33-final.jpg",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/match-longPass-F21.jpg",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/replay-final-F21.jpg",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/replay-final-M33.jpg",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/replay-final-F7.jpg",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/replay-final-M11.jpg",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/ft/logs/suite-final3.log",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/ft/logs/scan36b-w6.log",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/ft/w-arms.tir5.js"
+  ],
+  "requests": [
+    "Not for this pass (simulation frozen), for the owner of SITE/js/game/sim/body.js: the held ball's release point is fixed relative to the player. For long-armed (male) bodies this forces a 33 to 35 deg lean to the off side at release and leaves the right-handed man's jump-shot elbow bent 37 deg. A release point that scales with arm length would close both.",
+    "Not for this pass, same owner: the held ball waits about 0.08 s at the cocked point before the swing, so the wrist waits there too while the rest of the body now moves. A ball path that keeps drifting back during that wait would remove the last still part.",
+    "Not for this pass, same owner (carried over from my earlier notes, not re-checked in this pass): the block restarts its colliders from the ready position at take-off (defend/block, one tick of defend/free, then jump/block), which makes the blocker's hands dip."
+  ],
+  "weaknesses": [
+    "tir-5 is half done: the hips still jump 11 cm in the frame a ball caught at full stretch becomes a carry (F, AI, normal, seed 101, player 5, t = 123.12). My candidate fix traded it for a deeper sink at the start of the run, so it is not shipped.",
+    "The tight palm hold I added for tir-1 also caught push passes and popped a passer's hips up to 8 cm in a frame. I found it late, while scanning for tir-5, and fixed it (settle.js, with a test); it was live in SITE for part of this pass.",
+    "The goal-replay check on the final code is four replays, the first goal of four matches. The nine replays checked right after tir-1 were on earlier code and were not all repeated.",
+    "In the M seed 11 replay four players bunch up and overlap around the landing. The fold into the defender is gone, but the animator does not know about neighbours and the simulation puts them together.",
+    "Male bodies lean 33 to 35 deg to the off side at release and the right-handed man's jump-shot elbow is 37 deg (target was a straight arm). Long-pass elbows are 23 to 27 deg on the right-handed bodies. All are bounded by the frozen release point.",
+    "After a floor throw the body holds a forward lean of about 30 deg with the arms hanging until the simulation ends the throw state. It reads as a pause, not a recovery step.",
+    "The give in the legs at landing after a jump shot is modest. It reads as a landing on the sheets but it is not a deep absorb.",
+    "Still present over 36 matches: one floating frame (keeper getting up from a dive, 0.29 m), 199 foot steps over 0.25 m (159 of them in plain running) and 57 hand steps over 0.5 m (mostly catches).",
+    "The blocker's-foot fix leaves second differences of 10 to 14 cm in the three reproduced cases: a quick gather step instead of a teleport, not a smooth one.",
+    "The keeper-throw and long-pass demos are my own scripted approximations of what the simulation does in matches (timings measured from real matches). The frozen sim/demo.js has no such demo, so the two sheets show the animator on my script; the match stills are the real thing.",
+    "Two headings in NOTES.md (\"19:55\" and \"20:45\") carry estimated times that are off by about two hours; the later entries use the real clock."
+  ]
+}
