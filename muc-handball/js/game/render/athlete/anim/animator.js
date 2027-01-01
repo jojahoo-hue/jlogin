@@ -91,7 +91,7 @@ export function createAnimator(rig, sampler, opts = {}) {
   // Look-at: yaw, pitch (chest space) and weight, each with a velocity.
   const lookS = new Float64Array(6);
   // Safety net against pops (see smooth.js) and the constraints it must not undo.
-  const mk = () => ({ on: false, live: false, w: 0, R: 0.09, c: new Float64Array(3), g: new Float64Array(3), f: new Float64Array(3), gs: new Float64Array(3), fs: new Float64Array(3), goal: false, gw: 0, gx: 0, gy: 0, gz: 0, px: 0, py: 0, pz: 0, soft: false, light: false, wasSoft: false, tw: 0, tw0: 0, twF: -1, twRaw: 0, rq: new Float64Array(4), rv: false });
+  const mk = () => ({ on: false, live: false, w: 0, R: 0.09, c: new Float64Array(3), g: new Float64Array(3), f: new Float64Array(3), gs: new Float64Array(3), fs: new Float64Array(3), goal: false, gw: 0, gx: 0, gy: 0, gz: 0, px: 0, py: 0, pz: 0, soft: false, light: false, wasSoft: false, tw: 0, tw0: 0, twF: -1, twRaw: 0, rq: new Float64Array(4), rv: false, pole: false, qx: 0, qy: 0, qz: 0, late: false });
 
   const ctx = {
     rig, Q, P, hip, base, T, O, tx: T.sx, seed,
@@ -99,7 +99,7 @@ export function createAnimator(rig, sampler, opts = {}) {
     speed: 0, mvx: 0, mvz: 0, rawVx: 0, shuffle: false, air: false, snap: true, stanceChanged: false,
     ballHeld: false, live: false, ballR: 0.09, bm: new Float64Array(3), aim: new Float64Array(3),
     att: [mk(), mk()], fingerGoal: new Float64Array(6), hipDrop: 0, tiptoe: 0, rise: 0, need: new Float64Array(4), throwS: 0, throwF: 0, legs: 'gait',
-    lookT: new Float64Array(3), lookW: 0, wristPrev: new Float64Array(3), wristVel: new Float64Array(3),
+    lookT: new Float64Array(3), lookW: 0, wristPrev: new Float64Array(3), wristVel: new Float64Array(3), wristEnd: new Float64Array(6),
     look(x, y, z, w) { ctx.lookT[0] = x; ctx.lookT[1] = y; ctx.lookT[2] = z; ctx.lookW = w; },
     lookAhead(w) { ctx.lookT[0] = 0; ctx.lookT[1] = rig.eyeY; ctx.lookT[2] = 8; ctx.lookW = w; },
     toModel(wx, wy, wz, out, o) {
@@ -110,8 +110,12 @@ export function createAnimator(rig, sampler, opts = {}) {
     wristGoal(i, x, y, z, w) { const a = ctx.att[i]; a.goal = true; a.point = false; a.gw = w; a.gx = x; a.gy = y; a.gz = z; },
     /** The middle of hand i must be at this model-space point (a collider of the simulation), however the hand is turned. */
     handGoal(i, x, y, z, w) { const a = ctx.att[i]; a.goal = true; a.point = true; a.gw = w; a.gx = x; a.gy = y; a.gz = z; },
-    /** The ankle of foot f (0 = left, 1 = right) must be at this model-space point. */
-    footGoal(f, x, y, z, w) { const ft = feet[f]; ft.goal = true; ft.gw = w; ft.gx = x; ft.gy = y; ft.gz = z; },
+    /**
+     * The ankle of foot f (0 = left, 1 = right) must be at this model-space point. With `stays` the place is on
+     * the floor and the foot is left standing there when the goal ends (the stride of a thrower): it steps
+     * home from there as a standing foot does, it is not slid back.
+     */
+    footGoal(f, x, y, z, w, stays) { const ft = feet[f]; ft.goal = true; ft.stays = !!stays; ft.gw = w; ft.gx = x; ft.gy = y; ft.gz = z; },
   };
   const stances = createStances(ctx, sampler, loco);
   const upper = createUpper(ctx);
@@ -145,7 +149,11 @@ export function createAnimator(rig, sampler, opts = {}) {
       if (ft.goal) want = false;
       // (back: the foot was not where the gait had it in the last frame)
       const back = fromAir || (ft.hadGoal && !ft.goal);
-      if (back) {
+      if (back && !fromAir && ft.stood && started) {
+        // The end of a thrower's stride: the foot stands where the stride had it.
+        ft.pinned = true; ft.wx = ft.lwx; ft.wz = ft.lwz; ft.yaw = world.yaw; ft.rel = 1; ft.lift = 0; ft.force = false;
+        ft.oy = ft.lwy - Math.max(ty, side.ballY - 0.004); ft.oyT = 0;
+      } else if (back) {
         // Coming back to the floor (landing, end of a leg save): the foot moves to its place, it does not jump there.
         ft.pinned = false; ft.rel = 0; ft.relDur = 0.14; ft.lift = 0;
         ft.ox = ft.lwx - twx; ft.oz = ft.lwz - twz;
@@ -316,7 +324,7 @@ export function createAnimator(rig, sampler, opts = {}) {
       qrot(Q, side.FO * 4, side.ballFromAnkle[0], side.ballFromAnkle[1], side.ballFromAnkle[2], V, 0);
       P[o] = P[a] + V[0]; P[o + 1] = P[a + 1] + V[1]; P[o + 2] = P[a + 2] + V[2];
       ft.lwx = toWorldX(P[o], P[o + 2]); ft.lwz = toWorldZ(P[o], P[o + 2]); ft.lwy = P[o + 1];
-      ft.hadGoal = ft.goal;
+      ft.hadGoal = ft.goal; ft.stood = ft.goal && ft.stays;
     }
   }
 
@@ -455,7 +463,7 @@ export function createAnimator(rig, sampler, opts = {}) {
     } else if (p.arm === 'windup' || st !== 'jump') { ctx.throwS = 0; ctx.throwF = 0; }
     ctx.stanceChanged = st !== lastStance;
     ctx.hipDrop = 0;
-    for (const a of ctx.att) { a.on = false; a.goal = false; a.soft = false; a.light = false; }
+    for (const a of ctx.att) { a.on = false; a.goal = false; a.soft = false; a.light = false; a.pole = false; }
     feet[0].goal = false; feet[1].goal = false;
     const fg = ctx.fingerGoal;
     const relaxed = 0.24 + 0.24 * clamp01(speed / 4);
@@ -501,7 +509,10 @@ export function createAnimator(rig, sampler, opts = {}) {
 
     // 3. Inertialisation of the changes of state.
     if (st !== lastStance) change = blendTime(lastStance, st, false);
-    if (lastHeld && !held && change === 0) change = 0.07; // release: the arm keeps its line
+    // Release: the arm keeps its line. (Not in an over-arm throw, whose follow-through goes on from the place and
+    // the speed the hand had: blending from the last pose held the whole body still for one frame, the hand
+    // stopped dead behind the ball it had just thrown.)
+    if (lastHeld && !held && change === 0 && !(p.arm === 'throw' && p.throwKind === 'over')) change = 0.07;
     if (p.arm !== lastArm || (p.throwKind !== lastKind && (p.arm === 'windup' || p.arm === 'throw'))) {
       const b = blendTime(lastArm, p.arm, true);
       change = change > 0 ? Math.min(change, b) : b;
@@ -559,6 +570,8 @@ export function createAnimator(rig, sampler, opts = {}) {
     const wr = T.H * 3;
     if (dt > 1e-6) for (let c = 0; c < 3; c++) ctx.wristVel[c] = (P[wr + c] - ctx.wristPrev[c]) / dt;
     ctx.wristPrev[0] = P[wr]; ctx.wristPrev[1] = P[wr + 1]; ctx.wristPrev[2] = P[wr + 2];
+    // (and where both wrists end the frame, for a collider that starts somewhere else in the next one)
+    for (let c = 0; c < 3; c++) { ctx.wristEnd[c] = P[T.H * 3 + c]; ctx.wristEnd[3 + c] = P[O.H * 3 + c]; }
     arms.remember();
     lastStance = st; lastArm = p.arm; lastKind = p.throwKind; lastLegs = ctx.legs; lastHeld = held;
     started = true;

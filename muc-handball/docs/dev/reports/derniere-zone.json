@@ -1,0 +1,57 @@
+{
+  "status": "done",
+  "summary": "All four items are done. The goal-area rule now holds for both teams, the AI and the visitor's player on all three difficulties; the whole suite passes (238/238) and a short automatic match in dev/game.html ends with zero console errors, warnings or three.js messages.\n\nI continued from the predecessor's partial diff and kept all of it after review. My own additions: a right of way in body separation for a player leaving an area, a tighter detour invariant (0.5 m instead of 0.9), the contract comments, the 7 m walk-out, and eight tests.\n\nTwo fixes in the predecessor's diff are outside the goal-area items, and I kept them because each cures a stall seen in the long runs:\n- A ball released from a hand already beyond the outer goal line is now whistled out (it lay in play up to 37 s in 2 of 180 matches).\n- A free throw whose taker never reached the spot now goes after 4.5 s from within 1.6 m, and team-mates step off the spot (one restart had stayed pending 135 s).\n\nNothing from memory was used and nothing is worth saving. No git; none of my processes is left running (another engineer's test run was active when I finished). Notes are current in /tmp/claude-0/s/147725518373/scratchpad/work/sim/NOTES.md.",
+  "results": [
+    {
+      "id": "zone-1",
+      "verdict": "fixed",
+      "evidence": "Reproduced on the sim as found: the visitor's match (seed 2541, easy, casual bot) has player 5 take the ball in the area at tick 10578 (176.3 s) and throw at 10620, no whistle; 19 of 36 matches break the new invariants (ball taken in an area 4, defender in own area 21, detour 12, turning back 4, throw from the floor 1, jump from the floor 2).\n\nWhat changed (root):\n- handling.js: a court player on an area floor never catches; hands reaching a live ball there raise the fault.\n- motion.js: after a landing the player leaves straight away from the goal, side-stepping the keeper, whatever the stick says; an airborne court player is held outside the own area; a leaving player has the right of way in body separation (mine).\n- actions.js blockJump: no jump from the area floor, and a block jump lands outside.\n- team.js, keeper.js, user.js: no chaser, pass target or assist for a ball or a mate on an area floor; a rebound lying there is the keeper's.\n- rules.js: the fault is whistled as goalArea (goalkeeper throw for an attacker, free throw for a defender in the own area), which the UI shows as \"Zone\".\n\nChecker (sim/testkit.js) has nine new invariants: ball taken, held or thrown with a foot in an area; jump from its floor; more than 2.2 s on it after a landing; turning back towards the goal; not leaving by the shortest way (0.5 m); defender on the own area floor; free ball on an area floor for 4 s of play. MAX_SLIP and MAX_DV are untouched.\n\nMeasured on the current code:\n- 36-match test (AI and the 5 user bots, F and M, 3 difficulties): 0 errors, 171 landings in an area, 0.76 s on its floor on average and 1.43 s at most, detour 0.03 m, closest to the keeper while leaving 0.99 m, free ball on an area floor 0.87 s at most, 59 balls taken by a keeper in play.\n- 324 further matches: 0 errors, stay 1.52 s at most, detour 0.08 m at most, largest one-tick velocity change 3.79 m/s (unchanged).\n- Visitor's 12 default matches (seed 2541 + 37k): 0 balls gained in an area, 0 throws from it, 268 goals; seed 2541 now ends 15-8 with no error.\n- 54 prepared rebounds next to the visitor's player who has just landed (3 levels, stick idle / at goal / at ball): never a catch; either out within 1.6 s or whistled goalArea with a goalkeeper throw.\n\nTests added: 5 in tests/sim.rules.test.mjs, 2 in tests/sim.user.test.mjs. On the sim as found, 4 of the 7 fail and a fifth (block jump) cannot load because blockJump did not exist. All pass now."
+    },
+    {
+      "id": "zone-2",
+      "verdict": "fixed",
+      "evidence": "The rule moves the match figures within noise; the feel targets and determinism hold.\n\n60 AI matches per level (seeds 200 to 259, 2 x 120 s). \"Before\" is the old rules with the colleague's current body.js, so only the zone rule differs:\n\n| Level | Goals before | Goals now | Saves before | Saves now | Rebounds to an attacker before | now |\n|---|---|---|---|---|---|---|\n| easy | 18.1 | 18.3 | 22 % | 22 % | 15 % | 13 % |\n| normal | 17.6 | 17.4 | 31 % | 32 % | 16 % | 13 % |\n| hard | 15.7 | 15.5 | 35 % | 36 % | 12 % | 11 % |\n\nRebound outcomes now (easy / normal / hard): held by the keeper 16/17/18 %, picked up by the keeper 6/8/9 %, defender 20/22/30 %, attacker 13/13/11 %, goal off the keeper 14/11/7 %, out 30/29/23 %, whistle 1/0/1 %. Free ball 1.02/1.06/1.22 s on average; longest dead time 5.6/5.4/5.3 s. goalArea whistles: 0 in every sample.\n\n36 casual-bot matches per level: total goals 23.1/22.6/16.8 before, 22.4/23.1/17.7 now; user goals 14.8/11.8/6.5 before, 15.0/12.2/6.7 now; rebounds to an attacker 17/26/25 % before, 12/19/20 % now.\n\nAgainst finitions-mouvement.json (12 soak seeds: 19.3/17.4/13.5 goals, 18/30/43 % saves): now 18.8/18.1/15.4 goals, 19/31/35 % saves. With the old rules and the current body.js the same seeds give 18.3/16.4/15.8 and 25/36/33 %, so the hard-level drop from 43 % to 35 % comes with the throwing-gesture work, not the zone rule.\n\ntests/sim.soak.test.mjs passes 5/5 (goal ranges 15-25, 10-23, 10-21; longest dead time 5.8/5.3/5.2 s). Determinism: two runs give identical hashes (-630935251, 1366722507, 1135940216) and the determinism test passes."
+    },
+    {
+      "id": "zone-3",
+      "verdict": "fixed",
+      "evidence": "Comments only in js/game/sim/contracts.js; a comment-stripping comparison with the copy taken before confirms the code is identical.\n- PlayerSnap vx, vz: velocity of the body over the last tick, displacement of the feet divided by dt, whoever moved it.\n- gaitPhase: starts again at a landing, 0 for a right-hander, 0.5 for a left-hander.\n- ARM.REACH: a leg only for a goalkeeper and a ball below 0.80 m above the floor; a court player never uses a leg.\nFoundation and contract tests pass."
+    },
+    {
+      "id": "zone-4",
+      "verdict": "fixed",
+      "evidence": "Cause: after the throw the thrower became a bystander and walked straight from the 7 m spot to the waiting place near the centre line, under the lens at (6.2, 3.4, +/-2.9). On the old sim a celebrating thrower came within 3.85 m in front of the lens and stayed in the picture 0.8 s.\n\nFix in sim/penalties.js (bystander): the thrower stays 0.6 s on the line, jogs sideways at 4.4 m/s to the own team's side (the camera is on the other), walks back along a lane 5 m from the long axis, and only then goes to the waiting place.\n\nMeasured over 15 shoot-outs (159 throws): nobody but the thrower at work is in the picture nearer than 5.72 m (the depth of the line itself), 0.13 s at most. In the real game (seed 6, low tier, 640x360) the thrower celebrates at the line and is out of frame about 1.2 s after the result; before/after sheets are pen3d-sheet.png and pen3d-b-sheet.jpg in /tmp/claude-0/s/147725518373/scratchpad/work/sim/zone/s2/.\n\nTest added in tests/sim.user.test.mjs (\"7 m shoot-out: joy and the walk back from the line stay out of the foreground...\"): fails on the old sim (a body 0.30 m in front of the lens), passes now. The 30 shoot-outs of the soak test pass."
+    }
+  ],
+  "files": [
+    "/home/user/jlogin/muc-handball/js/game/sim/state.js",
+    "/home/user/jlogin/muc-handball/js/game/sim/motion.js",
+    "/home/user/jlogin/muc-handball/js/game/sim/handling.js",
+    "/home/user/jlogin/muc-handball/js/game/sim/team.js",
+    "/home/user/jlogin/muc-handball/js/game/sim/keeper.js",
+    "/home/user/jlogin/muc-handball/js/game/sim/actions.js",
+    "/home/user/jlogin/muc-handball/js/game/sim/defence.js",
+    "/home/user/jlogin/muc-handball/js/game/sim/user.js",
+    "/home/user/jlogin/muc-handball/js/game/sim/rules.js",
+    "/home/user/jlogin/muc-handball/js/game/sim/index.js",
+    "/home/user/jlogin/muc-handball/js/game/sim/testkit.js",
+    "/home/user/jlogin/muc-handball/js/game/sim/contracts.js",
+    "/home/user/jlogin/muc-handball/js/game/sim/penalties.js",
+    "/home/user/jlogin/muc-handball/tests/sim.rules.test.mjs",
+    "/home/user/jlogin/muc-handball/tests/sim.user.test.mjs",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/sim/NOTES.md"
+  ],
+  "requests": [
+    "js/game/camera.js (owner of the game integration): the 7 m camera position (6.2 m from the centre line, 2.9 m to the side) is now also written in sim/penalties.js as the exported PENALTY_VIEW, which the walk-out and its test rely on. If that camera moves, change PENALTY_VIEW with it, or import it from the sim."
+  ],
+  "weaknesses": [
+    "The \"Zone\" whistle for the visitor is rare: 0 in every bot match. The fault is mostly prevented physically (the player walks out whatever the stick says and the arms do not go up). It is whistled only when the ball comes within the hands on the area floor, which I could trigger only in prepared cases (rebound at 4 m/s, 0.9 m up, stick at the goal or at the ball). The banner text comes from ui/strings.js, which I did not change and did not look at in a browser for this case.",
+    "\"Without crossing the keeper\" is not a checker invariant, only a statistic. The 36-match test asserts more than 0.45 m; the smallest seen in 324 matches is 0.55 m, once, when the keeper chasing the ball ran alongside the leaving player.",
+    "A jump shot can still land up to 3.9 m inside the area. The player then leaves in 1.5 s at most, but is visible deep in the area for that time.",
+    "A player leaving the area pushes aside bodies standing on the line at up to 3 m/s, including the visitor's defender. It stays within the velocity invariant, but I did not judge how it looks in 3D.",
+    "In the 7 m mode I only treated the celebration and the walk back. The next thrower still walks in through the lower part of the picture, about 4.4 m in front of the lens, seen from behind. The item did not ask for it and I did not change it.",
+    "The 7 m pictures were judged on one seed, low tier, 640x360, in software rendering. The 0.6 s the thrower stays on the line is short, and a visitor may find the celebration cut off early.",
+    "The zone-2 comparison rests on 60 AI and 36 casual matches per level. Differences of a few points in rebound shares (attacker rebounds with the casual bot 17/26/25 % to 12/19/20 %) are the expected direction but are not separated from noise by a test.",
+    "The two side fixes in rules.js and index.js (ball released beyond the goal line, stalled free throw) are the predecessor's. I reviewed and kept them and the soak covers them, but neither has a dedicated test."
+  ]
+}

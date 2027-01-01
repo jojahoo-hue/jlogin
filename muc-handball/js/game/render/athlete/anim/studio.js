@@ -95,6 +95,8 @@ export async function runStudio({ canvas, info, labels, params }) {
   const scene = new THREE.Scene();
   const lights = buildStage(scene, renderer, 120);
   const factory = await createAthleteFactory({ category: cat, quality });
+  // (the close-up level of the bodies arrives after the factory: a picture at detail 0 waits for it, as dev/body.html does)
+  if (detail === 0 && factory.bodies && factory.bodies.closeUps) await factory.bodies.closeUps;
   const roster = makeRoster(cat, seed);
   const ballGeo = new THREE.SphereGeometry(1, 24, 16);
   const ballMat = new THREE.MeshStandardMaterial({ map: ballTexture(), roughness: 0.6, metalness: 0 });

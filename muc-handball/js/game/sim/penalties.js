@@ -164,9 +164,33 @@ function nextThrow(M) {
   beginThrow(M);
 }
 
+/**
+ * Where the camera of this mode stands (game/camera.js, penalty): behind the 7 m line, PENALTY_VIEW.x from the
+ * centre line, PENALTY_VIEW.z to the side of the team that is NOT throwing (z > 0 while team 0 throws), looking
+ * at the goal. The simulation keeps out of its foreground whoever has nothing to do there: see bystander().
+ */
+export const PENALTY_VIEW = Object.freeze({ x: 6.2, z: 2.9 });
+const WALK_LANE = 5.0; // m from the long axis: the lane the throwers walk back along, outside the picture
+const STAY = 0.6; // s a thrower stays on the 7 m line after the throw (joy or disappointment are seen from there)
+// m/s, the jog off the line: the thrower is out of the picture before the next throw is prepared (2 s after the
+// result), when the camera changes to the other side, which is the side he or she is leaving by.
+const LEAVE_SPEED = 4.4;
+
 function bystander(M, p) {
   const pen = M.pen;
   waitSpot(M, p, _spot);
+  if (!p.isGK && p.x > PENALTY_VIEW.x + 0.6) {
+    // Coming back from the 7 m line. Not straight at the waiting place: that way leads under the lens, and a
+    // thrower who celebrates filled the bottom of the picture. He or she stays on the line for a moment, then
+    // steps out of the picture sideways, towards the side his or her own team waits on (the camera stands on
+    // the other one), and walks back along that side.
+    const zs = p.team === 0 ? -1 : 1;
+    if (p.id === pen.shooter && pen.state === ST.RESULT && pen.t < STAY) { facePoint(p, COURT.halfLength, 0); return; }
+    if (zs * p.z < WALK_LANE - 0.7) moveTo(p, p.x, zs * WALK_LANE, LEAVE_SPEED, 0.1);
+    else moveTo(p, PENALTY_VIEW.x, zs * WALK_LANE, 3.2, 0.1);
+    if (pen.state < ST.RESULT && (p.stance === STANCE.GK_READY || p.stance === STANCE.DEFEND) && p.stanceLock <= 0) setStance(p, STANCE.FREE);
+    return;
+  }
   const d = moveTo(p, _spot.x, _spot.z, 3.2, 0.25);
   if (d < 1) facePoint(p, COURT.halfLength, 0);
   if (pen.state < ST.RESULT && (p.stance === STANCE.GK_READY || p.stance === STANCE.DEFEND) && p.stanceLock <= 0) setStance(p, STANCE.FREE);

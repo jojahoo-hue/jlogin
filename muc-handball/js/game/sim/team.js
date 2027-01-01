@@ -2,7 +2,7 @@
 // receiving a pass, chasing a free ball.
 
 import { ARM, BALL_STATE, TIMING, COURT, goalDistance, inGoalArea } from './contracts.js';
-import { DT, KIND, setArm, setAim, clamp, hyp } from './state.js';
+import { DT, KIND, setArm, setAim, clamp, hyp, onAreaFloor, ballOnAreaFloor } from './state.js';
 import { localToWorld, HOLD, handSign } from './body.js';
 import { ballAhead } from './ballphys.js';
 import { passReach, CATCH_RADIUS, CATCH_TOP } from './handling.js';
@@ -153,9 +153,18 @@ export function catchPoint(M, p, out) {
 
 const CATCH_AIM_SPEED = 6; // m/s the aim of raised arms travels when the point where the ball will be taken changes
 
-/** Raises the arms to catch: the aim follows the point where the ball will be taken. */
-export function raiseCatch(M, p) {
+/**
+ * Raises the arms to catch: the aim follows the point where the ball will be taken.
+ * A court player does not reach for a ball that lies or rolls in a goal area (it is the goalkeeper's), and
+ * none with a foot in an area reaches for any ball, with one exception: `reach` says that the user steers
+ * his or her player at the ball there. Those arms go up, and touching the ball is whistled (handling.js).
+ */
+export function raiseCatch(M, p, reach = false) {
   const fresh = p.arm !== ARM.CATCH;
+  if (!p.isGK && M.mode === 'match') {
+    const inside = onAreaFloor(p);
+    if (inside ? !reach : p.inArea || ballOnAreaFloor(M.ball)) return;
+  }
   if (fresh) {
     if (p.arm !== ARM.FREE || p.noCatchT > 0) return;
     setArm(p, ARM.CATCH);
@@ -234,7 +243,7 @@ export function assignChasers(M) {
     let bestT = 1e9;
     for (let i = team * 7 + 1; i < team * 7 + 7; i++) {
       const p = M.players[i];
-      if (!p.onCourt || p.stance === 'jump' || p.noCatchT > 0.2) continue;
+      if (!p.onCourt || p.stance === 'jump' || p.noCatchT > 0.2 || p.inArea) continue; // (inArea: leaving a goal area, takes no ball)
       let t = timeToBall(M, p);
       if (i === B.chaser) t -= 0.3;
       if (t < bestT) { bestT = t; best = i; }

@@ -97,7 +97,11 @@ test('a celebration moves: the body bends and jumps, the fists or the open arms 
 // Found in matches and gone: both feet given new places in the frame a runner who turns changes between
 // running and side steps (938 jumps of more than 0.5 m in 8 matches, 5165 of more than 0.25 m), a foot back
 // from a leg save in one frame (1.28 m), raised hands brought down and up again when a blocker jumps (0.95 m),
-// hands sent 1.6 m away and back when the point where a ball will be caught changes.
+// hands sent 1.6 m away and back when the point where a ball will be caught changes, hands held on a catch point
+// that two arms cannot reach (they flipped between two solutions while the ball came nearer: 61 of the 86 jumps of
+// a hand in these matches), a blocker's raised hands put back at the ready when the block starts again at the
+// take-off (0.9 m), the throwing hand put at once on a ball that is suddenly held a metre away (a keeper's save
+// turned into a catch: 1.2 m), a ball put on its bounce in one tick when a dribble starts before it is gathered (0.8 m).
 const STEP_MATCHES = [
   // [category, bot, seed, level]
   ['F', 'ai', 3, 'normal'],
@@ -107,8 +111,8 @@ const STEP_MATCHES = [
   ['F', 'random', 33, 'normal'], ['M', 'random', 64, 'hard'],
   ['M', 'alwaysShoot', 2, 'normal'], ['F', 'alwaysShoot', 9, 'easy'],
 ];
-const MAX_FOOT_STEP = 0.7; // m (today at most 0.50: the hips come up in one frame when a low catch becomes a carry)
-const MAX_HAND_STEP = 1.6; // m (today at most 1.24, as it was: see the end of the test)
+const MAX_FOOT_STEP = 0.7; // m (today at most 0.47: the hips come up in one frame when a ball caught at full stretch becomes a carry)
+const MAX_HAND_STEP = 1.1; // m (today at most 0.87, it was 1.24: see the end of the test)
 const POINTS = [['foot', J.FOOT_L], ['foot', J.FOOT_R], ['hand', J.HAND_L], ['hand', J.HAND_R]];
 
 test('in matches (AI and the user bots) no foot and no hand is put somewhere else in one frame', () => {
@@ -154,8 +158,8 @@ test('in matches (AI and the user bots) no foot and no hand is put somewhere els
   assert.ok(worst.hand[0] < MAX_HAND_STEP, `${worst.hand[1]}: a hand is put ${worst.hand[0].toFixed(2)} m from where its motion had it going`);
   // As found: one ankle in 390 athlete-frames was moved by more than 0.25 m in a frame; today one in 25 000.
   assert.ok(over.foot < frames / 5000, `${over.foot} ankles in ${frames} athlete-frames are more than 0.25 m from where their motion had them going`);
-  // Hands are NOT clean yet, and no better than they were (one in 7 500 athlete-frames by more than 0.5 m): arms
-  // raised at a ball that passes overhead flip between two solutions while the body turns, a hand is sent to a
-  // ball on the floor, a low catch becomes a carry in one frame. These two limits only keep that from growing.
-  assert.ok(over.hand < frames / 5000, `${over.hand} hands in ${frames} athlete-frames are more than 0.5 m from where their motion had them going`);
+  // Hands: one in 9 000 athlete-frames was moved by more than 0.5 m in a frame; today one in 77 000 (10 in these
+  // matches). What is left: the helping hand of a keeper who takes the ball in a dive (0.87 m, the elbow changes
+  // side), a ball caught at full stretch that becomes a carry (0.6 m), arms raised at the edge of their reach.
+  assert.ok(over.hand < frames / 30000, `${over.hand} hands in ${frames} athlete-frames are more than 0.5 m from where their motion had them going`);
 });

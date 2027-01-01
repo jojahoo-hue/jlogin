@@ -4,9 +4,8 @@
 import { ARM, STANCE, BALL_STATE, PHASE, COURT, goalDistance } from './contracts.js';
 import { KIND, PLAN, setArm, setStance, setAim, clamp, hyp } from './state.js';
 import { moveTo, facePoint } from './motion.js';
-import { takeOff } from './actions.js';
+import { blockJump } from './actions.js';
 import { arcOf, arcPoint, segDist, _seg, raiseCatch } from './team.js';
-import { JUMP } from './tuning.js';
 
 const SLOT_ARC = [-7.4, -4.4, -1.5, 1.5, 4.4, 7.4];
 const _pt = { x: 0, z: 0 };
@@ -81,7 +80,7 @@ function tryBlock(M, p, sk) {
     moveTo(p, tx, tz, 3.5, 0.1);
     const jumpCue = shooter.y > 0 ? shooter.stanceT > 0.06 : shooter.arm === ARM.THROW;
     if (p.wantBlock && jumpCue && p.arm === ARM.BLOCK) {
-      takeOff(M, p, JUMP.blockVy, JUMP.blockDur);
+      blockJump(M, p);
       p.wantBlock = false;
     }
   }

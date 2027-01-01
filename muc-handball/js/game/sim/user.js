@@ -2,10 +2,10 @@
 // controlled, and applies the assists of the easy levels.
 
 import { ARM, STANCE, BALL_STATE, PHASE, EVT, COURT, goalDistance } from './contracts.js';
-import { KIND, PLAN, USER_IDLE, emit, setArm, setStance, setAim, clamp, hyp } from './state.js';
-import { RULES, JUMP, MOVE } from './tuning.js';
+import { KIND, PLAN, USER_IDLE, emit, setArm, setStance, setAim, clamp, hyp, onAreaFloor, ballOnAreaFloor } from './state.js';
+import { RULES, MOVE } from './tuning.js';
 import { moveTo, facePoint } from './motion.js';
-import { orderPass, orderShot, setShotAim, takeOff } from './actions.js';
+import { orderPass, orderShot, setShotAim, blockJump } from './actions.js';
 import { bestPass, receive, chase, raiseCatch, segDist, _seg } from './team.js';
 import { defend } from './defence.js';
 
@@ -120,7 +120,7 @@ function stickTarget(M, p) {
   let bs = 0.35;
   for (let i = p.team * 7 + 1; i < p.team * 7 + 7; i++) {
     const q = M.players[i];
-    if (i === p.id || !q.onCourt) continue;
+    if (i === p.id || !q.onCourt || q.inArea) continue; // (inArea: on the way out of a goal area, takes no ball)
     const dx = q.x - p.x;
     const dz = q.z - p.z;
     const d = hyp(dx, dz);
@@ -247,7 +247,8 @@ function inDefence(M, p, dt) {
   if (b.holder >= 0 && M.players[b.holder].team !== p.team) { carrier = M.players[b.holder]; tx = carrier.x; tz = carrier.z; }
   if (p.y > 0) { facePoint(p, tx, tz); return; }
   // Tap B: jump and block. Hold B: contain.
-  if (u.relB && u.bDownT < 0.24 && u.bDownT > 0) {
+  if (u.relB && u.bDownT < 0.24 && u.bDownT > 0 && !p.inArea) {
+    // (not with a foot in a goal area: whoever landed there leaves first)
     u.bDownT = 0;
     u.containing = false;
     p.engage = false;
@@ -255,7 +256,7 @@ function inDefence(M, p, dt) {
     if (p.arm === ARM.FREE) setArm(p, ARM.BLOCK);
     if (p.arm === ARM.BLOCK) { p.armHold = 0.75; setAim(p, tx, 2.0, tz); }
     if (p.stance !== STANCE.DEFEND) setStance(p, STANCE.DEFEND);
-    takeOff(M, p, JUMP.blockVy, JUMP.blockDur);
+    blockJump(M, p);
     return;
   }
   const idle = u.idleT > USER_IDLE && M.difficulty !== 'hard';
@@ -301,10 +302,19 @@ export function userControl(M, p, dt) {
   const free = b.state === BALL_STATE.LOOSE || (b.state === BALL_STATE.FLIGHT && b.kind === KIND.NONE);
   if (free && M.phase === PHASE.PLAY) {
     const d = hyp(b.x - p.x, b.z - p.z);
-    if (u.moveX === 0 && u.moveZ === 0) { if (M.brains[p.team].chaser === p.id || d < 4) chase(M, p); } else {
+    // The goal area: the assist never goes for a ball that is the goalkeeper's, nor for any ball while the
+    // player is on the way out of an area. The user can: pushing the stick at the ball there raises the arms,
+    // and hands on the ball with a foot in the area are whistled ("Zone"), which is how the rule is learnt.
+    const inside = p.inArea || onAreaFloor(p);
+    if (u.moveX === 0 && u.moveZ === 0) {
+      if (inside || ballOnAreaFloor(b)) return false;
+      if (M.brains[p.team].chaser === p.id || d < 4) chase(M, p);
+    } else {
       p.tvx = u.moveX * p.top;
       p.tvz = u.moveZ * p.top;
-      if (d < 1.3 + 0.1 * hyp(p.vx, p.vz) && b.y < p.y + 2.2 * p.scale) { facePoint(p, b.x, b.z); raiseCatch(M, p); }
+      if (d < 1.3 + 0.1 * hyp(p.vx, p.vz) && b.y < p.y + 2.2 * p.scale) {
+        if (!inside) { facePoint(p, b.x, b.z); raiseCatch(M, p); } else if (u.moveX * (b.x - p.x) + u.moveZ * (b.z - p.z) > 0.35 * d) raiseCatch(M, p, true);
+      }
     }
     return true;
   }

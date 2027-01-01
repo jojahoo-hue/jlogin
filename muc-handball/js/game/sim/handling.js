@@ -3,7 +3,7 @@
 
 import { ARM, STANCE, BALL_STATE, EVT, PHASE, THROW, COURT, inGoalArea, pointAtGoalDistance } from './contracts.js';
 import { worldToLocal, localToWorld, HOLD, BODY, handSign, catchLeadAt } from './body.js';
-import { KIND, PLAN, emit, setArm, gauss, clamp, countCause, hyp, hyp3, userActive } from './state.js';
+import { KIND, PLAN, emit, setArm, gauss, clamp, countCause, hyp, hyp3, userActive, onAreaFloor, ballOnAreaFloor } from './state.js';
 import { solveLaunch, launchBall } from './ballphys.js';
 
 /** A ball passing within this horizontal distance (m) of the catch point of raised arms is taken. */
@@ -298,6 +298,12 @@ export function releaseBall(M, p) {
 /**
  * Tests whether a player whose arms are in CATCH takes the ball moving from (x0, y0, z0) to
  * (x1, y1, z1) during this tick. Returns true when the ball ended in somebody's hands.
+ *
+ * The goal area: only the goalkeeper plays the ball there. A ball lying or rolling on its floor cannot be
+ * taken by a court player, wherever he or she stands. A court player with a foot in the area (after a
+ * landing) takes no ball at all, on the floor or in the air; if his or her hands get to a live ball anyway
+ * (the arms of an AI player never go up there, see team.js raiseCatch; a user can reach for it), it is not a
+ * catch but a fault: M.areaFault, whistled by rules.js in the same tick.
  */
 export function checkCatches(M, x0, y0, z0, x1, y1, z1) {
   const b = M.ball;
@@ -307,9 +313,15 @@ export function checkCatches(M, x0, y0, z0, x1, y1, z1) {
   let best = null;
   let bestT = 2;
   const dead = b.state === BALL_STATE.DEAD;
+  const rules = M.mode === 'match';
+  const keepers = rules && ballOnAreaFloor(b);
   for (let i = 0; i < 14; i++) {
     const p = M.players[i];
     if (p.arm !== ARM.CATCH || p.hasBall || p.noCatchT > 0 || !p.onCourt) continue;
+    if (rules && !p.isGK) {
+      // (p.inArea: on the way out of an area, or about to be carried into it by the run of a landing)
+      if (onAreaFloor(p)) { if (dead || M.phase !== PHASE.PLAY) continue; } else if (p.inArea || keepers) continue;
+    }
     // The arms need a moment to get to the ball, longer when it is near the floor (the body bends down).
     if (p.armT < catchLeadAt((y0 - p.y) / p.scale, b.kind === KIND.PASS && b.to === i ? 0.07 : 0.13)) continue;
     if (b.kind === KIND.SHOT) continue;
@@ -331,6 +343,14 @@ export function checkCatches(M, x0, y0, z0, x1, y1, z1) {
   }
   if (!best) return false;
   const p = best;
+  if (rules && onAreaFloor(p)) {
+    // Hands on the ball with a foot in the goal area: the whistle, and the ball goes on its way.
+    M.areaFault = p.id;
+    b.lastTouch = p.id;
+    p.noCatchT = 0.5;
+    setArm(p, ARM.FREE);
+    return false;
+  }
   localToWorld(p, HOLD.catch[0], HOLD.catch[1], HOLD.catch[2] * handSign(p), _c);
   let t = a > 1e-9 ? ((_c.x - x0) * dx + (_c.z - z0) * dz) / a : 0;
   t = t < 0 ? 0 : t > 1 ? 1 : t;

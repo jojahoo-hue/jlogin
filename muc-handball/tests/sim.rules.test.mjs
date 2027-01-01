@@ -6,11 +6,12 @@ import {
   validateSnapshot, goalDistance, COURT, PHASE, RESTART, BALLS, makeRoster,
 } from '../js/game/sim/contracts.js';
 import { startRestart, freeThrowSpot, suspend } from '../js/game/sim/rules.js';
-import { orderPass } from '../js/game/sim/actions.js';
+import { orderPass, blockJump } from '../js/game/sim/actions.js';
 import { CATCH_TOP } from '../js/game/sim/handling.js';
 import { RULES } from '../js/game/sim/tuning.js';
 import { BOTS, IDLE, runMatch, makeChecker, stepUntil, freeBall, clearFloor, giveBall, inPlay as inPlayOf } from '../js/game/sim/testkit.js';
 import { reachInfo } from '../js/game/sim/body.js';
+import { setStance, setArm } from '../js/game/sim/state.js';
 
 const inPlay = (opts) => inPlayOf(createMatch, opts);
 
@@ -602,4 +603,211 @@ test('in matches of every kind no body is moved without velocity, none is stoppe
   assert.ok(maxDv < 4.5);
   assert.ok(reaches > 20 && courtReaches > 3 && lands > 60 && restarts > 40, 'the matches had reaches, landings and throws');
   assert.ok(inside <= 2, `${inside} opponents stand within 2.5 m of a throw when it is whistled`);
+});
+
+// ---------------------------------------------------------------------------------------------
+// The goal area. Only the goalkeeper may be in it, its line included. (A visitor's player who had landed in
+// it after a jump shot picked the rebound up three metres inside, next to the keeper, shot again and scored,
+// with two defenders standing in the area as well, and nothing was whistled.)
+
+test('checker: a court player who plays the ball, stays, turns back or defends in a goal area is reported', () => {
+  const run = (change, ticks = 12) => {
+    const real = createMatch({ seed: 4, userTeam: -1, halfSeconds: 60 });
+    for (let i = 0; i < 200; i++) real.step();
+    let n = 0;
+    const m = { get tick() { return real.tick; }, step() { real.step(); n++; }, snapshot() { const sn = real.snapshot(); change(sn, n); return sn; } };
+    const checker = makeChecker(m);
+    for (let i = 0; i < ticks; i++) { m.step(); checker.check(); }
+    return checker.errors.join(' | ');
+  };
+  assert.equal(run(() => {}, 170), '', 'the match itself is clean');
+  // Where things are in that match: team 0 attacks the goal at x = side * 20.
+  const probe = createMatch({ seed: 4, userTeam: -1, halfSeconds: 60 });
+  for (let i = 0; i < 200; i++) probe.step();
+  assert.equal(probe.debug.phase, PHASE.PLAY);
+  const side = probe.debug.dir[0];
+  // An attacker comes down in the attacked area (in the air first: nobody enters it on the ground).
+  const landed = (sn, n, id, depth = 2, slide = 0) => {
+    const p = sn.players[id];
+    p.x = side * (20 - COURT.areaRadius + depth + slide * Math.max(0, n - 4) * DT); p.z = 0; p.vx = n > 4 ? side * slide : 0; p.vz = 0;
+    p.y = n < 4 ? 0.3 : 0;
+    p.stance = n < 4 ? 'jump' : 'free';
+  };
+  // ... picks the ball up there,
+  const take = (sn, n) => { landed(sn, n, 4); if (n >= 8) { sn.ball.holder = 4; sn.ball.state = 'held'; sn.players[4].hasBall = true; sn.players[4].arm = 'carry'; sn.ball.x = sn.players[4].x; sn.ball.z = 0; sn.ball.y = 1.2; } };
+  let e = run(take);
+  assert.match(e, /player 4 \(\w+\) took the ball with a foot in the goal area/);
+  assert.match(e, /player 4 \(\w+\) has the ball in hand with a foot in the goal area, during the play/);
+  // ... and throws it from there.
+  e = run((sn, n) => { if (n < 11) take(sn, n); else { landed(sn, n, 4); sn.ball.holder = -1; sn.ball.state = 'flight'; } }, 14);
+  assert.match(e, /player 4 \(\w+\) threw the ball from the floor of the goal area/);
+  // Jumps from the floor of the area.
+  e = run((sn, n) => { landed(sn, n, 4); if (n >= 9) { sn.players[4].y = 0.1 * (n - 8); sn.players[4].stance = 'jump'; } }, 14);
+  assert.match(e, /player 4 \(\w+\) jumps from the floor of the goal area/);
+  // Stays there.
+  e = run((sn, n) => landed(sn, n, 4), 170);
+  assert.match(e, /player 4 \(\w+\) is still on the floor of the goal area 2\.2 s after landing in it/);
+  // Goes deeper once the run of the landing is spent (0.6 s).
+  e = run((sn, n) => landed(sn, n, 4, 1, 0.5), 80);
+  assert.match(e, /player 4 \(\w+\) goes back towards the goal while in the goal area/);
+  // Walks along the line instead of out.
+  const arc = (n, out) => { const a = Math.max(0, n - 4) * DT * 0.35; out.x = side * (20 - (COURT.areaRadius - 0.3) * Math.cos(a)); out.z = COURT.goalHalfWidth + (COURT.areaRadius - 0.3) * Math.sin(a); return out; };
+  e = run((sn, n) => { landed(sn, n, 4, 0.3); const p = sn.players[4]; const b = arc(n - 1, {}); arc(n, p); p.vx = (p.x - b.x) / DT; p.vz = (p.z - b.z) / DT; }, 140);
+  assert.match(e, /player 4 \(\w+\) does not leave the goal area by the shortest way/);
+  // A defender in the area of his or her own goal (team 1 defends the goal team 0 attacks).
+  e = run((sn, n) => landed(sn, n, 10));
+  assert.match(e, /player 10 \(\w+\) is on the floor of the goal area his or her own team defends/);
+  // A free ball left lying in an area during the play.
+  e = run((sn) => { sn.ball.holder = -1; sn.ball.state = 'loose'; sn.ball.x = side * 17; sn.ball.z = 0.5; sn.ball.y = sn.ball.radius; sn.ball.vx = 0; sn.ball.vy = 0; sn.ball.vz = 0; for (const p of sn.players) { p.hasBall = false; if (['carry', 'dribble', 'windup', 'throw'].includes(p.arm)) p.arm = 'free'; } sn.match.phase = PHASE.PLAY; sn.match.restart = null; }, 250);
+  assert.match(e, /a free ball has been on the floor of a goal area for 4 s of play/);
+});
+
+test('goal area: in 36 matches of every kind nobody plays the ball, stays or defends in an area, and a ball left in it is the keeper\'s', () => {
+  const agg = { stays: 0, time: 0, stayMax: 0, depthMax: 0, backMax: 0, detourMax: 0, keeperGap: 9, ballMax: 0, zone: 0, gkCatchInArea: 0, matches: 0 };
+  let seed = 3000;
+  for (const botName of ['ai', 'idle', 'casual', 'random', 'alwaysPass', 'alwaysShoot']) {
+    for (const category of ['F', 'M']) {
+      for (const difficulty of ['easy', 'normal', 'hard']) {
+        const m = createMatch({ seed, userTeam: botName === 'ai' ? -1 : 0, halfSeconds: 60, category, difficulty });
+        const bot = botName === 'ai' ? null : BOTS[botName](seed);
+        const r = runMatch(m, bot, {
+          validateEvery: 30,
+          onTick(sn, ev) {
+            for (const x of ev) {
+              if (x.type === 'violation' && x.kind === 'goalArea') agg.zone++;
+              // (a ball the keeper picks up from the floor of the area during the play)
+              if (x.type === 'catch' && sn.players[x.by].role === 'GK' && sn.match.phase === PHASE.PLAY && !x.pass) agg.gkCatchInArea++;
+            }
+          },
+        });
+        assert.deepEqual(r.errors, [], `${category} ${botName} ${difficulty} seed ${seed}`);
+        const st = r.stats;
+        agg.matches++; agg.stays += st.areaStays; agg.time += st.areaTime;
+        agg.stayMax = Math.max(agg.stayMax, st.areaStayMax); agg.depthMax = Math.max(agg.depthMax, st.areaDepthMax);
+        agg.backMax = Math.max(agg.backMax, st.areaBackMax); agg.detourMax = Math.max(agg.detourMax, st.areaDetourMax);
+        agg.keeperGap = Math.min(agg.keeperGap, st.areaKeeperGap); agg.ballMax = Math.max(agg.ballMax, st.areaBallMax);
+        seed += 37;
+      }
+    }
+  }
+  console.log(`goal area in ${agg.matches} matches: ${agg.stays} landings in an area, ${(agg.time / agg.stays).toFixed(2)} s on its floor on average, ${agg.stayMax.toFixed(2)} s at most, `
+    + `${agg.depthMax.toFixed(2)} m deep at most; way back towards the goal ${agg.backMax.toFixed(2)} m, detour ${agg.detourMax.toFixed(2)} m, closest to the keeper while leaving ${agg.keeperGap.toFixed(2)} m; `
+    + `a free ball on the floor of an area ${agg.ballMax.toFixed(2)} s at most; ${agg.gkCatchInArea} balls taken by a keeper in play; ${agg.zone} "goalArea" whistles`);
+  assert.equal(agg.matches, 36);
+  assert.ok(agg.stays > 150, 'the matches had landings in the area (jump shots)');
+  assert.ok(agg.stayMax < 2.0, `nobody stays more than the time it takes to leave (${agg.stayMax.toFixed(2)} s)`);
+  assert.ok(agg.detourMax < 0.3 && agg.backMax < 0.05, 'out by the shortest way');
+  assert.ok(agg.keeperGap > 0.45, `nobody leaves through the goalkeeper (${agg.keeperGap.toFixed(2)} m)`);
+  assert.ok(agg.ballMax < 3, `a ball in the area is picked up by the keeper without a long wait (${agg.ballMax.toFixed(2)} s)`);
+});
+
+test('goal area: a rebound that lies in it is the goalkeeper\'s, not the shooter\'s who has just landed next to it', () => {
+  for (const difficulty of ['easy', 'normal', 'hard']) {
+    const m = inPlay({ userTeam: -1, difficulty, seed: 3 });
+    const M = m.debug;
+    const side = M.dir[0];
+    clearFloor(M, [0, 3, 7, 10]);
+    M.players[10].x = -side * 2; M.players[10].z = 3; // somebody for the keeper to throw to
+    // The shooter is in the air over the area, the ball has left the hand; the keeper has saved and is down.
+    const p = M.players[3];
+    p.x = side * 15.4; p.z = 1.2; p.y = 0.45; p.vy = 0.3; p.vx = side * 3.2; p.vz = 0; p.inArea = false;
+    M.possession = 0;
+    const k = M.players[7];
+    k.x = side * 19.3; k.z = -1.0; setStance(k, 'down', 1.0);
+    freeBall(M, side * 18.0, 0.6, 1.3, -side * 0.8, 1.5, 0, 7);
+    m.drainEvents();
+    let landAt = -1, outAt = -1, deepest = 0, keeperAt = -1, arms = 0, i = 0;
+    const seen = [];
+    for (; i < 420 && keeperAt < 0; i++) {
+      m.step();
+      for (const e of m.drainEvents()) {
+        seen.push(e);
+        if (e.type === 'land' && e.by === 3 && landAt < 0) landAt = i;
+        if (e.type === 'catch' && e.by === 7) keeperAt = i;
+      }
+      const gd = goalDistance(p.x, p.z, side);
+      if (landAt >= 0 && outAt < 0) { deepest = Math.max(deepest, COURT.areaRadius - gd); if (gd > COURT.areaRadius) outAt = i; if (p.arm === 'catch') arms++; }
+    }
+    assert.ok(landAt >= 0 && deepest > 1.5, `${difficulty}: the shooter landed well inside the area (${deepest.toFixed(2)} m)`);
+    assert.ok(!seen.some((e) => e.type === 'catch' && e.by === 3), `${difficulty}: the shooter did not take the rebound`);
+    assert.equal(arms, 0, `${difficulty}: nor reach for it`);
+    assert.ok(outAt > 0 && (outAt - landAt) * DT < 1.6, `${difficulty}: out of the area ${((outAt - landAt) * DT).toFixed(2)} s after the landing`);
+    assert.ok(keeperAt > 0 && keeperAt * DT < 4, `${difficulty}: the keeper has the ball after ${(keeperAt * DT).toFixed(2)} s`);
+    assert.ok(!seen.some((e) => e.type === 'violation' || e.type === 'whistle'), `${difficulty}: nothing to whistle, the play goes on`);
+    assert.equal(M.phase, PHASE.PLAY);
+    // ... and the keeper throws it out.
+    const ev = stepUntil(m, (MM, e2) => e2.some((x) => x.type === 'release' && x.by === 7), undefined, 4);
+    assert.notEqual(ev.find((e) => e.type === 'release').kind, 'shot');
+  }
+});
+
+test('goal area: a ball lying in it cannot be taken from the line, a ball in the air above it can be taken by a jumper', () => {
+  // On the floor, a step inside the line: the attacker stands at the line and may not touch it.
+  for (const user of [false, true]) {
+    const m = inPlay({ userTeam: user ? 0 : -1, difficulty: 'normal', seed: 3 });
+    const M = m.debug;
+    const side = M.dir[0];
+    clearFloor(M, [0, 3, 7, 10]);
+    M.players[10].x = -side * 2; M.players[10].z = 3;
+    const p = M.players[3];
+    p.x = side * 13.2; p.z = 0.5; p.vx = 0; p.vz = 0; p.y = 0;
+    if (user) { M.user.id = 3; p.controlled = true; }
+    M.possession = 0;
+    const k = M.players[7];
+    k.x = side * 19.2; k.z = 0; setStance(k, 'down', 1.2);
+    freeBall(M, side * 14.5, 0.11, 0.5, 0, 0, 0, 7);
+    m.drainEvents();
+    let closest = 9;
+    const ev = stepUntil(m, (MM, e) => { closest = Math.min(closest, goalDistance(p.x, p.z, side)); return e.some((x) => x.type === 'catch' || x.type === 'violation'); },
+      user ? { moveX: side, moveZ: 0, a: false, b: false } : undefined, 5);
+    const c = ev.find((e) => e.type === 'catch' || e.type === 'violation');
+    assert.equal(c.type, 'catch');
+    assert.equal(c.by, 7, `${user ? 'user' : 'AI'}: the keeper took the ball lying in the area`);
+    assert.ok(closest >= COURT.areaRadius, 'the attacker stayed outside');
+    if (user) assert.ok(closest < COURT.areaRadius + 0.3, 'the user did run up to the line');
+  }
+  // In the air above the area: legal for somebody who took off outside. Coming down in the area with it is not.
+  const m = inPlay({ userTeam: -1, difficulty: 'normal', seed: 3 });
+  const M = m.debug;
+  const side = M.dir[0];
+  clearFloor(M, [0, 3, 7, 10]);
+  M.players[10].x = -side * 2; M.players[10].z = 3;
+  const p = M.players[3];
+  p.x = side * 13.6; p.z = 0; p.y = 0.3; p.vy = 2.2; p.vx = side * 3.5; p.vz = 0; p.facing = side > 0 ? 0 : Math.PI;
+  setArm(p, 'catch'); p.armT = 0.3; p.armHold = 1;
+  M.possession = 0;
+  freeBall(M, side * 15.6, 1.9, 0.05, -side * 3, 1, 0, 2);
+  m.drainEvents();
+  let caughtAt = null;
+  const ev = stepUntil(m, (MM, e) => {
+    if (e.some((x) => x.type === 'catch' && x.by === 3)) caughtAt = { y: p.y, over: goalDistance(p.x, p.z, side) < COURT.areaRadius };
+    return e.some((x) => x.type === 'restart');
+  }, undefined, 3);
+  assert.ok(caughtAt && caughtAt.y > 0.2 && caughtAt.over, 'caught in the air above the area');
+  const v = ev.find((e) => e.type === 'violation');
+  assert.ok(v && v.kind === 'goalArea' && v.by === 3, 'whistled when the feet come down in the area with the ball');
+  const r = ev.find((e) => e.type === 'restart');
+  assert.equal(r.kind, RESTART.GOALKEEPER_THROW);
+  assert.equal(r.team, 1);
+});
+
+test('goal area: a defender who jumps to block comes down outside the area of his or her own goal', () => {
+  for (const speed of [0, 2, 4, 6]) {
+    const m = inPlay({ userTeam: -1, difficulty: 'normal', seed: 3 });
+    const M = m.debug;
+    const own = -M.dir[1];
+    clearFloor(M, [0, 3, 7, 10]);
+    giveBall(M, 3, own * 8, 0);
+    const p = M.players[10];
+    p.x = own * (COURT.halfLength - COURT.areaRadius - 0.5); p.z = 0.3; p.vx = own * speed; p.vz = 0.5; p.y = 0;
+    assert.equal(blockJump(M, p), true);
+    let closest = 9;
+    const ev = stepUntil(m, (MM, e) => { closest = Math.min(closest, goalDistance(p.x, p.z, own)); return e.some((x) => x.type === 'land' && x.by === 10); }, undefined, 2);
+    assert.ok(ev.some((e) => e.type === 'jump' && e.by === 10));
+    assert.ok(closest > COURT.areaRadius, `running back at ${speed} m/s: never over the area (${closest.toFixed(2)} m from the goal)`);
+    assert.equal(p.inArea, false);
+    // Nobody takes off from the floor of an area.
+    p.inArea = true;
+    assert.equal(blockJump(M, p), false);
+  }
 });

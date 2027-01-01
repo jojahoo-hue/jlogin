@@ -359,6 +359,73 @@ test('the position under the number is said for the team on the court', { timeou
   });
 });
 
+test('touch controls are on screen only while they do something: gone at once in a replay, the intro or a break, never a blank disc', { timeout: TIMEOUT }, async () => {
+  /** What a thumb finds on the screen right now (no waiting: a control that lingers for a fade is what this guards). */
+  const look = () => {
+    const shown = (sel) => {
+      const node = document.querySelector(sel);
+      for (let n = node; n && n.nodeType === 1; n = n.parentElement) { const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden') return false; }
+      const r = node.getBoundingClientRect();
+      return r.width > 4 && r.height > 4;
+    };
+    const skip = document.querySelector('.mh-skip').getBoundingClientRect();
+    return {
+      stick: shown('.mh-stick'), a: shown('.mh-btn-a'), b: shown('.mh-btn-b'), pause: shown('.mh-pause'), skip: shown('.mh-skip'),
+      words: [document.querySelector('.mh-btn-b .mh-btn-l').textContent, document.querySelector('.mh-btn-a .mh-btn-l').textContent],
+      skipBox: [Math.round(skip.width), Math.round(skip.height)], skipText: document.querySelector('.mh-skip').textContent.trim(),
+    };
+  };
+  const walk = (page) => page.evaluate((lookSource) => {
+    const see = new Function(`return (${lookSource})()`);
+    const c = window.__ui.controls;
+    const root = document.getElementById('game');
+    const live = (on) => root.dispatchEvent(new CustomEvent('mh-live', { detail: { live: on } }));
+    const out = {};
+    live(true);
+    c.setSkippable(false);
+    c.setContext('attack'); out.attack = see();
+    c.setContext('none'); c.setSkippable(true); out.replay = see(); // a replay or the intro fly-over: "Passer" and nothing else
+    c.setSkippable(false); out.fade = see(); // the fade to the result
+    c.setContext('defence'); out.defence = see();
+    live(false); out.goal = see(); // the HUD says nobody can act (goal celebration, half-time, full time): same tick
+    live(true); out.back = see();
+    c.setContext('shooter'); out.shooter = see();
+    c.setContext('none'); out.walkIn = see();
+    return out;
+  }, look.toString());
+  const none = { stick: false, a: false, b: false, pause: true, skip: false };
+  const pick = (r) => ({ stick: r.stick, a: r.a, b: r.b, pause: r.pause, skip: r.skip });
+  const check = (r, where) => {
+    assert.deepEqual(pick(r.attack), { stick: true, a: true, b: true, pause: true, skip: false }, `${where}: attack`);
+    assert.deepEqual(r.attack.words, STRINGS.buttons.attack, `${where}: attack words`);
+    assert.deepEqual(pick(r.replay), { ...none, skip: true }, `${where}: in a replay only "Passer" and the pause are offered`);
+    assert.equal(r.replay.skipText, STRINGS.hud.skip);
+    assert.ok(r.replay.skipBox[0] >= 88 && r.replay.skipBox[1] >= 44, `${where}: "Passer" is a real button (${r.replay.skipBox.join(' x ')} px)`);
+    assert.deepEqual(pick(r.fade), none, `${where}: nothing to do, nothing drawn`);
+    assert.deepEqual(pick(r.defence), { stick: true, a: true, b: true, pause: true, skip: false }, `${where}: defence`);
+    assert.deepEqual(r.defence.words, STRINGS.buttons.defence);
+    assert.deepEqual(pick(r.goal), none, `${where}: after a goal the stick and both buttons leave in the same tick`);
+    assert.deepEqual(pick(r.back), pick(r.defence), `${where}: and come back with the play`);
+    assert.deepEqual(pick(r.shooter), { stick: true, a: false, b: true, pause: true, skip: false }, `${where}: a 7 m thrower has one button`);
+    assert.deepEqual(pick(r.walkIn), none, `${where}: the walk to the 7 m line`);
+    // A button that leaves keeps its words, so no fade and no slow phone can ever show a blank disc.
+    for (const k of Object.keys(r)) assert.ok(r[k].words[0] && r[k].words[1], `${where}, ${k}: a button without its word (${JSON.stringify(r[k].words)})`);
+  };
+  await session(async (page, go) => {
+    for (const [w, h] of PHONES) {
+      await go('screen=hud&scene=attack&touch=1', w, h);
+      check(await walk(page), `${w}x${h}`);
+    }
+  });
+  // The same with the emergency styles (css/game.css missing).
+  await withPage({ root, urlPath: '/dev/ui.html', width: 844, height: 390, timeout: TIMEOUT }, async (page, ctx) => {
+    await page.route('**/css/game.css*', (route) => route.abort());
+    await page.goto(`${ctx.server.url}/dev/ui.html?screen=hud&scene=attack&touch=1`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.__ready === true && !!document.querySelector('style[data-mh-css-fallback]'), null, { timeout: TIMEOUT });
+    check(await walk(page), 'emergency styles');
+  });
+});
+
 test('a missing or late stylesheet never leaves a bare court: emergency styles, then the real ones', { timeout: TIMEOUT }, async () => {
   const probe = () => ({
     applied: getComputedStyle(document.documentElement).getPropertyValue('--mh-css').trim() === '1',
@@ -391,9 +458,11 @@ test('a missing or late stylesheet never leaves a bare court: emergency styles, 
     assert.equal(await page.evaluate(() => window.__ui.menus.isOpen()), false);
     const hud = await page.evaluate(() => {
       const box = (sel) => { const e = document.querySelector(sel); const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; };
-      return { score: box('.mh-sb'), pause: box('.mh-pause'), shoot: box('.mh-btn-b'), pass: box('.mh-btn-a') };
+      // Marks that the real sheet draws as a badge must not be left as bare characters in front of the words.
+      const bare = [...document.querySelectorAll('.mh-hud *')].filter((e) => e.children.length === 0 && /^[^\p{L}\p{N}\s]$/u.test(e.textContent) && getComputedStyle(e).display !== 'none' && !e.closest('button')).map((e) => `${e.className} "${e.textContent}"`);
+      return { score: box('.mh-sb'), pause: box('.mh-pause'), shoot: box('.mh-btn-b'), pass: box('.mh-btn-a'), tipBadge: getComputedStyle(document.querySelector('.mh-tip-i')).display, bare };
     });
-    assert.deepEqual(hud, { score: true, pause: true, shoot: true, pass: true });
+    assert.deepEqual(hud, { score: true, pause: true, shoot: true, pass: true, tipBadge: 'none', bare: [] });
     await page.click('.mh-pause');
     assert.equal(await page.evaluate(() => document.querySelector('.mh-menus').dataset.screen), 'pause');
   });

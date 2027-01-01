@@ -14,6 +14,7 @@ import { createStepper } from '../js/game/timing.js';
 import { createSmoother } from '../js/game/render/athlete/anim/smooth.js';
 
 const SECONDS = 40;
+const TAKE = 0.12; // seconds
 const EVERY = 0.1; // seconds between two compared instants (a whole number of frames at 30, 60 and 120 Hz)
 const feet = [vec(), vec()];
 const ang = {};
@@ -25,7 +26,10 @@ function run(hz) {
   const dt = 1 / hz;
   const per = Math.round(EVERY * hz);
   const compare = Math.abs(per - EVERY * hz) < 1e-9;
-  const out = { hz, frames: 0, bad: 0, held: 0, heldOff: 0, worstHeld: 0, under: 0, onCourt: 0, over: 0, checks: 0, low: 0, pelvis: 0, samples: [] };
+  const out = { hz, frames: 0, bad: 0, held: 0, heldOff: 0, worstHeld: 0, take: 0, takeOff: 0, under: 0, onCourt: 0, over: 0, checks: 0, low: 0, pelvis: 0, samples: [] };
+  // (the first TAKE seconds of a hold are counted apart: a hand that was far from a ball that is suddenly held
+  // goes to it in 0.1 s, see anim.match.test.mjs)
+  const since = new Float64Array(14);
   for (let f = 1; f <= SECONDS * hz; f++) {
     const n = stepper.advance(dt);
     for (let i = 0; i < n; i++) session.step(null);
@@ -45,6 +49,7 @@ function run(hz) {
         for (const j of [0, r.L.H, r.R.H, r.L.FO, r.R.FO]) s.push(P[j * 3], P[j * 3 + 1], P[j * 3 + 2]);
         sample.push(s);
       }
+      since[i] = p.hasBall ? since[i] + dt : 0;
       if (!p.onCourt) continue;
       out.onCourt++;
       athletes[i].footPositions(feet[0], feet[1]);
@@ -63,9 +68,11 @@ function run(hz) {
       }
       if (p.hasBall && snap.ball.holder === p.id && (p.arm === 'carry' || p.arm === 'windup' || p.arm === 'throw')) {
         const d = palmToBall(an, 0, snap.ball);
-        out.held++;
-        if (d > 0.04) out.heldOff++;
-        if (d > out.worstHeld) out.worstHeld = d;
+        if (since[i] < TAKE) { out.take++; if (d > 0.04) out.takeOff++; } else {
+          out.held++;
+          if (d > 0.04) out.heldOff++;
+          if (d > out.worstHeld) out.worstHeld = d;
+        }
       }
     }
     if (sample) out.samples.push(sample);
@@ -95,11 +102,12 @@ test('a match shown at 30, 59.3, 60, 120 and 144 Hz: sound at every rate, and th
   for (const hz of [60, 30, 120, 59.3, 144]) {
     const o = runs[hz] = run(hz);
     const at = `${hz} Hz`;
-    console.log(`anim rates ${at}: ${o.frames} frames, held ${o.held} (${o.heldOff} with the palm more than 4 cm off, worst ${(o.worstHeld * 100).toFixed(1)} cm), feet under the floor ${o.under}, joints over limit ${o.over}/${o.checks}, grounded: lowest foot at most ${o.low.toFixed(2)} m up, pelvis at most ${o.pelvis.toFixed(2)} m from its place`);
+    console.log(`anim rates ${at}: ${o.frames} frames, held ${o.held} (${o.heldOff} with the palm more than 4 cm off, worst ${(o.worstHeld * 100).toFixed(1)} cm; first ${TAKE} s of a hold: ${o.takeOff} of ${o.take}), feet under the floor ${o.under}, joints over limit ${o.over}/${o.checks}, grounded: lowest foot at most ${o.low.toFixed(2)} m up, pelvis at most ${o.pelvis.toFixed(2)} m from its place`);
     assert.equal(o.bad, 0, `${at}: numbers that are not finite`);
     assert.ok(o.held > SECONDS * hz * 0.1, `${at}: the ball was held`);
     assert.ok(o.heldOff / o.held < 0.005, `${at}: palm more than 4 cm from a held ball in ${o.heldOff} of ${o.held} frames`);
     assert.ok(o.worstHeld < 0.09, `${at}: palm ${(o.worstHeld * 100).toFixed(1)} cm from a held ball`);
+    assert.ok(o.takeOff / o.take < 0.1, `${at}: palm more than 4 cm from the ball in ${o.takeOff} of the ${o.take} frames of the first ${TAKE} s of a hold`);
     assert.ok(o.under / o.onCourt < 0.0005, `${at}: a foot under the floor in ${o.under} of ${o.onCourt} athlete-frames`);
     assert.ok(o.over / o.checks < 0.002, `${at}: joints outside human ranges in ${o.over} of ${o.checks} checks`);
     assert.ok(o.low < 0.45, `${at}: a grounded player has both feet ${o.low.toFixed(2)} m above the floor`);

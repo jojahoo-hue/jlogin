@@ -1,7 +1,7 @@
 // Match state: one plain object `M` shared by every simulation module, the players, the ball,
 // and the small helpers everybody uses (events, animation layers, team frames).
 
-import { ARM, STANCE, THROW, BALL_STATE, PHASE, BALLS, COURT, makeRoster, makeRng } from './contracts.js';
+import { ARM, STANCE, THROW, BALL_STATE, PHASE, BALLS, COURT, makeRoster, makeRng, goalDistance } from './contracts.js';
 import { makeHeldState } from './body.js';
 import { SKILL, USER, CATEGORY, teamSkills, topSpeed } from './tuning.js';
 
@@ -40,7 +40,7 @@ function makePlayer(e, category) {
     chargeT: 0, release: false, shotH: 0, shotV: 0, shotJump: false, jumpNow: false, shotQuality: 1,
     tgtX: 0, tgtY: 0, tgtZ: 0,
     steps: 0, holdT: 0, dribbled: false, gathered: false, planted: false, dribblePeriod: 0.5,
-    inArea: false, sinceLand: 9, areaR: 0, noCatchT: 0, armHold: 0, landedWithBall: false, stanceLock: 0,
+    inArea: false, sinceLand: 9, areaR: 0, noCatchT: 0, armHold: 0, stanceLock: 0,
     contactT: 0, contactBy: -1, stealT: 0,
     userAct: false, // the pass or shot in progress was ordered by a button press of the user (personal statistics)
     // --- AI scratch ---
@@ -128,6 +128,7 @@ export function createState(options = {}) {
     },
     shot: { active: false, team: -1, shooter: -1, speed: 0, t: 0, jump: false, fastBreak: false, savedBy: -1, post: false, blocked: false, byUser: false, zone: '' },
     fetcher: -1,
+    areaFault: -1, // id of a court player who has just played the ball with a foot in a goal area (whistled by rules.js)
     lastShotSpeed: 0,
     finalSignal: false,
     endsChanged: false, // half-time: true once the teams stand on their new ends
@@ -146,6 +147,26 @@ export const USER_IDLE = 1.1;
  */
 export function userActive(M) {
   return M.userTeam >= 0 && M.user.idleT < USER_IDLE;
+}
+
+/**
+ * True when a court player has a foot on the floor of a goal area (its line belongs to it). Only a goalkeeper
+ * may be there: a court player comes to be there by landing after a jump, and then has to leave at once
+ * (motion.js) without playing the ball (handling.js).
+ */
+export function onAreaFloor(p) {
+  if (p.isGK || p.y > 0 || Math.abs(p.x) < COURT.halfLength - COURT.areaRadius - 0.01) return false;
+  return goalDistance(p.x, p.z, p.x > 0 ? 1 : -1) <= COURT.areaRadius;
+}
+
+/**
+ * True when the free ball lies or rolls on the floor of a goal area: it is the goalkeeper's, no court player
+ * may touch it. (A ball in the air above the area is anybody's who does not stand in the area.)
+ */
+export function ballOnAreaFloor(b) {
+  if (b.holder >= 0 || Math.abs(b.x) < COURT.halfLength - COURT.areaRadius - 0.01 || Math.abs(b.x) > COURT.halfLength + b.radius) return false;
+  if (!(b.rest || b.rolling || b.y <= b.radius + 0.03)) return false;
+  return goalDistance(Math.abs(b.x) > COURT.halfLength ? Math.sign(b.x) * COURT.halfLength : b.x, b.z, b.x > 0 ? 1 : -1) <= COURT.areaRadius;
 }
 
 /** Queues an event for drainEvents(). */

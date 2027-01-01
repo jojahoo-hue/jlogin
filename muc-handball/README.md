@@ -14,8 +14,11 @@ Ce document s'adresse à la personne du club qui s'occupe du site. Il n'y a pas 
 
 - **Une seule page** (`index.html`) : le jeu, pourquoi le handball, le club, les groupes par âge,
   l'inscription en trois étapes, le formulaire « Écris au club », les questions fréquentes.
-- **Le jeu** s'ouvre en plein écran quand on clique sur « Jouer ». Il n'est téléchargé qu'à ce moment-là :
-  la page elle-même reste légère et rapide, même sur téléphone.
+- **Le jeu** s'ouvre en plein écran quand on clique sur « Jouer ». Ses joueuses, ses joueurs et leurs
+  mouvements ne sont téléchargés qu'à ce moment-là : la page elle-même reste légère et rapide, même sur
+  téléphone. Pour que le jeu s'ouvre vite, le navigateur met de côté son programme (environ 0,6 Mo) pendant
+  que le visiteur lit le haut de la page, une fois celle-ci affichée. Il ne le fait pas si le téléphone est
+  en économie de données ou si la connexion est lente.
 - **Le formulaire n'envoie rien lui-même.** Il prépare un message, puis ouvre la messagerie du visiteur
   (ou lui propose de copier le texte). C'est le visiteur qui appuie sur « Envoyer ». Le club reçoit donc un
   e-mail normal, à l'adresse indiquée dans la configuration.
@@ -69,7 +72,7 @@ soit corrigé. Reprends la dernière ligne modifiée, enregistre, recharge la pa
 | `gameTeams` | Noms des deux équipes dans le jeu (l'adversaire est imaginaire) | (à ne pas vider) |
 | `kits` | Couleurs des maillots dans le jeu | (à ne pas vider) |
 | `boardMessages` | Messages des panneaux lumineux dans le jeu | Messages par défaut |
-| `poster` | Image du jeu affichée en haut de la page | La page affiche son illustration |
+| `poster` | Image du jeu affichée en haut de la page (son sujet doit rester dans le tiers droit) | La page affiche son illustration |
 
 ### Exemple : ajouter les horaires et le tarif
 
@@ -131,13 +134,19 @@ et `apple-touch-icon.png` (180 × 180 pixels, pour l'écran d'accueil des iPhone
 
 ### L'image du jeu en haut de la page
 
-Tant que `poster` est vide, le haut de la page montre une illustration dessinée (un terrain au bord de la
-mer). Pour la remplacer par une vraie image du jeu, dépose un fichier `poster.jpg` (format paysage, environ
-1600 × 900 pixels, moins de 300 Ko) dans `assets/site/`, puis écris dans `js/config.js` :
+Le site est livré avec une photographie du jeu, `assets/site/poster.jpg` (un tir en suspension), indiquée
+dans `js/config.js` :
 
 ```js
   poster: 'assets/site/poster.jpg',
 ```
+
+Pour en changer, remplace ce fichier par un autre de même nom (format paysage, environ 1600 × 900 pixels,
+moins de 300 Ko). **La nouvelle image doit garder son sujet dans le tiers droit**, avec un fond calme à
+gauche : le titre et les boutons s'écrivent sur la partie gauche, et sur téléphone la page ne montre qu'une
+bande de l'image. Le commentaire placé au-dessus des règles `has-poster` dans `css/site.css` donne les
+repères de l'image actuelle. Si `poster` est vide (`''`) ou si le fichier manque, le haut de la page montre
+une illustration dessinée (un terrain au bord de la mer).
 
 ---
 
@@ -174,6 +183,9 @@ sous-dossier d'un site existant (par exemple `https://exemple.org/handball/`).
    Les dossiers `dev/`, `tests/`, `tools/` et `docs/` ont servi à fabriquer le site. Ils ne sont pas
    nécessaires en ligne.
 2. Utilise une adresse en **https** : certains navigateurs limitent le son et le plein écran sans cela.
+   Demande aussi à l'hébergeur de **compresser les fichiers texte** (gzip ou brotli ; la plupart le font
+   d'office) : le programme du jeu pèse environ 1,9 Mo tel quel et environ 0,6 Mo une fois compressé, et
+   c'est lui que le visiteur attend après avoir touché « Jouer ».
 3. **Écris l'adresse du site dans `index.html`**, pour que le lien partagé sur Facebook ou WhatsApp s'affiche
    avec l'image du jeu. Ouvre `index.html`, cherche `ADRESSE-DU-SITE` (tout en haut du fichier) et remplace
    `https://ADRESSE-DU-SITE/` par l'adresse du site, terminée par `/`, dans les deux lignes `og:image` et
@@ -272,6 +284,19 @@ dépendance à installer. Fichiers de la page :
 - `js/config.js` : l'objet `CLUB`, lu par la page et transmis au jeu.
 - `js/site.js` : applique la configuration (`data-club`, `data-club-if`, `data-club-unless`), ouvre le jeu
   (`import('./game/main.js')` au clic seulement, puis `launchGame(conteneur, { club, onExit, onJoin })`),
-  gère le choix du groupe par âge et prépare le message du formulaire.
+  gère le choix du groupe par âge et prépare le message du formulaire. Une fois la page chargée et le
+  navigateur au repos, `warmGame()` demande en priorité basse les modules du jeu, le moteur et `css/game.css`
+  pour les placer dans le cache du navigateur, sans rien exécuter et sans aucun fichier de `assets/` ; rien
+  n'est demandé si le visiteur économise ses données (`saveData`, `prefers-reduced-data`), si sa connexion
+  est lente (`effectiveType` 3g ou moins) ou si l'hébergeur interdit de garder les fichiers (`no-store`).
+- `vendor/three/three.core.js` et `vendor/three/three.module.js` : les fichiers officiels de three.js 0.188.0
+  (paquet npm `three`), réduits avec esbuild 0.25
+  (`esbuild <fichier> --minify --format=esm --target=es2020 --legal-comments=inline`), l'en-tête de licence
+  conservé. Sous `vendor/three/addons/`, seuls les six fichiers que le jeu importe sont gardés.
+
+Poids des fichiers texte (`.js`, `.css`, `.html`, `.json`), tels quels puis compressés avec `gzip -9` :
+le programme du jeu (94 fichiers : 86 modules, 7 fichiers du moteur, `css/game.css`) 1,88 Mo puis 0,58 Mo ;
+la page (`index.html`, `css/site.css`, `js/site.js`, `js/config.js`) 0,14 Mo puis 0,04 Mo ; les données
+texte d'un match (`manifest-f.json` ou `manifest-m.json`, `motion.json`) 0,12 Mo puis 0,03 Mo.
 
 La documentation technique du jeu est dans `docs/dev/`.

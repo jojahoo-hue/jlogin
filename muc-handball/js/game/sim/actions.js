@@ -4,7 +4,7 @@
 
 import { ARM, STANCE, THROW, TIMING, EVT, PHASE, BALL_STATE, COURT, goalDistance } from './contracts.js';
 import { canGather, GATHER_RATE, advanceHeldBall, isReleaseTick, gathering } from './body.js';
-import { PLAN, emit, setArm, setStance, setAim, clamp, hyp } from './state.js';
+import { PLAN, GRAVITY, emit, setArm, setStance, setAim, clamp, hyp, onAreaFloor } from './state.js';
 import { JUMP, MOVE } from './tuning.js';
 import { releaseBall } from './handling.js';
 
@@ -66,6 +66,30 @@ export function takeOff(M, p, vy, dur) {
   setStance(p, STANCE.JUMP, dur);
   p.vy = vy;
   emit(M, EVT.JUMP, { by: p.id });
+}
+
+/**
+ * A jump to block a shot. Nobody jumps from the floor of a goal area, and the jump comes down outside it:
+ * whatever speed the body had towards the goal, it keeps no more of it than the room before the line allows
+ * (a defender does not defend from inside the own area, not even by landing there). Returns false when the
+ * player may not jump.
+ */
+export function blockJump(M, p) {
+  if (p.y > 0 || p.inArea || onAreaFloor(p)) return false;
+  if (!p.isGK && Math.abs(p.x) > 11) {
+    const side = p.x > 0 ? 1 : -1;
+    const gx = side * COURT.halfLength - p.x;
+    const gz = (p.z > COURT.goalHalfWidth ? COURT.goalHalfWidth : p.z < -COURT.goalHalfWidth ? -COURT.goalHalfWidth : p.z) - p.z;
+    const gl = hyp(gx, gz);
+    if (gl > 1e-3) {
+      const air = (2 * JUMP.blockVy) / GRAVITY;
+      const lim = Math.max(0, gl - COURT.areaRadius - 0.2) / air;
+      const vin = (p.vx * gx + p.vz * gz) / gl;
+      if (vin > lim) { p.vx -= ((vin - lim) * gx) / gl; p.vz -= ((vin - lim) * gz) / gl; }
+    }
+  }
+  takeOff(M, p, JUMP.blockVy, JUMP.blockDur);
+  return true;
 }
 
 function beginPass(M, p) {

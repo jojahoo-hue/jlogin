@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { withPage, waitReady } from '../tools/browser.mjs';
 import { createSession } from '../js/game/session.js';
@@ -50,18 +51,25 @@ function seedWith(halfSeconds, wanted, what, upTo = 60) {
 
 /** Plays the frozen page forward until the result screen; renders one frame in `every`. */
 async function playToResult(page, every) {
-  const total = { frames: 0, states: {}, ballLost: 0, playFrames: 0, maxCalls: 0, replays: 0, lookSilhouette: 0 };
+  const total = { frames: 0, states: {}, ballLost: 0, playFrames: 0, maxCalls: 0, replays: 0, lookSilhouette: 0, replayFrames: 0, replayLost: 0, wrongCamera: 0, hidden: 0, seats: [] };
   for (let round = 0; round < 80; round++) {
     const r = await page.evaluate((n) => {
       const g = window.__game;
-      const out = { frames: 0, states: {}, ballLost: 0, playFrames: 0, maxCalls: 0, replays: 0, lookSilhouette: 0, done: false };
+      const out = { frames: 0, states: {}, ballLost: 0, playFrames: 0, maxCalls: 0, replays: 0, lookSilhouette: 0, replayFrames: 0, replayLost: 0, wrongCamera: 0, hidden: 0, seats: [], done: false };
       let was = g.info().state;
       for (let i = 0; i < 400; i++) {
         const f = g.stepFrames(1, i % n === 0);
         out.frames++;
         out.states[f.state] = (out.states[f.state] || 0) + 1;
-        if (f.state === 'replay' && was !== 'replay') out.replays++;
+        if (f.state === 'replay' && was !== 'replay') {
+          out.replays++;
+          out.seats.push(f.replay.camera);
+          // what the seat was chosen on: the share of the pictures before the release that hide the shooter
+          out.hidden = Math.max(out.hidden, f.replay.view ? f.replay.view.hiddenShare : 1);
+        }
         was = f.state;
+        // a replay shows the ball from its first frame to its last, and only a replay is seen from a replay seat
+        if (f.state === 'replay') { out.replayFrames++; if (!f.ball.visible || f.camera.mode !== 'replay') out.replayLost++; } else if (f.camera.mode === 'replay') out.wrongCamera++;
         if (f.state === 'play' && (f.phase === 'play' || f.phase === 'restart')) { out.playFrames++; if (!f.ball.visible) out.ballLost++; }
         if (f.camera.look !== 'court') out.lookSilhouette++;
         if (f.render.calls > out.maxCalls) out.maxCalls = f.render.calls;
@@ -69,7 +77,9 @@ async function playToResult(page, every) {
       }
       return out;
     }, every);
-    for (const k of ['frames', 'ballLost', 'playFrames', 'replays', 'lookSilhouette']) total[k] += r[k];
+    for (const k of ['frames', 'ballLost', 'playFrames', 'replays', 'lookSilhouette', 'replayFrames', 'replayLost', 'wrongCamera']) total[k] += r[k];
+    total.hidden = Math.max(total.hidden, r.hidden);
+    total.seats.push(...r.seats);
     for (const k of Object.keys(r.states)) total.states[k] = (total.states[k] || 0) + r.states[k];
     total.maxCalls = Math.max(total.maxCalls, r.maxCalls);
     if (r.done) return total;
@@ -96,6 +106,10 @@ for (const [tier, every] of [['low', 24], ['high', 70]]) {
       assert.ok(goals > 0 && t.replays >= 1 && t.replays <= goals, `${t.replays} replays for ${goals} goals`);
       assert.equal(t.replays, seen.replays, 'every goal that was due a replay got one');
       assert.equal(t.ballLost, 0, `the ball left the picture on ${t.ballLost} of ${t.playFrames} frames`);
+      assert.ok(t.replayFrames > 150, `replay frames (${t.replayFrames})`);
+      assert.equal(t.replayLost, 0, `a replay was without the ball, or not yet on its own camera, on ${t.replayLost} of ${t.replayFrames} frames`);
+      assert.equal(t.wrongCamera, 0, `the live scene was drawn from a replay seat on ${t.wrongCamera} frames`);
+      assert.ok(t.hidden <= 0.3, `replay seats ${t.seats.join(', ')}: chosen on the whole replay, the shooter in view (${(t.hidden * 100).toFixed(0)} % hidden at worst)`);
       assert.equal(t.lookSilhouette, 0, 'the gameplay never falls back to the back-lit look');
       assert.ok(t.maxCalls < (tier === 'low' ? 220 : 420), `draw calls ${t.maxCalls}`);
       assert.equal(await page.evaluate(() => document.querySelector('.mh-menus').dataset.screen), 'result');
@@ -118,6 +132,66 @@ for (const [tier, every] of [['low', 24], ['high', 70]]) {
     });
   });
 }
+
+test('touch controls in the real game: on every frame from the intro to the result card a control is on screen only while it does something', { timeout: LONG }, async () => {
+  // A match played by a bot in the visitor's place, in which the visitor's team scores (a replay) before half-time.
+  const { BOTS } = await import('../js/game/sim/testkit.js');
+  let seed = 0;
+  for (let k = 1; k <= 40 && !seed; k++) {
+    const s = createSession({ mode: 'match', category: 'F', difficulty: 'easy', halfSeconds: 15, seed: k }, { bot: BOTS.casual(k) });
+    let replays = 0;
+    for (let tick = 0; !s.finished && tick < 60 * 200; tick++) { s.step(s.inputFromBot()); if (s.takeReplay()) replays++; }
+    if (s.finished && replays >= 1) seed = k;
+  }
+  assert.ok(seed, 'a bot match of 2 x 15 s with a replay among the seeds 1 to 40');
+  for (const [width, height] of [[844, 390], [667, 375]]) {
+    await open(`auto=1&bot=casual&half=15&seed=${seed}&quality=low&freeze=1&touch=1&governor=0`, async (page, ctx) => {
+      // The frames below are stepped without wall-clock time passing: a fade would never be seen to end.
+      await page.addStyleTag({ content: '.mh-controls *{transition:none!important}' });
+      const r = await page.evaluate(() => {
+        const g = window.__game;
+        const G = g.internals;
+        const q = (sel) => document.querySelector(sel);
+        const shown = (node) => {
+          for (let n = node; n && n.nodeType === 1; n = n.parentElement) { const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.02) return false; }
+          const b = node.getBoundingClientRect();
+          return b.width > 4 && b.height > 4;
+        };
+        const out = { frames: 0, bad: {}, seen: {}, ended: false };
+        const note = (k, where) => { (out.bad[k] = out.bad[k] || { frames: 0, first: where }).frames++; };
+        for (let i = 0; i < 9000 && !out.ended; i++) {
+          const f = g.stepFrames(1, false);
+          out.frames++;
+          const stick = shown(q('.mh-stick'));
+          const a = shown(q('.mh-btn-a'));
+          const b = shown(q('.mh-btn-b'));
+          const skip = shown(q('.mh-skip'));
+          const menu = !!q('.mh-menus.is-open');
+          const flyOver = f.state === 'intro' && !G.introLive;
+          const live = (f.state === 'play' || (f.state === 'intro' && G.introLive)) && (f.phase === 'play' || f.phase === 'restart');
+          const useful = live && f.context !== 'none' && !menu;
+          const where = `frame ${out.frames}, ${f.state}/${f.phase}/${f.context}, t = ${f.time.toFixed(2)} s`;
+          if (stick && !useful) note('the stick is drawn with nobody to steer', where);
+          if (!stick && useful) note('no stick in play', where);
+          if ((a || b) && !useful) note('an action button is drawn with nothing to do', where);
+          if ((a && !q('.mh-btn-a .mh-btn-l').textContent) || (b && !q('.mh-btn-b .mh-btn-l').textContent)) note('a blank button', where);
+          if (useful && !b) note('no main button in play', where);
+          if ((flyOver || f.state === 'replay') && !menu && !skip) note('nothing to skip with', where);
+          if (!(flyOver || f.state === 'replay') && skip) note('"Passer" with nothing to skip', where);
+          if ((f.state === 'intro' || f.state === 'play' || f.state === 'replay') && !menu && !shown(q('.mh-pause'))) note('no pause button', where);
+          const what = flyOver ? 'flyOver' : f.state === 'replay' ? 'replay' : f.state === 'result' ? (menu ? 'card' : 'fade') : useful ? f.context : f.phase;
+          out.seen[what] = (out.seen[what] || 0) + 1;
+          if (f.state === 'result' && menu && G.stateTime > 4) out.ended = true;
+        }
+        return out;
+      });
+      assert.ok(r.ended, `the match reached its result card (${r.frames} frames)`);
+      for (const k of ['flyOver', 'attack', 'defence', 'goal', 'replay', 'halfTime', 'fade', 'card']) assert.ok(r.seen[k] > 10, `${width}x${height}: the match went through "${k}" (${JSON.stringify(r.seen)})`);
+      assert.deepEqual(r.bad, {}, `${width}x${height}, seed ${seed}`);
+      assert.deepEqual(ctx.logs, []);
+    }, { width, height });
+  }
+});
 
 test('menu flow in real time: two clicks start one match, hidden tab pauses, resume, back to the menu', { timeout: LONG }, async () => {
   await open('quality=low&seed=5&governor=0', async (page, ctx) => {
@@ -559,45 +633,111 @@ test('a body file that fails to load: back to the menu with a message, and the n
   });
 });
 
-test('a download that stalls: the bar lives, "Retour" leads out, and the wait has an end', { timeout: LONG }, async () => {
+test('a download that stalls: the bar says what has arrived, "Retour" leads out and stops the downloads, and the wait has an end', { timeout: LONG }, async () => {
   let stalled = true;
   const held = [];
+  const arrived = new Map(); // body files received in full, with their size
+  const heldBytes = statSync(path.join(root, 'assets/athletes/f-l3.bin')).size;
   await prepared(async (page) => {
     await page.route(/assets\/athletes\/[fm]-l\d\.bin/, (route) => { if (stalled) held.push(route); else route.continue(); });
+    page.on('response', (r) => { const m = /assets\/athletes\/([^/?]+)/.exec(r.url()); if (m && r.status() === 200) arrived.set(m[1], statSync(path.join(root, 'assets/athletes', m[1])).size); });
   }, 'quality=low&seed=3&intro=0&governor=0&preload=0&stall=5000', async (page, ctx) => {
+    // One download is given up per load that the visitor or the game abandons: the file that was held, and no other.
+    const given = () => ctx.logs.filter((l) => /^\[requestfailed\] \S+\/assets\/athletes\/f-l3\.bin net::ERR_ABORTED$/.test(l)).length;
+    const givenUp = async (n, what) => {
+      for (let i = 0; i < 50 && given() < n; i++) await page.waitForTimeout(100);
+      assert.equal(given(), n, `${what}: its download is aborted (${ctx.logs.join(' | ')})`);
+    };
     await press(page, '^jouer');
     await page.waitForTimeout(600);
     const early = await around(page);
     assert.equal(early.state, 'loading');
     assert.equal(early.back, '', 'no button for a loading that lasts a moment');
     await page.waitForFunction(() => getComputedStyle(document.querySelector('.mh-notice-back')).display !== 'none', null, { timeout: 20000 });
+    for (let i = 0; i < 50 && held.length < 1; i++) await page.waitForTimeout(100);
+    await page.waitForTimeout(1200); // everything that is not held has arrived
     const later = await around(page);
     assert.match(later.back, /retour/i);
-    assert.ok(later.percent > early.percent && later.percent < 36, `the bar moves while the files are on their way (${early.percent} % -> ${later.percent} %)`);
+    // The bar follows the bytes: 10 % at the start, a third of the rest of its first 85 % for the body files.
+    const got = [...arrived.values()].reduce((a, b) => a + b, 0);
+    assert.ok(arrived.size >= 5 && !arrived.has('f-l3.bin') && got > 100000, `the other body files are in (${[...arrived.keys()].join(', ')})`);
+    const expected = 100 * (0.1 + 0.75 * 0.33 * (got / (got + heldBytes)));
+    assert.ok(Math.abs(later.percent - expected) <= 1.01, `the bar shows the bytes received: ${later.percent} % for ${got} of ${got + heldBytes} bytes (${expected.toFixed(1)} % expected, ${early.percent} % before)`);
+    await page.waitForTimeout(1500);
+    assert.equal((await around(page)).percent, later.percent, 'while nothing arrives the bar does not pretend');
     await page.click('.mh-notice-back');
     const left = await around(page);
     assert.equal(left.state, 'menu');
     assert.equal(left.back, '');
     assert.equal(left.message, '', 'leaving is not a failure');
+    await givenUp(1, '"Retour"');
     // The visitor tries again and waits this time: the wait ends by itself.
     await press(page, '^jouer');
     await page.waitForFunction(() => getComputedStyle(document.querySelector('.mh-notice')).display !== 'none', null, { timeout: 40000 });
     const gaveUp = await around(page);
     assert.equal(gaveUp.state, 'menu');
     assert.match(gaveUp.message, /chargement a échoué/i);
+    await givenUp(2, 'the wait that ended');
     // Escape leaves a loading match too.
     await press(page, '^jouer');
     await page.waitForFunction(() => getComputedStyle(document.querySelector('.mh-notice-back')).display !== 'none', null, { timeout: 20000 });
+    for (let i = 0; i < 50 && held.length < 3; i++) await page.waitForTimeout(100);
     await page.keyboard.press('Escape');
     assert.equal((await around(page)).state, 'menu');
+    await givenUp(3, 'Escape');
+    assert.equal(held.length, 3, 'one request per try, none behind the menu');
     // The network is back.
     stalled = false;
     for (const route of held.splice(0)) route.continue().catch(() => {});
     await press(page, '^jouer');
     await state(page, ['play']);
     assert.equal((await info(page)).render.athleteCount, 14);
-    // (the body loader gives up a download that sends nothing for 30 s: the held requests end as aborted)
-    assert.deepEqual(ctx.logs.filter((l) => !/nothing arrived for 5 s/.test(l) && !/\[requestfailed\].*assets\/athletes\/.*ERR_ABORTED/.test(l)), []);
+    // Nothing else was said: three downloads given up with their loads, and the wait that ended by itself.
+    assert.deepEqual(ctx.logs.filter((l) => !/^\[requestfailed\] \S+\/assets\/athletes\/f-l3\.bin net::ERR_ABORTED$/.test(l)), ['[error] [game] the match could not start: nothing arrived for 5 s']);
+    assert.equal(given(), 3);
+  });
+});
+
+test('a team that is abandoned is not downloaded for nothing: "Retour" and a change of team stop its files, a tap brings the chosen team', { timeout: LONG }, async () => {
+  const held = [];
+  const finished = [];
+  await prepared(async (page) => {
+    await page.route(/assets\/athletes\/f-l\d\.bin/, (route) => { held.push(route); }); // the women's bodies never arrive
+    page.on('requestfinished', (r) => finished.push(r.url()));
+  }, 'quality=low&seed=3&intro=0&governor=0', async (page, ctx) => {
+    const line = /^\[requestfailed\] \S+\/assets\/athletes\/f-l3\.bin net::ERR_ABORTED$/;
+    const given = () => ctx.logs.filter((l) => line.test(l)).length;
+    const asked = async (n, what) => {
+      for (let i = 0; i < 100 && held.length < n; i++) await page.waitForTimeout(100);
+      assert.equal(held.length, n, what);
+    };
+    const givenUp = async (n, what) => {
+      for (let i = 0; i < 50 && given() < n; i++) await page.waitForTimeout(100);
+      assert.equal(given(), n, `${what} (${ctx.logs.join(' | ')})`);
+    };
+    await asked(1, 'the team shown as chosen is on its way behind the menu');
+    // The visitor plays, finds the wait long and goes back: the download stops, and nothing starts behind the menu.
+    await press(page, '^jouer');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.mh-notice-back')).display !== 'none', null, { timeout: 20000 });
+    assert.equal(held.length, 1, 'the match waits for the download that the menu began');
+    await page.click('.mh-notice-back');
+    await givenUp(1, '"Retour" aborts the download');
+    await page.waitForTimeout(2000);
+    assert.equal(held.length, 1, 'nothing is fetched in the menu after "Retour"');
+    // A tap on the menu is a visitor who goes on: the team shown as chosen is fetched again.
+    await press(page, '^féminine');
+    await asked(2, 'a tap in the menu brings the chosen team');
+    // The other team: the women's download stops, the men come.
+    await press(page, '^masculine');
+    await page.waitForFunction(() => window.__game.info().render.athleteCount === 14 && window.__game.internals.world.athleteKey.startsWith('M:'), null, { timeout: 60000 });
+    await givenUp(2, 'the download of the team that was left is aborted');
+    await press(page, '^jouer');
+    await state(page, ['play']);
+    await page.waitForTimeout(500);
+    assert.equal(finished.filter((u) => /assets\/athletes\/f-l\d\.bin/.test(u)).length, 0, 'no body of the women was received');
+    assert.equal(held.length, 2, 'nor asked for again (their close-up level included)');
+    assert.deepEqual(ctx.logs.filter((l) => !line.test(l)), []);
+    assert.equal(given(), 2);
   });
 });
 

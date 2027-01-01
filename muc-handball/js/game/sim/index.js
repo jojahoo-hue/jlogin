@@ -128,6 +128,29 @@ function restartOthers(M, p, dt) {
       facePoint(p, R.x, R.z);
     }
   }
+  if (p.team === R.team && !R.ready) {
+    // The spot of the throw is the thrower's. A team-mate who stands on it, or whose way goes over it, steps
+    // aside: two players of the same team pushing at each other on the spot could hold the throw up for ever.
+    const dx = p.x - R.x;
+    const dz = p.z - R.z;
+    const d = hyp(dx, dz);
+    if (d < 1.4) {
+      const t = M.players[R.takerId];
+      // away from the spot, and not into the thrower who is coming to it
+      let ax = d > 0.05 ? dx / d : -M.dir[p.team];
+      let az = d > 0.05 ? dz / d : 0;
+      const tx = t.x - R.x;
+      const tz = t.z - R.z;
+      const tl = hyp(tx, tz);
+      if (tl > 0.3 && (ax * tx + az * tz) / tl > 0.3) {
+        const s = ax * tz - az * tx > 0 ? 1 : -1; // turn away from the side the thrower comes from
+        const rx = az * s;
+        const rz = -ax * s;
+        ax = rx; az = rz;
+      }
+      moveTo(p, R.x + ax * 1.8, R.z + az * 1.8, p.top * 0.6, 0.1);
+    }
+  }
 }
 
 function pauseControl(M, p, dt) {

@@ -3,7 +3,7 @@
 
 import { STANCE, ARM, EVT, PHASE, RESTART, COURT, goalDistance, pointAtGoalDistance } from './contracts.js';
 import { advanceGait, footStrikes } from './body.js';
-import { GRAVITY, DT, PLAN, emit, setStance, angleDiff, hyp } from './state.js';
+import { GRAVITY, DT, PLAN, emit, setStance, setArm, angleDiff, hyp } from './state.js';
 import { MOVE, RULES } from './tuning.js';
 
 const HOLD_RADIUS = COURT.areaRadius + 0.12;
@@ -14,6 +14,8 @@ const CARRY_SOFT = 0.28; // m, how far past his or her limit the run may carry s
 const SEP_MAX = 0.1; // m, the most two bodies in contact are pushed apart in one tick (0.05 m each)
 const KEEPER_RANGE = 5.7; // m from the goal, how far out a goalkeeper goes in a match
 const GOAL_MOUTH = 1.25; // half width a goalkeeper has between the posts, behind the goal line
+const AREA_EXIT = 0.72; // share of his or her top speed at which somebody who landed in a goal area runs out of it
+const AREA_EXIT_MAX = 4.6; // m/s, the most of it
 const _pt = { x: 0, z: 0 };
 
 /** Clears the steering request at the start of a tick. */
@@ -60,17 +62,24 @@ function land(M, p) {
     else setStance(p, p.isGK ? STANCE.GK_READY : p.arm === ARM.BLOCK || p.engage || (M.phase === PHASE.PLAY && !p.hasBall && M.possession === 1 - p.team) ? STANCE.DEFEND : STANCE.FREE);
   }
   if (!p.isGK && (goalDistance(p.x, p.z, 1) <= COURT.areaRadius || goalDistance(p.x, p.z, -1) <= COURT.areaRadius)) {
+    // In a goal area. Legal for somebody who let the ball go in the air, provided he or she leaves at once
+    // (movePlayer) and does not play the ball from there (handling.js). With the ball still in hand the ball
+    // goes to the other side, even when it leaves the hand in this very tick: the foot was down first.
     p.inArea = true;
-    if (p.hasBall) p.landedWithBall = true;
+    if (p.hasBall && M.phase === PHASE.PLAY && M.mode === 'match') M.areaFault = p.id;
   } else if (!p.isGK && Math.abs(p.x) > 12 && goalDistance(p.x, p.z, p.x > 0 ? 1 : -1) < HOLD_RADIUS) {
     // Landed on the line or a hand's breadth outside it, closer than a body on the floor is held: he or she
     // steps out like somebody who landed inside (the hold would put the body on its circle in one tick).
     p.inArea = true;
   } else if (!p.isGK && !p.hasBall && Math.abs(p.x) > 12) {
-    // Landing just short of the line with momentum: the next step falls inside (legal after a shot).
+    // Landing just short of the line with momentum: the next step falls inside (legal after a shot). Only in
+    // front of the goal a team attacks: nobody is carried into the area he or she defends (a jump to block
+    // comes down outside it, see actions.js blockJump).
     const side = p.x > 0 ? 1 : -1;
-    if (goalDistance(p.x, p.z, side) < COURT.areaRadius + 0.7 && side * p.vx > 1.2) p.inArea = true;
+    if (side === M.dir[p.team] && goalDistance(p.x, p.z, side) < COURT.areaRadius + 0.7 && side * p.vx > 1.2) p.inArea = true;
   }
+  // Arms that were up for a ball in the air come down: nobody catches with a foot in the area.
+  if (p.inArea && p.arm === ARM.CATCH) setArm(p, ARM.FREE);
   p.vx *= 0.8;
   p.vz *= 0.8;
   // The step clock starts again with the landing: the foot a jumper comes down on (the one opposite the
@@ -147,14 +156,45 @@ export function movePlayer(M, p, dt) {
       }
     }
   }
-  if (p.inArea && p.sinceLand > 0.3 && Math.abs(p.x) > 11) {
-    // Nobody stays in the goal area: walk straight out.
+  let leaving = false;
+  if (p.inArea && Math.abs(p.x) > 11) {
+    // Nobody stays in the goal area. Whoever landed in it (or lands so close to it that the run carries him or
+    // her in) leaves at once and by the shortest way, straight away from the goal, whatever the plan or the
+    // stick asked for: the legs first take the run of the landing out (MOVE.brake), then turn and run.
     const side = p.x > 0 ? 1 : -1;
     const gx = side * COURT.halfLength - p.x;
     const gz = (p.z > COURT.goalHalfWidth ? COURT.goalHalfWidth : p.z < -COURT.goalHalfWidth ? -COURT.goalHalfWidth : p.z) - p.z;
-    const gl = hyp(gx, gz) || 1;
-    const vin = (tvx * gx + tvz * gz) / gl;
-    if (vin > -2.6) { tvx -= ((vin + 2.6) * gx) / gl; tvz -= ((vin + 2.6) * gz) / gl; }
+    const gl = hyp(gx, gz);
+    if (gl > 1e-3) {
+      const ox = -gx / gl;
+      const oz = -gz / gl;
+      const v = Math.min(p.top * AREA_EXIT, AREA_EXIT_MAX);
+      tvx = ox * v;
+      tvz = oz * v;
+      // Not through the goalkeeper, nor into the back of whoever stands on the way out (the defenders are
+      // on the line): a step to the side as well, towards the free side.
+      const kid = M.dir[0] === -side ? 0 : 7;
+      let sideV = 0;
+      for (let i = 0; i < 14; i++) {
+        const o = M.players[i];
+        if (i === p.id || !o.onCourt || o.y > 0.3) continue;
+        const rx = o.x - p.x;
+        const rz = o.z - p.z;
+        const ahead = rx * ox + rz * oz;
+        const lat = rz * ox - rx * oz;
+        const wide = i === kid ? 1.0 : 0.72;
+        if (ahead < (i === kid ? -0.3 : 0.1) || ahead > 2 || Math.abs(lat) >= wide) continue;
+        sideV += (lat > 0 ? -1 : 1) * (1 - Math.abs(lat) / wide) * (i === kid ? 3.4 : 2.6) * (ahead < 1 ? 1 : 2 - ahead);
+      }
+      if (sideV !== 0) {
+        sideV = sideV > 2.8 ? 2.8 : sideV < -2.8 ? -2.8 : sideV;
+        tvx += -oz * sideV;
+        tvz += ox * sideV;
+      }
+      p.tface = Math.atan2(tvz, tvx);
+      p.faceSet = true;
+      leaving = true;
+    }
   }
   // Nobody runs into the goal-area line or a wall at full speed: brake in time, like a person.
   // (Not the shooter who runs up to jump at the line. One who has let the ball go early throws from the floor:
@@ -204,7 +244,7 @@ export function movePlayer(M, p, dt) {
   if (p.faceSet) turn(p, dt, sp0);
   let cap = p.top * (p.hasBall ? MOVE.ballFactor : 1);
   if (p.stance === STANCE.DEFEND || p.stance === STANCE.GK_READY) cap = Math.min(cap, MOVE.defendTop);
-  if (p.speedCap > 0 && p.speedCap < cap) cap = p.speedCap;
+  if (p.speedCap > 0 && p.speedCap < cap && !leaving) cap = p.speedCap;
   if (ts > 1e-3) {
     // Running forward is fast, side-steps and back-pedalling are slower.
     const c = (tvx * Math.cos(p.facing) + tvz * Math.sin(p.facing)) / ts;
@@ -218,7 +258,8 @@ export function movePlayer(M, p, dt) {
   const dvx = tvx - p.vx;
   const dvz = tvz - p.vz;
   const dv = hyp(dvx, dvz);
-  const acc = (p.planted ? MOVE.plantBrake : ts < sp0 ? MOVE.brake : MOVE.accel) * dt;
+  // (leaving a goal area against the run of the landing: the legs brake that run first)
+  const acc = (p.planted ? MOVE.plantBrake : ts < sp0 || (leaving && p.vx * tvx + p.vz * tvz < 0) ? MOVE.brake : MOVE.accel) * dt;
   if (dv <= acc) { p.vx = tvx; p.vz = tvz; } else { p.vx += (dvx / dv) * acc; p.vz += (dvz / dv) * acc; }
   emergencyBrake(M, p, jumper);
   p.x += p.vx * dt;
@@ -345,7 +386,14 @@ export function constrain(M, p) {
   if (p.x > limX) { if (p.hasBall && p.x < limX + 0.8) { if (p.vx > 0 && p.x > softX) { p.x -= p.vx * DT; p.vx = 0; } } else { p.x = limX; if (p.vx > 0) p.vx = 0; } } else if (p.x < -limX) {
     if (p.hasBall && p.x > -limX - 0.8) { if (p.vx < 0 && p.x < -softX) { p.x -= p.vx * DT; p.vx = 0; } } else { p.x = -limX; if (p.vx < 0) p.vx = 0; }
   }
-  if (p.y > 0) return;
+  if (p.y > 0) {
+    // In the air nobody is carried over the area of the goal he or she defends: a defender who jumps to block
+    // comes down outside it (actions.js blockJump), and the bodies that push him or her in the air do not
+    // change that (on the floor the hold does the same).
+    const own = -M.dir[p.team];
+    if (own * p.x > 13.5 && !p.inArea) holdOutside(p, own);
+    return;
+  }
   if (Math.abs(p.x) < 13.5) { p.inArea = false; return; }
   const side = p.x > 0 ? 1 : -1;
   if (p.inArea) {
@@ -397,10 +445,18 @@ export function separate(M) {
       const air = a.y > 0 || b.y > 0;
       // (never more than SEP_MAX in one tick: bodies that find themselves deep in each other, after a landing
       // for instance, come apart over a few ticks instead of being thrown apart in one)
-      const push = Math.min((min - d) * (air ? 0.2 : 0.45), SEP_MAX);
+      let push = Math.min((min - d) * (air ? 0.2 : 0.45), SEP_MAX);
       // A planted player (restart taker, set shooter) or a body on the floor is not moved.
-      const fa = a.planted || a.stance === STANCE.DOWN ? 0 : 1;
-      const fb = b.planted || b.stance === STANCE.DOWN ? 0 : 1;
+      let fa = a.planted || a.stance === STANCE.DOWN ? 0 : 1;
+      let fb = b.planted || b.stance === STANCE.DOWN ? 0 : 1;
+      // Somebody on the way out of a goal area has the right of way: the court players standing on the line
+      // give way to him or her, not the other way round. (Pushed back by the wall of defenders, a shooter who
+      // had landed a hand's breadth inside the line slid along it for two metres before finding a way out.)
+      // The one who gives way is moved no faster than any body in contact ever was: half of SEP_MAX in a tick.
+      if (!air && fa === 1 && fb === 1 && a.inArea !== b.inArea && !a.isGK && !b.isGK) {
+        if (a.inArea) fa = 0; else fb = 0;
+        if (push > SEP_MAX * 0.5) push = SEP_MAX * 0.5;
+      }
       const tot = fa + fb || 1;
       a.x -= nx * push * (fa / tot) * 2 * 0.5;
       a.z -= nz * push * (fa / tot) * 2 * 0.5;

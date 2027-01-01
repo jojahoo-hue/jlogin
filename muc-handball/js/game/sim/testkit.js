@@ -17,6 +17,21 @@ const MAX_SLIP = 0.001;
 // the hardest things that happen are two runners meeting head-on, about 3.3, and a landing). A body stopped
 // dead by a line, or put somewhere else, shows up here. The one exception is the push-off of a dive.
 const MAX_DV = 4.5;
+// The goal area (match mode). Only the goalkeeper may be in it, its line included. A court player is on its
+// floor only for the moment it takes to leave after a landing (the existing rule: never enters it on the
+// ground), and in that moment:
+//  - never gains the ball (catch, pick-up, interception, rebound), never holds it during the play, never
+//    starts a pass or a shot, never takes off for a jump;
+//  - leaves: within AREA_STAY seconds, never going back towards the goal once the run of the landing is
+//    spent (AREA_TURN seconds, AREA_BACK metres of tolerance), and without a detour (the way covered after
+//    AREA_TURN is at most AREA_DETOUR metres longer than the distance gained from the goal).
+// Nobody is ever on the floor of the area of the goal his or her own team defends. A ball lying or rolling
+// on the floor of an area during the play is the goalkeeper's and does not stay there: AREA_BALL seconds.
+const AREA_STAY = 2.2;
+const AREA_TURN = 0.6;
+const AREA_BACK = 0.08;
+const AREA_DETOUR = 0.5;
+const AREA_BALL = 4;
 
 /**
  * Watches a match tick after tick. Call `check()` after every `match.step()`.
@@ -31,6 +46,10 @@ export function makeChecker(match, opts = {}) {
   const stats = {
     ticks: 0, maxRestart: 0, maxDead: 0, maxStill: 0, maxStep: 0, maxSlip: 0, maxDv: 0, cuts: 0, maxReach: 0, maxSpeed: 0, maxAccel: 0, catches: 0, lateCatches: 0,
     minStateTime: 9, flickers: 0, events: {},
+    // goal area: stays of court players on its floor (number, longest, deepest, seconds in all), the worst way
+    // back towards the goal and detour while leaving, the closest a leaving player came to the goalkeeper,
+    // the longest a free ball stayed on the floor of an area during the play
+    areaStays: 0, areaStayMax: 0, areaDepthMax: 0, areaTime: 0, areaBackMax: 0, areaDetourMax: 0, areaKeeperGap: 9, areaBallMax: 0,
   };
   const prevX = new Array(14).fill(0);
   const prevZ = new Array(14).fill(0);
@@ -42,6 +61,14 @@ export function makeChecker(match, opts = {}) {
   const prevVz = new Array(14).fill(0);
   const prevStance = new Array(14).fill('');
   const stanceAge = new Array(14).fill(9);
+  const areaT = new Array(14).fill(0); // seconds on the floor of a goal area, in a row
+  const areaD = new Array(14).fill(0); // distance to the goal a tick ago
+  const areaBack = new Array(14).fill(0); // metres gone back towards the goal after AREA_TURN
+  const areaWay = new Array(14).fill(0); // metres covered after AREA_TURN
+  const areaGain = new Array(14).fill(0); // distance gained from the goal after AREA_TURN
+  const areaFlag = new Array(14).fill(0); // what has been reported for this stay (bits)
+  let prevHolder = -1;
+  let areaBallT = 0;
   let restartT = 0;
   let deadT = 0;
   let stillT = 0;
@@ -78,6 +105,7 @@ export function makeChecker(match, opts = {}) {
         const p = s.players[i];
         const sp = Math.hypot(p.vx, p.vz);
         if (sp > stats.maxSpeed) stats.maxSpeed = sp;
+        const moved = n > 1 ? Math.hypot(p.x - prevX[i], p.z - prevZ[i]) : 0;
         // Nobody is moved by more than a stride in one tick (0.14 m at a sprint), except when the teams
         // change ends during the half-time pause: that one is a cut, for everybody at the same tick.
         if (n > 1 && p.onCourt && prevOn[i]) {
@@ -109,18 +137,65 @@ export function makeChecker(match, opts = {}) {
           stanceAge[i] = 0;
         } else stanceAge[i] += 1 / 60;
         let inside = false;
+        let onFloor = false; // a foot on the floor of a goal area (the line is part of it)
         if (p.role !== 'GK' && p.onCourt && s.match.mode === 'match') {
           const side = p.x > 0 ? 1 : -1;
-          inside = goalDistance(p.x, p.z, side) < COURT.areaRadius - 0.03;
+          const gd = goalDistance(p.x, p.z, side);
+          inside = gd < COURT.areaRadius - 0.03;
           // (Landing in the area after a jump is legal: the momentum may carry a player a step further.)
           if (inside && p.y <= 0 && !prevIn[i] && sinceAir[i] > 0.6 && n > 1) fail(`player ${i} entered the goal area on the ground`);
-        }
+          onFloor = p.y <= 0 && gd <= COURT.areaRadius;
+          if (onFloor) {
+            if (areaT[i] === 0) { stats.areaStays++; areaBack[i] = 0; areaWay[i] = 0; areaGain[i] = 0; areaFlag[i] = 0; }
+            areaT[i] += 1 / 60;
+            stats.areaTime += 1 / 60;
+            if (areaT[i] > stats.areaStayMax) { stats.areaStayMax = areaT[i]; stats.areaStayAt = `${match.tick}:p${i}`; }
+            if (COURT.areaRadius - gd > stats.areaDepthMax) stats.areaDepthMax = COURT.areaRadius - gd;
+            if (areaT[i] > AREA_TURN) {
+              if (gd < areaD[i]) areaBack[i] += areaD[i] - gd;
+              areaWay[i] += moved;
+              areaGain[i] += gd - areaD[i];
+              const detour = areaWay[i] - areaGain[i];
+              if (areaBack[i] > stats.areaBackMax) stats.areaBackMax = areaBack[i];
+              if (detour > stats.areaDetourMax) stats.areaDetourMax = detour;
+              if (areaBack[i] > AREA_BACK && !(areaFlag[i] & 1)) { areaFlag[i] |= 1; fail(`player ${i} (${p.role}) goes back towards the goal while in the goal area (${areaBack[i].toFixed(2)} m)`); }
+              if (detour > AREA_DETOUR && !(areaFlag[i] & 2)) { areaFlag[i] |= 2; fail(`player ${i} (${p.role}) does not leave the goal area by the shortest way (${detour.toFixed(2)} m of detour)`); }
+              const k = s.players[s.match.dir[0] === -side ? 0 : 7];
+              const kd = Math.hypot(k.x - p.x, k.z - p.z);
+              if (kd < stats.areaKeeperGap) stats.areaKeeperGap = kd;
+            }
+            if (areaT[i] > AREA_STAY && !(areaFlag[i] & 4)) { areaFlag[i] |= 4; fail(`player ${i} (${p.role}) is still on the floor of the goal area ${AREA_STAY} s after landing in it`); }
+            if (s.match.dir[p.team] === -side && !(areaFlag[i] & 8)) { areaFlag[i] |= 8; fail(`player ${i} (${p.role}) is on the floor of the goal area his or her own team defends`); }
+            if (ph === PHASE.PLAY && p.hasBall && !(areaFlag[i] & 16)) { areaFlag[i] |= 16; fail(`player ${i} (${p.role}) has the ball in hand with a foot in the goal area, during the play`); }
+            areaD[i] = gd;
+          } else {
+            // (took off from the floor of an area: the body was there a tick ago and is in the air now)
+            if (areaT[i] > 0 && p.y > 0 && prevY[i] <= 0) fail(`player ${i} (${p.role}) jumps from the floor of the goal area`);
+            areaT[i] = 0;
+          }
+        } else areaT[i] = 0;
         prevIn[i] = inside;
         prevY[i] = p.y;
         if (p.y > 0) sinceAir[i] = 0; else sinceAir[i] += 1 / 60;
       }
       // Held ball within reach of an arm of its holder.
       const b = s.ball;
+      // The goal area and the ball: nobody gains it, and nobody throws it, with a foot on the floor of an area.
+      if (s.match.mode === 'match') {
+        if (b.holder >= 0 && b.holder !== prevHolder && areaT[b.holder] > 0) {
+          fail(`player ${b.holder} (${s.players[b.holder].role}) took the ball with a foot in the goal area (${ph})`);
+        }
+        if (b.holder < 0 && prevHolder >= 0 && b.state === BALL_STATE.FLIGHT && areaT[prevHolder] > 0) {
+          fail(`player ${prevHolder} (${s.players[prevHolder].role}) threw the ball from the floor of the goal area`);
+        }
+        const bs = b.x > 0 ? 1 : -1;
+        const lying = ph === PHASE.PLAY && b.holder < 0 && b.y < b.radius + 0.25 && Math.abs(b.x) <= COURT.halfLength
+          && goalDistance(b.x, b.z, bs) <= COURT.areaRadius;
+        if (lying) areaBallT += 1 / 60; else areaBallT = 0;
+        if (areaBallT > stats.areaBallMax) stats.areaBallMax = areaBallT;
+        if (areaBallT > AREA_BALL && areaBallT - 1 / 60 <= AREA_BALL) fail(`a free ball has been on the floor of a goal area for ${AREA_BALL} s of play`);
+      }
+      prevHolder = b.holder;
       if (b.holder >= 0 && s.players[b.holder].arm !== ARM.DRIBBLE) {
         // (While dribbling the ball legitimately travels to the floor and back.)
         const p = s.players[b.holder];

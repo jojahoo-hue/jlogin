@@ -33,11 +33,13 @@ export const LEG_REACH = BODY.thigh + BODY.shin + 0.06;
 /**
  * Where the centre of the ball is for each key hand position ([f, u, r], right-hander).
  *
- * Over-arm throw (the back-court shot): cocked, the ball is behind the head and outside the shoulder,
- * elbow high and bent near a right angle; it is released in front of the head with the arm inclined
- * outwards (not straight above the shoulder), within the reach of a short-armed body. On the way from
- * the carry point to the cocked point the ball goes round the outside of the shoulder (`via`), never
- * through it. Side throw (hip shot): the arm swings low and wide, the ball leaves beside the hip.
+ * Over-arm throw (the back-court shot): cocked, the ball is behind the head at about ear height, a forearm
+ * behind the shoulder line (elbow high and out to the side, bent near a right angle, the trunk turned towards
+ * the throwing arm); it is released in front of the head with the arm inclined forwards and outwards (not
+ * straight above the shoulder), within the reach of a short-armed body. `release.over` is the point for a level
+ * throw straight ahead: the real one moves with the aim, see overArmPoint(). On the way from the carry point to
+ * the cocked point the ball goes round the outside of the shoulder (`via`), never through it. Side throw (hip
+ * shot): the arm swings low and wide, the ball leaves beside the hip.
  */
 export const HOLD = Object.freeze({
   carry: Object.freeze([0.24, 1.12, 0.14]),
@@ -46,17 +48,17 @@ export const HOLD = Object.freeze({
   dribbleTop: Object.freeze([0.36, 0.95, 0.28]),
   catch: Object.freeze([0.32, 1.26, 0.04]),
   cocked: Object.freeze({
-    over: Object.freeze([-0.25, 1.75, 0.42]),
+    over: Object.freeze([-0.4, 1.72, 0.3]),
     side: Object.freeze([-0.3, 1.1, 0.5]),
     push: Object.freeze([0.17, 1.3, 0.2]), // (in front of the chest of a runner who leans forward, not inside it)
   }),
   // Control point of the curve from the carry point to the cocked point (wind-up).
   via: Object.freeze({
-    over: Object.freeze([0.05, 1.4, 0.68]),
+    over: Object.freeze([0.02, 1.4, 0.66]),
     side: Object.freeze([0.0, 1.06, 0.52]),
   }),
   release: Object.freeze({
-    over: Object.freeze([0.42, 1.92, 0.42]),
+    over: Object.freeze([0.53, 1.85, 0.3]),
     side: Object.freeze([0.34, 1.04, 0.54]),
     push: Object.freeze([0.44, 1.38, 0.16]),
   }),
@@ -179,10 +181,105 @@ function arc3(a, b, t, out) {
 }
 
 /**
+ * The forward swing of an over-arm throw, as the ball travels it in the hand.
+ *
+ * A thrown ball leaves at 60 to 90 km/h, and the hand that throws it has been moving that way and nearly that
+ * fast: the ball is not pushed off a hand that stands still above the head. So the path is long (about 1.1 m,
+ * from behind the head to in front of it), it is travelled slowly at first (the hips and the trunk turn, the
+ * ball stays behind: the arm is laid back) and very fast at the end (the forearm whips through), and its last
+ * part lies on the line of the throw, so that the ball leaves the hand in the direction it was moving in.
+ * The release point depends on the aim: higher and further back for a ball thrown upwards, lower and further
+ * forward for a ball thrown down, and the whole path turns about the shoulder with the aim, as the shoulders do.
+ */
+export const OVER_ARM = Object.freeze({
+  // Progress along the path at the fraction t of the time to the release: start * t + (1 - start) * t ^ power.
+  power: 3.4,
+  start: 0.12,
+  // The release point goes up (radians of the shoulder-to-ball line per radian of the throw's pitch).
+  tiltPerPitch: 0.6,
+  pitchMin: -0.45,
+  pitchMax: 0.5,
+  // The path turns with the aim up to this angle either side; what is left of the aim only bends its end.
+  yawMax: 0.45,
+  yawRest: 0.5,
+  // Control points: where the ball heads for as it leaves the cocked point, and how far before the release
+  // point it is on the line of the throw.
+  lead: Object.freeze([0.16, 0.05, 0.03]),
+  run: 0.34,
+});
+
+const SHOULDER_F = 0;
+const SHOULDER_U = BODY.shoulderY;
+const SHOULDER_R = BODY.shoulderHalf;
+
+/**
+ * Direction of a throw as the body of the thrower sees it: `yaw` (radians, positive towards the throwing arm)
+ * and `pitch` (positive upwards) of the line from the release point of a level throw to the aim. A player
+ * without an aim in front of him or her throws straight ahead.
+ * @param {object} p PlayerSnap-like: x, y, z, facing, height, hand, aimX, aimY, aimZ
+ */
+export function throwLine(p, out = { yaw: 0, pitch: 0 }) {
+  const a = worldToLocal(p, p.aimX, p.aimY, p.aimZ, throwLine._a);
+  const rel = HOLD.release.over;
+  const df = a[0] - rel[0];
+  const du = a[1] - rel[1];
+  const dr = a[2] * handSign(p) - rel[2];
+  const h = Math.hypot(df, dr);
+  if (!(h > 0.5)) { out.yaw = 0; out.pitch = 0; return out; }
+  out.yaw = Math.atan2(dr, df);
+  out.pitch = Math.atan2(du, h);
+  return out;
+}
+throwLine._a = [0, 0, 0];
+
+/**
+ * Centre of the ball in the hand of an over-arm thrower, `w` (0..1) of the way from the cocked point to the
+ * release point ([f, u, r], right-hander, reference units). overArmPoint(p, 0) is where the wind-up ends.
+ */
+export function overArmPoint(p, w, out = [0, 0, 0]) {
+  const O = OVER_ARM;
+  const line = throwLine(p, overArmPoint._l);
+  const yaw = line.yaw < -O.yawMax ? -O.yawMax : line.yaw > O.yawMax ? O.yawMax : line.yaw;
+  let rest = line.yaw - yaw;
+  rest = rest < -O.yawRest ? -O.yawRest : rest > O.yawRest ? O.yawRest : rest;
+  const pitch = line.pitch < O.pitchMin ? O.pitchMin : line.pitch > O.pitchMax ? O.pitchMax : line.pitch;
+  // In the frame of the throw, from the shoulder: cocked point, release point, line of the throw.
+  const c = HOLD.cocked.over;
+  const r = HOLD.release.over;
+  const c0 = c[0] - SHOULDER_F, c1 = c[1] - SHOULDER_U, c2 = c[2] - SHOULDER_R;
+  const reach = Math.hypot(r[0] - SHOULDER_F, r[1] - SHOULDER_U);
+  const tilt = Math.atan2(r[1] - SHOULDER_U, r[0] - SHOULDER_F) + O.tiltPerPitch * pitch;
+  const r0 = reach * Math.cos(tilt), r1 = reach * Math.sin(tilt), r2 = r[2] - SHOULDER_R;
+  const cp = Math.cos(pitch);
+  const d0 = cp * Math.cos(rest), d1 = Math.sin(pitch), d2 = cp * Math.sin(rest);
+  // Cubic curve: it leaves the cocked point forwards (the trunk turns, the ball comes with it) and arrives
+  // at the release point along the line of the throw.
+  const a = 1 - w;
+  const k0 = a * a * a, k1 = 3 * a * a * w, k2 = 3 * a * w * w, k3 = w * w * w;
+  const f = c0 * k0 + (c0 + O.lead[0]) * k1 + (r0 - d0 * O.run) * k2 + r0 * k3;
+  const u = c1 * k0 + (c1 + O.lead[1]) * k1 + (r1 - d1 * O.run) * k2 + r1 * k3;
+  const s = c2 * k0 + (c2 + O.lead[2]) * k1 + (r2 - d2 * O.run) * k2 + r2 * k3;
+  // The whole path turns about the shoulder with the aim.
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  out[0] = SHOULDER_F + f * cy - s * sy;
+  out[1] = SHOULDER_U + u;
+  out[2] = SHOULDER_R + f * sy + s * cy;
+  return out;
+}
+overArmPoint._l = { yaw: 0, pitch: 0 };
+
+/** Progress (0..1) of the ball along the path of an over-arm swing at the fraction t of the time to the release. */
+export function overArmProgress(t) {
+  const u = clamp01(t);
+  return OVER_ARM.start * u + (1 - OVER_ARM.start) * Math.pow(u, OVER_ARM.power);
+}
+
+/**
  * Target position of the centre of a held ball, in local reference units [f, u, r] with the
  * hand mirroring already applied. `exact` is true while the ball must follow the hand rigidly
  * (forward swing of a throw).
- * @param {object} p PlayerSnap-like: arm, armT, armDur, throwKind, hand, dribblePhase, vx, vz, height
+ * @param {object} p PlayerSnap-like: arm, armT, armDur, throwKind, hand, dribblePhase, vx, vz, height, and for
+ *   an over-arm throw the aim and the place (aimX, aimY, aimZ, x, y, z, facing)
  * @param {number} ballRadius
  * @param {number[]} out
  * @returns {{pos: number[], exact: boolean}}
@@ -205,7 +302,8 @@ export function heldBallTarget(p, ballRadius, out = [0, 0, 0]) {
     case ARM.WINDUP: {
       // From the carry point round the outside of the shoulder (or of the hip) to the cocked point.
       const u = smooth(clamp01(p.armT / TIMING.windup));
-      curve3(carryPoint(p, heldBallTarget._c), HOLD.via[kind] || HOLD.cocked[kind], HOLD.cocked[kind], u, out);
+      const cocked = kind === THROW.OVER ? overArmPoint(p, 0, heldBallTarget._k) : HOLD.cocked[kind];
+      curve3(carryPoint(p, heldBallTarget._c), HOLD.via[kind] || cocked, cocked, u, out);
       break;
     }
     case ARM.THROW: {
@@ -217,6 +315,9 @@ export function heldBallTarget(p, ballRadius, out = [0, 0, 0]) {
         if (u < 0.4) lerp3(carryPoint(p, heldBallTarget._c), HOLD.cocked.push, smooth(u / 0.4), out);
         else lerp3(HOLD.cocked.push, HOLD.release.push, ((u - 0.4) / 0.6) ** 2, out);
         exact = u >= 0.4;
+      } else if (kind === THROW.OVER) {
+        overArmPoint(p, overArmProgress(u), out);
+        exact = true;
       } else {
         arc3(HOLD.cocked[kind], HOLD.release[kind], u * u, out);
         exact = true;
@@ -233,6 +334,7 @@ export function heldBallTarget(p, ballRadius, out = [0, 0, 0]) {
   return { pos: out, exact };
 }
 heldBallTarget._c = [0, 0, 0];
+heldBallTarget._k = [0, 0, 0];
 
 /** Shortest and longest time (s) a ball taken in the hands needs to come to the carry point. */
 export const GATHER_MIN = 0.13;
@@ -273,12 +375,18 @@ export function advanceHeldBall(state, p, ballRadius, dt, out = { x: 0, y: 0, z:
     // A new carry (first tick, or another holder): how long the ball takes to come in.
     if (state.arm !== ARM.CARRY || state.holder !== p.id || p.armT < state.armT) state.gather = state.valid ? gatherTime(d) : 0;
   } else state.gather = 0;
+  // A dribble may start before the ball is at the carry point (a ball caught above the head is still on its way
+  // down): it is pushed down from where it is and meets its bounce on the way. (Put on its bounce at the first
+  // tick it had to follow it, it went 0.8 m in one tick.)
+  if (p.arm !== ARM.DRIBBLE) state.late = false;
+  else if (state.arm !== ARM.DRIBBLE || state.holder !== p.id) state.late = state.valid;
   state.arm = p.arm;
   state.armT = p.armT;
   state.holder = p.id;
-  if (!state.valid || exact) {
+  if (!state.valid || (exact && !state.late)) {
     state.local[0] = pos[0]; state.local[1] = pos[1]; state.local[2] = pos[2];
     state.valid = true;
+    state.late = false;
   } else if (p.arm === ARM.CARRY && p.armT - dt < state.gather) {
     // Gathering: the remaining way shrinks like a smoothstep of the carry clock.
     const a = smooth(clamp01((p.armT - dt) / state.gather));
@@ -286,9 +394,10 @@ export function advanceHeldBall(state, p, ballRadius, dt, out = { x: 0, y: 0, z:
     const k = a >= 1 ? 1 : (b - a) / (1 - a);
     state.local[0] += dx * k; state.local[1] += dy * k; state.local[2] += dz * k;
   } else {
-    const maxStep = 7.0 * dt; // reference metres per tick
+    const maxStep = (exact ? 12.0 : 7.0) * dt; // reference metres per tick (exact: a ball late on its bounce, faster than the bounce)
     if (d <= maxStep || d < 1e-6) {
       state.local[0] = pos[0]; state.local[1] = pos[1]; state.local[2] = pos[2];
+      state.late = false;
     } else {
       const k = maxStep / d;
       state.local[0] += dx * k; state.local[1] += dy * k; state.local[2] += dz * k;
@@ -321,7 +430,7 @@ export function canGather(p) {
 
 /** Makes a fresh state object for advanceHeldBall. */
 export function makeHeldState() {
-  return { local: [HOLD.carry[0], HOLD.carry[1], HOLD.carry[2]], valid: false, gather: 0, arm: '', armT: 0, holder: -1 };
+  return { local: [HOLD.carry[0], HOLD.carry[1], HOLD.carry[2]], valid: false, gather: 0, arm: '', armT: 0, holder: -1, late: false };
 }
 
 /** Seconds the arms must have been reaching (arm CATCH) before they can take a ball near the floor. */

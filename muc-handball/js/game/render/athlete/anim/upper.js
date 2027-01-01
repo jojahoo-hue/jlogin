@@ -7,13 +7,14 @@
 // throwing side (-1 for a right-hander), so lateral offsets written `tx * a` are on that side.
 import { J, fkChain } from './rig.js';
 import { armTo, handAim } from './pose.js';
-import { qeuler, qaxis, qmul, clamp, clamp01, smooth, easeOut, easeIn, lerp, sstep } from './math.js';
+import { qeuler, qaxis, qmul, qslerp, clamp, clamp01, smooth, easeOut, easeIn, lerp, sstep } from './math.js';
 import { TIMING } from '../../../sim/contracts.js';
-import { reachInfo, blockHand, limbEase, LIMB, BLOCK_RISE } from '../../../sim/body.js';
+import { reachInfo, blockHand, limbEase, throwLine, overArmProgress, LIMB, BLOCK_RISE } from '../../../sim/body.js';
 
 const E = new Float64Array(16);
 const RI = { limb: 'handR', side: 1, k: 0, radius: 0.11, local: [0, 0, 0], x: 0, y: 0, z: 0 };
 const BH = { x: 0, y: 0, z: 0 };
+const TL = { yaw: 0, pitch: 0 };
 // The reach of a catch, reference metres: above the shoulders (the simulation's own limit, handling.js
 // checkCatches), in front of the body axis at least, and away from it at most (high ball, ball on the floor).
 // Seconds a foot takes to leave its stride for the collider of a leg save.
@@ -55,9 +56,109 @@ export function createUpper(ctx) {
   const rel = new Float64Array(3); // wrist position at the release, model space
   const m = new Float64Array(12);
   let relValid = false;
+  const LQ = new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]); // how the trunk gives for the arm of an over-arm throw, scratch, identity
+  const WR = new Float64Array(3); // where the wrist of an over-arm throw will be, scratch
+  let leaned = false;
   let reachFrame = -9, reachLimb = -1, reachT = 1; // the limb of the reach in the last frame, time since it changed
+  let blockFrame = -9, blockArmT = 0, blockT = 1; // the last frame of a block, its clock then, time since hands far from their colliders set out
 
   const refresh = () => fkChain(rig, Q, P, 1, J.HAND_R);
+
+  // The stride of a throw from the floor, see stride(). (places on the floor of the court; sp, acc: speed of the body and how it changes)
+  const SD = { frame: -9, t: 0, on: 0, air: 0, down: false, back: false, sx: 0, sz: 0, lx: 0, lz: 0, rx: 0, rz: 0, sp: 0, acc: 0, spFrame: -9, w: 0, wFrame: -9, heel: 0, shift: 0 };
+  const STEP = 0.17; // seconds the step takes
+  const FQ = new Float64Array(4);
+  // A foot of the stride is turned as its place needs (the gait goes on underneath and would roll it through a step).
+  const footTurn = (side, heel, w) => {
+    qeuler(0, heel, 0, FQ, 0);
+    qslerp(Q, side.FO * 4, FQ, 0, w, Q, side.FO * 4);
+    FQ[0] = 0; FQ[1] = 0; FQ[2] = 0; FQ[3] = 1;
+    qslerp(Q, side.BA * 4, FQ, 0, w, Q, side.BA * 4);
+  };
+  /**
+   * A thrower on the floor throws over the leg opposite the throwing arm, the other foot behind on its toes
+   * until the ball has left, then it comes through. (The gait gave a player who stops a standing place for
+   * each foot, side by side.) One who brakes out of a run steps onto that foot, the last step of the run; one
+   * who stands takes the other foot back instead, and so goes over no line: a 7 m throw is taken from the line.
+   * The places are on the floor of the court and the body goes over them. Nothing of this for a body that
+   * runs on: that is the run-up of a jump shot, or a player the user charges a shot with on the run.
+   * @param {boolean} wind the arm is winding up
+   * @param {number} f follow-through, 0..1
+   * @returns {number} how much of the stride is there (0..1)
+   */
+  const stride = (wind, f) => {
+    const p = ctx.p, dt = ctx.dt;
+    const sp = ctx.speed;
+    if (SD.spFrame === ctx.frame - 1 && dt > 0) SD.acc += ((sp - SD.sp) / dt - SD.acc) * 0.4; else SD.acc = 0;
+    SD.sp = sp; SD.spFrame = ctx.frame;
+    const cf = Math.cos(p.facing), sf = Math.sin(p.facing);
+    const toW = (mx, mz, o) => { m[o] = p.x + mx * sf + mz * cf; m[o + 1] = p.z - mx * cf + mz * sf; };
+    // (what is left of it once the feet are given back: the hips come up and the heel down in the time of a step)
+    const after = () => {
+      SD.w = SD.wFrame === ctx.frame - 1 ? Math.max(0, SD.w - dt / 0.22) : 0;
+      if (SD.w <= 0) return 0;
+      SD.wFrame = ctx.frame;
+      const w = smooth(SD.w);
+      ctx.hipDrop += 0.035 * k * w;
+      footTurn(T, SD.heel, w);
+      return w;
+    };
+    if (SD.frame !== ctx.frame - 1) {
+      if (!wind || ctx.snap || !(sp < 1 || (SD.acc < -5 && sp < 3))) return after();
+      SD.t = 0; SD.on = 0; SD.air = 0; SD.down = false; SD.back = sp < 0.6;
+      // (the foot that steps, from where it is under the body; the other one, where it is on the floor)
+      const go = SD.back ? T : O, stay = SD.back ? O : T;
+      SD.sx = P[go.FO * 3]; SD.sz = P[go.FO * 3 + 2];
+      toW(P[stay.FO * 3], P[stay.FO * 3 + 2], 0); SD.rx = m[0]; SD.rz = m[1];
+    }
+    SD.frame = ctx.frame;
+    SD.t += dt;
+    // (it is given up by a body that runs on after all)
+    const keep = sp < 3 && !(sp > 1.2 && SD.acc > 3);
+    SD.on = keep ? Math.min(1, SD.on + dt / 0.08) : Math.max(0, SD.on - dt / 0.1);
+    if (SD.on <= 0) { SD.frame = -9; return 0; }
+    const on = smooth(SD.on);
+    // The feet are given back once the ball is well away: they stand where they are, and the one behind steps through.
+    if (f > 0.3 && SD.down) { SD.frame = -9; SD.w = SD.on; SD.wFrame = ctx.frame; return after(); }
+    const go = SD.back ? T : O, stay = SD.back ? O : T;
+    const fg = go === rig.L ? 0 : 1;
+    // Neither foot is asked to be further from its hip than the leg reaches: it is dragged along instead.
+    const within = (side, o, up) => {
+      const h = side.TH * 3;
+      // (the hips as they will be: lower for the stride, and forwards with the weight, see the caller)
+      const dx = m[o] - P[h], dz = m[o + 2] - P[h + 2] - SD.shift, dy = P[h + 1] - ctx.hipDrop - side.ankleY - up;
+      const max = rig.legLen * 0.97;
+      const fit = Math.sqrt(Math.max(0.01, max * max - dy * dy)), d = Math.hypot(dx, dz);
+      if (d <= fit) return false;
+      m[o] = P[h] + dx * (fit / d); m[o + 2] = P[h + 2] + SD.shift + dz * (fit / d);
+      return true;
+    };
+    // (a stride is lower than standing)
+    ctx.hipDrop += 0.035 * k * on;
+    // The step: forwards under the hip of that side, or back.
+    const st = smooth(SD.t / STEP);
+    if (!SD.down) {
+      m[0] = lerp(SD.sx, go.sx * (SD.back ? 0.14 : 0.1) * k, st); m[2] = lerp(SD.sz, (SD.back ? -0.3 : 0.3) * k, st);
+      // (it comes down once it is there, and for one who brakes once the body is slow enough to be held by it)
+      if (SD.t >= STEP && (SD.back || sp < 1.6 || !wind)) { SD.down = true; toW(m[0], m[2], 3); SD.lx = m[3]; SD.lz = m[4]; }
+    }
+    if (SD.down) {
+      ctx.toModel(SD.lx, 0, SD.lz, m, 0);
+      if (within(go, 0, SD.back ? Math.sin(SD.heel) * 0.12 * k : 0)) { toW(m[0], m[2], 3); SD.lx = m[3]; SD.lz = m[4]; }
+    }
+    SD.air = SD.down ? Math.max(0, SD.air - dt / 0.05) : Math.min(1, SD.air + dt / 0.05);
+    ctx.footGoal(fg, m[0], go.ankleY + (SD.back ? 0.045 : 0.06) * k * smooth(SD.air), m[2], on, true);
+    // The other foot: where it is, on the floor.
+    ctx.toModel(SD.rx, 0, SD.rz, m, 3);
+    if (within(stay, 3, SD.back ? 0 : Math.sin(SD.heel) * 0.12 * k)) { toW(m[3], m[5], 6); SD.rx = m[6]; SD.rz = m[7]; }
+    ctx.footGoal(1 - fg, m[3], stay.ankleY, m[5], on, true);
+    // The front foot is flat on the floor, the one behind is on its toes, the more the further behind the hips it is.
+    const front = SD.back ? stay : go;
+    footTurn(front, 0, on * (front === go ? smooth((SD.t - STEP * 0.5) / (STEP * 0.5)) : 1));
+    SD.heel = 0.62 * smooth((P[T.TH * 3 + 2] - m[SD.back ? 2 : 5] - 0.12 * k) / (0.3 * k));
+    footTurn(T, SD.heel, on);
+    return on;
+  };
   // Wrist target relative to a shoulder.
   const armRel = (side, dx, dy, dz, px, py, pz) => {
     const s = side.U * 3;
@@ -71,17 +172,19 @@ export function createUpper(ctx) {
     norm3(a.g, 0, gx, gy, gz);
     norm3(a.f, 0, fx, fy, fz);
   };
-  const lean = new Float64Array(2); // pitch and roll of the trunk that carry the throwing shoulder
   const cp = new Float64Array(3); // where the hands go for a ball that is not held yet (catchPoint)
   const relV = new Float64Array(3);
   const fol = new Float64Array(3);
   /** Start of a follow-through: the hand leaves the ball where it is and at the speed it has. */
-  function releaseNow() {
+  function releaseNow(clean = false) {
     if (relValid) return;
     for (let c = 0; c < 3; c++) { rel[c] = ctx.wristPrev[c]; relV[c] = ctx.wristVel[c]; }
     const v = Math.hypot(relV[0], relV[1], relV[2]);
     if (v > 14) { relV[0] *= 14 / v; relV[1] *= 14 / v; relV[2] *= 14 / v; }
     relValid = true;
+    // (a hand that whips through lets go at once: the fading hold would keep it for three frames at the
+    // place the ball left from)
+    if (clean) ctx.att[0].w = 0;
   }
   /** Where the wrist is `tau` seconds after the release if nothing but its own braking acts on it. */
   function coast(tau, stop) {
@@ -89,6 +192,8 @@ export function createUpper(ctx) {
     const d = t - (t * t) / (2 * stop);
     fol[0] = rel[0] + relV[0] * d; fol[1] = rel[1] + relV[1] * d; fol[2] = rel[2] + relV[2] * d;
   }
+  /** Shoulder to wrist (m) of the throwing arm with the elbow bent by `bend` radians. */
+  const armSpan = (bend) => Math.sqrt(T.upperLen * T.upperLen + T.lowerLen * T.lowerLen + 2 * T.upperLen * T.lowerLen * Math.cos(bend));
   const fingers = (i, curl, spread, thumb) => { const f = ctx.fingerGoal; f[i * 3] = curl; f[i * 3 + 1] = spread; f[i * 3 + 2] = thumb; };
 
   /**
@@ -250,84 +355,209 @@ export function createUpper(ctx) {
       const s = wind ? 0 : clamp01(p.armT / tRel); // 0..1 up to the release
       const f = wind ? 0 : clamp01((p.armT - tRel) / Math.max(0.05, dur - tRel)); // follow-through
       const hold = wind ? Math.max(0, p.armT - TIMING.windup) : 0;
-      // The tell: the body turns and tilts towards the chosen corner, more than the true angle.
-      const tellYaw = clamp(aimYaw * 1.8, -0.5, 0.5);
-      const high = clamp((am[1] - 1.1 * k) / (0.9 * k), -1, 1);
-      // Kinetic chain: the pelvis starts turning back first, the rib cage follows about 0.05 s later.
-      const sP = easeIn(clamp01(s * 1.25)) * 0.6 + clamp01(s * 1.25) * 0.4;
-      const sC = easeIn(clamp01((s - 0.14) / 0.86));
-      const back = side ? 0.62 : 0.8;
-      const fwd = side ? 0.42 : 0.38;
-      const yawP = tx * (back * 0.6 * u - (back * 0.6 + fwd * 0.5) * sP - 0.12 * easeOut(f)) + tellYaw * 0.4;
-      const yawC = tx * (back * u - (back + fwd) * sC - 0.28 * easeOut(f)) + tellYaw;
       const sway = Math.sin(hold * 5.2) * 0.012 * clamp01(hold * 4);
       const sT = T.U * 3, sO = O.U * 3;
       const share = air ? 0.5 : 0.36;
-      // (the weight goes onto the front leg; over-arm the hips stay back under a trunk that leans into the throw)
-      const fwdHip = (side ? 0.1 * sC : 0.03 * sC) + 0.05 * easeOut(f);
-      if (!air) { hip[2] += fwdHip * k; P[2] += fwdHip * k; }
+      const g = smooth(f);
+      // The tell: the body turns and tilts towards the chosen corner, more than the true angle.
+      let tellYaw = clamp(aimYaw * 1.8, -0.5, 0.5);
+      let ax = 0, ay = 0, az = 1; // line of the throw (model space)
+      let pull = 0; // how far the other arm is pulled in to the chest
       if (side) {
+        // Kinetic chain: the pelvis starts turning back first, the rib cage follows about 0.05 s later.
+        const sP = easeIn(clamp01(s * 1.25)) * 0.6 + clamp01(s * 1.25) * 0.4;
+        const sC = easeIn(clamp01((s - 0.14) / 0.86));
+        const back = 0.62, fwd = 0.42;
+        const yawP = tx * (back * 0.6 * u - (back * 0.6 + fwd * 0.5) * sP - 0.12 * easeOut(f)) + tellYaw * 0.4;
+        const yawC = tx * (back * u - (back + fwd) * sC - 0.28 * easeOut(f)) + tellYaw;
+        // (the weight goes onto the front leg)
+        const fwdHip = 0.1 * sC + 0.05 * easeOut(f);
+        if (!air) { hip[2] += fwdHip * k; P[2] += fwdHip * k; }
         addTrunk(Q, yawP, yawC, 0.1 * u + 0.12 * sC + 0.1 * easeOut(f), -tx * (0.24 * u - 0.1 * sC), share);
-      } else {
-        // Over-arm: the trunk turns as styled above, and leans so that the throwing shoulder sits where a
-        // thrower's does under the authoritative ball: when cocked the ball is behind the shoulder and a
-        // forearm outside it (elbow high, bent near a right angle); at the release it is well in front of the
-        // shoulder and further out (the arm inclined forwards and outwards, the trunk leaning away from it).
-        addTrunk(Q, yawP, yawC, 0, 0, share);
         refresh();
-        // On the floor the thrower rises onto the balls of the feet as the arm comes through: tall at the release.
-        if (!air) { ctx.rise = smooth(clamp01(wind ? (p.armT - 0.06) / 0.2 : 1)) * (1 - smooth(f)) * (1 - 0.45 * s); }
+        if (holding) clearBall(R, 0);
+        // Aim direction from the throwing shoulder.
+        ax = am[0] - P[sT]; ay = am[1] - P[sT + 1]; az = am[2] - P[sT + 2];
+        const al = Math.hypot(ax, ay, az) || 1;
+        ax /= al; ay /= al; az /= al;
+        pull = smooth(s * 1.3) * 0.85 + 0.15 * easeOut(f);
         if (holding) {
-          const lever = Math.max(0.3 * k, P[sT + 1] - hip[1]);
-          const dz = bm[2] - lerp(-0.1, 0.1, s) * k - P[sT + 2];
-          const dx = bm[0] - tx * lerp(0.2, 0.34, s) * k - P[sT];
-          lean[0] = clamp(dz / lever, -0.4, 0.55) * u;
-          lean[1] = clamp(-dx / lever * 0.8, -0.3, 0.3) * u;
-        }
-        const g = smooth(f);
-        addTrunk(Q, 0, 0, lean[0] - 0.05 * high * u * (1 - s) + sway + (air ? 0.2 : 0.12) * g, lean[1] * (1 - 0.5 * g), share);
-      }
-      refresh();
-      if (holding) clearBall(R, side ? 0 : 1);
-      // Aim direction from the throwing shoulder (model space).
-      let ax = am[0] - P[sT], ay = am[1] - P[sT + 1], az = am[2] - P[sT + 2];
-      const al = Math.hypot(ax, ay, az) || 1;
-      ax /= al; ay /= al; az /= al;
-      if (holding) {
-        // Throwing arm: coarse placement near the ball, the attachment below makes it exact.
-        const e = wind ? u : 1;
-        if (side) {
+          // Throwing arm: coarse placement near the ball, the attachment below makes it exact.
+          const e = wind ? u : 1;
           armTo(rig, pose, T, bm[0] + tx * 0.02, bm[1] + 0.02, bm[2] - (R + 0.05), P[sT] + tx * 0.6, P[sT + 1] - 0.5 - 0.3 * s, P[sT + 2] - 0.7 + 0.9 * s);
           attach(0, true, bm[0], bm[1], bm[2], R,
             lerp(tx * 0.86, tx * 0.3 - ax * 0.6 * s, e), lerp(-0.22, -0.1, e), lerp(-0.42, -0.95 + 0.2 * s, e),
             lerp(-tx * 0.3, tx * 0.95, e), lerp(-0.12, -0.25, e), lerp(0.93, 0.1 + 0.5 * s, e));
+          fingers(0, 0.32, 0.95, 0.25);
+          relValid = false;
         } else {
-          armTo(rig, pose, T, bm[0] + tx * 0.03, bm[1] - (R + 0.04) * (1 - s), bm[2] - (R + 0.05), P[sT] + tx * (1 - 0.5 * s), P[sT + 1] + 0.05 + 0.4 * s, P[sT + 2] - 0.45 + 1.0 * s);
-          // Grip: from the side of the ball (carry) to under and behind it (cocked), to behind it (release).
-          attach(0, true, bm[0], bm[1], bm[2], R,
-            lerp(tx * 0.86, tx * 0.12 - ax * 0.75 * s, e), lerp(-0.22, -0.5 + 0.38 * s - ay * 0.5 * s, e), lerp(-0.42, -0.86 - 0.1 * s, e),
-            lerp(-tx * 0.3, tx * 0.12, e), lerp(-0.12, 0.8, e), lerp(0.93, -0.55 + 0.75 * s, e));
+          // After the release: the arm whips through and across the body, the wrist snapped.
+          releaseNow();
+          // The hand keeps the speed it had at the release and brakes, then swings across the body.
+          coast(Math.max(0, p.armT - tRel), 0.11);
+          armTo(rig, pose, T, lerp(fol[0], -tx * 0.2 * k, g), lerp(fol[1], 0.96 * k, g), lerp(fol[2], 0.4 * k, g),
+            P[sT] + tx * lerp(0.6, 0.35, g), P[sT + 1] + lerp(-0.8, -0.4, g), P[sT + 2] + lerp(0.2, 0, g));
+          const snap = clamp01(f * 3);
+          handAim(pose, T, ax * (1 - snap * 0.3), ay - 0.75 * snap, az, ax * 0.2, -snap * 0.8 - 0.1, -1 + snap * 0.6);
+          fingers(0, 0.05 + 0.2 * g, 0.7, 0.05);
         }
-        fingers(0, 0.32, 0.95, 0.25);
-        relValid = false;
       } else {
-        // After the release: the arm whips through and across the body, the wrist snapped.
-        releaseNow();
-        const g = smooth(f);
-        // The hand keeps the speed it had at the release and brakes, then swings down across the body.
-        coast(Math.max(0, p.armT - tRel), 0.11);
-        const ex = side ? -tx * 0.2 * k : -tx * 0.16 * k;
-        const ey = side ? 0.96 * k : 1.0 * k;
-        const ez = side ? 0.4 * k : 0.36 * k;
-        armTo(rig, pose, T, lerp(fol[0], ex, g), lerp(fol[1], ey, g), lerp(fol[2], ez, g),
-          P[sT] + tx * lerp(side ? 0.6 : 0.4, 0.35, g), P[sT + 1] + lerp(side ? -0.8 : 0.35, -0.4, g), P[sT + 2] + lerp(side ? 0.2 : 0.5, 0, g));
-        const snap = clamp01(f * 3);
-        handAim(pose, T, ax * (1 - snap * 0.3), ay - 0.75 * snap, az, ax * 0.2, -snap * 0.8 - 0.1, -1 + snap * 0.6);
-        fingers(0, 0.05 + 0.2 * g, 0.7, 0.05);
+        // Over-arm. What makes it a throw and not a push is the order in which the body comes through: cocked,
+        // the trunk is turned towards the throwing arm and arched, the elbow is high, out to the side and behind
+        // the shoulders, the ball behind the head. Then the hips turn to the front, the rib cage after them,
+        // and the ball stays behind (the simulation moves it slowly at first): the elbow leads and the forearm
+        // is laid back. Only then does the forearm whip through, and the ball leaves in front of the head from
+        // an arm that is inclined forwards, on a trunk that leans into the throw and away from the arm. The
+        // clock is the time of the swing: tau = 0 at its start, 1 at the release, about 2 at the end.
+        const tau = wind ? 0 : p.armT / tRel;
+        const w = wind ? 0 : overArmProgress(s); // how far along its path the ball is
+        throwLine(p, TL);
+        // (the path of the ball turns about the shoulder with the aim: the shoulders turn with it, and a little more)
+        const turn = clamp(tx * TL.yaw * 1.5, -0.6, 0.6);
+        tellYaw = turn;
+        const down = -clamp(TL.pitch, -0.45, 0.5); // > 0 for a ball thrown downwards
+        const back = air ? 0.98 : 0.88;
+        const fwd = 0.42;
+        const sP = smooth(tau / 0.8);
+        const sC = smooth((tau - 0.12) / 0.95);
+        const yawP = tx * (back * 0.6 * u - (back * 0.6 + fwd * 0.5) * sP - 0.12 * easeOut(f)) + turn * 0.45;
+        const yawC = tx * (back * u - (back + fwd) * sC - 0.3 * easeOut(f)) + turn;
+        // The lean: arched back when cocked, through the vertical as the elbow leads, into the throw at the
+        // release (and more for a ball thrown downwards), then the trunk bends over in the follow-through.
+        const arch = (air ? 0.17 : 0.11) - 0.1 * Math.min(0, down);
+        const sL = smooth((tau - 0.25) / 1.3);
+        const pitch = lerp(-arch * u, (air ? 0.66 : 0.52) + 0.3 * down, sL) + sway;
+        // (away from the throwing arm as it comes over the top)
+        const roll = tx * 0.24 * smooth((tau - 0.35) / 0.65) * (1 - 0.6 * g);
+        // On the floor the weight goes onto the front leg, and the thrower rises onto the balls of the feet
+        // as the arm comes through.
+        if (!air) {
+          // (a thrower who stands goes forwards onto the front foot of the stride; one who walks is already going)
+          const sw = stride(wind, f) * (1 - clamp01(ctx.speed / 1.2));
+          const fwdHip = (0.05 + 0.08 * sw) * sC + 0.05 * easeOut(f);
+          hip[2] += fwdHip * k; P[2] += fwdHip * k; SD.shift = fwdHip * k;
+          ctx.rise = smooth(clamp01(wind ? (p.armT - 0.06) / 0.2 : 1)) * (1 - g) * (1 - 0.45 * s);
+        }
+        addTrunk(Q, yawP, yawC, pitch, roll, share);
+        refresh();
+        // Sideways and forwards as the thrower turned to the aim sees them.
+        const ct = Math.cos(turn), st = Math.sin(turn);
+        const ox = tx * ct, oz = -tx * st; // out, on the side of the throwing arm
+        const fx = st, fz = ct; // forwards
+        // Line of the throw, from the ball while it is in the hand.
+        ax = am[0] - (holding ? bm[0] : P[sT]); ay = am[1] - (holding ? bm[1] : P[sT + 1]); az = am[2] - (holding ? bm[2] : P[sT + 2]);
+        const al = Math.hypot(ax, ay, az) || 1;
+        ax /= al; ay /= al; az /= al;
+        // Grip: from the side of the ball (carry) to under and behind it (cocked: the ball lies in the hand,
+        // the wrist laid back), to straight behind it on the line of the throw (release).
+        const e = wind ? u : 1;
+        const gx = lerp(tx * 0.86, lerp(ox * 0.1 - fx * 0.82, -ax, w), e), gy = lerp(-0.22, lerp(-0.56, -ay, w), e), gz = lerp(-0.42, lerp(oz * 0.1 - fz * 0.82, -az, w), e);
+        const hx = lerp(-tx * 0.3, lerp(ox * 0.12 - fx * 0.55, ox * 0.1 + fx * 0.25, w), e), hy = lerp(-0.12, lerp(0.8, 0.95, w), e), hz = lerp(0.93, lerp(oz * 0.12 - fz * 0.55, oz * 0.1 + fz * 0.25, w), e);
+        const le = smooth(tau / 0.8);
+        if (holding) {
+          // The trunk is what makes the arm of a thrower: it leans (back and towards the arm when cocked, into
+          // the throw and away from the arm at the release) as far as it takes for the elbow to have the bend
+          // of each moment, on this body: near a right angle while the ball is behind the head and while the
+          // elbow leads, nearly straight at the release. A short-armed body leans more, a long-armed one less.
+          const bend = lerp(lerp(1.5, 1.66, le), 0.32, smooth((w - 0.3) / 0.7));
+          const far = armSpan(bend - 0.17), near = armSpan(bend + 0.2);
+          // (where the wrist will be: the palm on the ball, the hand behind it)
+          // (as the arm straightens the fingers lie along the forearm more than along the direction asked for,
+          // see arms.js: the wrist is then nearer the shoulder, and a long arm was still bent at the release)
+          const gl = Math.hypot(gx, gy, gz) || 1;
+          const ux = gx / gl, uy = gy / gl, uz = gz / gl;
+          let qx = hx, qy = hy, qz = hz;
+          let dq = qx * ux + qy * uy + qz * uz;
+          qx -= ux * dq; qy -= uy * dq; qz -= uz * dq;
+          let ql = Math.hypot(qx, qy, qz) || 1;
+          qx /= ql; qy /= ql; qz /= ql;
+          const along = smooth((w - 0.3) / 0.7) * 0.62;
+          if (along > 0) {
+            let vx = bm[0] - P[sT], vy = bm[1] - P[sT + 1], vz = bm[2] - P[sT + 2];
+            dq = vx * ux + vy * uy + vz * uz;
+            vx -= ux * dq; vy -= uy * dq; vz -= uz * dq;
+            const vl = Math.hypot(vx, vy, vz);
+            if (vl > 0.1 * k) {
+              qx = qx * (1 - along) + (vx / vl) * along; qy = qy * (1 - along) + (vy / vl) * along; qz = qz * (1 - along) + (vz / vl) * along;
+              ql = Math.hypot(qx, qy, qz) || 1;
+              qx /= ql; qy /= ql; qz /= ql;
+            }
+          }
+          const wx = bm[0] + ux * (R + 0.017) - qx * 0.86 * T.handLen;
+          const wy = bm[1] + uy * (R + 0.017) - qy * 0.86 * T.handLen;
+          const wz = bm[2] + uz * (R + 0.017) - qz * 0.86 * T.handLen;
+          WR[0] = wx; WR[1] = wy; WR[2] = wz;
+          LQ[0] = LQ[1] = LQ[2] = 0; LQ[3] = 1;
+          leaned = false;
+          let total = 0;
+          for (let it = 0; it < 3 && total < 0.45; it++) {
+            let dx = wx - P[sT], dy = wy - P[sT + 1], dz = wz - P[sT + 2];
+            const d = Math.hypot(dx, dy, dz) || 1;
+            const miss = (d > far ? d - far : d < near ? d - near : 0) * e; // > 0: the shoulder must come nearer the ball
+            if (Math.abs(miss) < 0.002 * k) break;
+            dx /= d; dy /= d; dz /= d;
+            // The turn about the base of the spine that takes the shoulder along the line to the wrist.
+            const rx = P[sT] - P[3], ry = P[sT + 1] - P[4], rz = P[sT + 2] - P[5];
+            const nx = ry * dz - rz * dy, ny = rz * dx - rx * dz, nz = rx * dy - ry * dx;
+            const nl = Math.hypot(nx, ny, nz);
+            if (nl < 0.05 * k) break;
+            const ang = clamp(miss / nl, -0.2, 0.2);
+            total += Math.abs(ang);
+            qaxis(nx / nl, ny / nl, nz / nl, ang, LQ, 4);
+            qmul(LQ, 4, LQ, 0, LQ, 0);
+            for (let j = J.SPINE1; j <= J.HAND_R; j++) qmul(LQ, 4, Q, j * 4, Q, j * 4);
+            leaned = true;
+            refresh();
+          }
+          clearBall(R, 1);
+        } else if (leaned) {
+          // (after the release the trunk keeps what it gave and takes it back as it bends over)
+          qslerp(LQ, 8, LQ, 0, 1 - smooth(f * 2.5), LQ, 4);
+          for (let j = J.SPINE1; j <= J.HAND_R; j++) qmul(LQ, 4, Q, j * 4, Q, j * 4);
+          refresh();
+        }
+        pull = smooth(tau * 1.1) * 0.85 + 0.15 * easeOut(f);
+        if (holding) {
+          // The elbow turns about the line from the shoulder to the wrist, and the pole says to which side (as the
+          // thrower turned to the aim sees it: what the camera shows is the arm against the line of the throw).
+          // Cocked, it is out to the side at the height of the shoulders, the forearm going up and back to the
+          // ball; as the hips and the rib cage come round it goes forwards and up, ahead of the ball (the forearm
+          // is laid back); as the forearm whips through it is outside and under the line of the arm.
+          // (On the way up from the carry the elbow stays under the ball and comes up with it: an elbow that
+          // went up first had the forearm come down onto the ball, and the hand lay on top of it from then on.)
+          const ee = wind ? smooth((p.armT / TIMING.windup - 0.3) / 0.5) : 1;
+          const wh = smooth((w - 0.3) / 0.7);
+          const po = lerp(lerp(lerp(0.3, 1, ee), 0.6, le), 1, wh);
+          const pu = lerp(lerp(lerp(-1, 0.05, ee), 0.5, le), -0.4, wh);
+          const pf = lerp(lerp(-0.5, 1, le), 0.3, wh);
+          // The wrist goes where the grip will put it (the attachment below makes it exact): placed further
+          // away, the arm of a long-armed body was straight here, the elbow had no side, and it came up inside
+          // with the hand on top of the ball.
+          armTo(rig, pose, T, WR[0], WR[1], WR[2], P[sT] + ox * po + fx * pf, P[sT + 1] + pu, P[sT + 2] + oz * po + fz * pf);
+          // (and the attachment keeps the elbow on that side when it moves the wrist, see arms.js)
+          const at = ctx.att[0];
+          at.pole = true; at.qx = ox * po + fx * pf; at.qy = pu; at.qz = oz * po + fz * pf;
+          attach(0, true, bm[0], bm[1], bm[2], R, gx, gy, gz, hx, hy, hz);
+          fingers(0, 0.32, 0.95, 0.25);
+          relValid = false;
+        } else {
+          // After the release the hand keeps the speed it had, brakes, and swings down and across the body
+          // to the other hip while the trunk bends over it. Nothing is blended here: the wrist goes on from
+          // where it was at the speed it had.
+          releaseNow(true);
+          coast(Math.max(0, p.armT - tRel), 0.12);
+          const g2 = smooth(f * 1.1);
+          armTo(rig, pose, T, lerp(fol[0], P[0] - ox * 0.2 * k + fx * 0.3 * k, g2), lerp(fol[1], hip[1] + 0.04 * k, g2), lerp(fol[2], P[2] - oz * 0.2 * k + fz * 0.3 * k, g2),
+            P[sT] + ox * lerp(1, 0.5, g2) + fx * lerp(0.55, 0.1, g2), P[sT + 1] - lerp(0.05, 0.6, g2), P[sT + 2] + oz * lerp(1, 0.5, g2) + fz * lerp(0.55, 0.1, g2));
+          // The wrist snaps over the ball as it leaves: from behind the ball, fingers up, to fingers along the
+          // throw and down, the palm facing the floor.
+          const snap = smooth(f * 3.5);
+          handAim(pose, T, lerp(hx, ax, snap), lerp(hy, ay - 0.75, snap), lerp(hz, az, snap), lerp(ax, ax * 0.2, snap), lerp(ay, -1, snap), lerp(az, -0.3, snap));
+          fingers(0, 0.05 + 0.2 * g, 0.7, 0.05);
+        }
       }
       // The other arm: off the ball early in the wind-up, pointing at the target, then pulled in to the chest.
       const lead = wind ? smooth((u - 0.15) / 0.55) : 1;
-      const pull = smooth(s * 1.3) * 0.85 + 0.15 * easeOut(f);
       if (lead > 0.02) {
         // Direction of the aim from the leading shoulder, exaggerated sideways for readability.
         let ox = am[0] - P[sO], oy = am[1] - 0.2 * k - P[sO + 1], oz = am[2] - P[sO + 2];
@@ -402,8 +632,8 @@ export function createUpper(ctx) {
       // up (a lob that passes overhead) or many metres away (a receiver who waits for a ball that is still
       // rolling elsewhere). The hands only ever go to a place a standing body reaches (catchPoint); beyond
       // it they wait in front of the chest, and the feet stay on the floor.
-      const near = catchPoint(am, holding);
-      const cx = cp[0], cy = cp[1], cz = cp[2];
+      let near = catchPoint(am, holding);
+      let cx = cp[0], cy = cp[1], cz = cp[2];
       // The arms get to the ball in the time the simulation asks for before it lets them take it: at once
       // for a pass at chest height (it may be taken after 0.07 s), 0.22 s with an ease-in-out for a ball
       // near the floor (the whole body bends down to it).
@@ -416,6 +646,45 @@ export function createUpper(ctx) {
       const dl = Math.hypot(dx, dy, dz);
       if (dl > 0.3 && !holding) { dx /= dl; dy /= dl; dz /= dl; } else { dx = 0; dy = 0; dz = -1; }
       const under = low > 0.25 ? 1 : clamp01((rig.shoulderY * 0.62 - cy) / (0.25 * k));
+      let within = true;
+      if (!holding) {
+        // That place is one the body reaches, not always one two arms reach: as high as a hand goes and as far
+        // out as a hand goes at once (a lob that passes overhead) is 0.9 m from the shoulders. Hands held on
+        // a point their arms are short of have two places to be, at full stretch towards it or thrown out to
+        // the side with the wrist at its limit, and went from one to the other in a frame (0.6 m) when the
+        // point came nearer. The point is brought in to where both wrists get to, towards the shoulders:
+        // the arms are raised at it all the same, and the hands are held on it only when it is the ball's.
+        // (Where the wrists get to: the length of the arm, and what the shoulder girdle and the trunk give when a
+        // hand is short, arms.js assist(): a lean of 0.6 rad at most, which is worth nothing straight overhead.)
+        const span = 0.98 * rig.armLen;
+        const mx = (P[T.U * 3] + P[O.U * 3]) / 2, my = (P[T.U * 3 + 1] + P[O.U * 3 + 1]) / 2, mz = (P[T.U * 3 + 2] + P[O.U * 3 + 2]) / 2;
+        let moved = 0;
+        for (let it = 0; it < 4; it++) {
+          let lack = 0;
+          for (let i = 0; i < 2; i++) {
+            const sd = i === 0 ? T : O, sg = i === 0 ? tx : -tx, s3 = sd.U * 3;
+            // (the wrist of a hand on the ball there, see the grip below and arms.js)
+            norm3(m, 0, sg * 0.72 + dx * 0.62, lerp(-0.12, -0.55, under) + dy * 0.6, dz * 0.62);
+            norm3(m, 3, -sg * 0.25, lerp(0.92, -0.75, under), lerp(0.3, 0.6, under));
+            const hl = 0.55 * sd.handLen;
+            const wx = cx + m[0] * (R + 0.01) - m[3] * hl, wy = cy + m[1] * (R + 0.01) - m[4] * hl, wz = cz + m[2] * (R + 0.01) - m[5] * hl;
+            const ux = wx - P[s3], uy = wy - P[s3 + 1], uz = wz - P[s3 + 2];
+            const ul = Math.hypot(ux, uy, uz) || 1;
+            const rx = P[s3] - P[3], ry = P[s3 + 1] - P[4], rz = P[s3 + 2] - P[5];
+            const lean = Math.hypot(ry * uz - rz * uy, rz * ux - rx * uz, rx * uy - ry * ux) / ul;
+            // (all of it downwards, where the body bends to the ball as well; upwards the hands were short of it)
+            const down = clamp01((0.3 - uy / ul) / 0.5);
+            lack = Math.max(lack, ul - span - lerp(0.55, 0.8, down) * lean - lerp(0.03, 0.05, down) * k);
+          }
+          if (lack < 0.003 * k) break;
+          const d = Math.hypot(cx - mx, cy - my, cz - mz);
+          if (d < 0.1 * k) break;
+          const step = Math.min(d - 0.1 * k, lack * 1.15);
+          cx += ((mx - cx) / d) * step; cy += ((my - cy) / d) * step; cz += ((mz - cz) / d) * step;
+          moved += step;
+        }
+        within = moved < 0.03 * k;
+      }
       for (let i = 0; i < 2; i++) {
         const sd = i === 0 ? T : O;
         const sg = i === 0 ? tx : -tx;
@@ -426,10 +695,12 @@ export function createUpper(ctx) {
         const wz = lerp(P[s3 + 2] + 0.3 * k, cz - dz * 0.05 + 0.06, near);
         armTo(rig, pose, sd, wx, wy, wz, P[s3] + sg * 0.5, P[s3 + 1] - 0.8, P[s3 + 2] - 0.4);
         // High balls: the hands form a W behind the ball, fingers up. Low balls and pick-ups: fingers down, hands under.
-        attach(i, near >= 1, cx, cy, cz, R,
+        attach(i, near >= 1 && within, cx, cy, cz, R,
           sg * 0.72 + dx * 0.62, lerp(-0.12, -0.55, under) + dy * 0.6, dz * 0.62,
           -sg * 0.25, lerp(0.92, -0.75, under), lerp(0.3, 0.6, under));
         if (near < 1) handAim(pose, sd, sg * 0.3, 0.8, 0.5, -sg * 0.3, -0.3, 0.9);
+        // (raised at a point the arms are short of: open towards the ball, as they would be on it)
+        else if (!within) handAim(pose, sd, -sg * 0.25, lerp(0.92, -0.75, under), lerp(0.3, 0.6, under), -(sg * 0.72 + dx * 0.62), -(lerp(-0.12, -0.55, under) + dy * 0.6), -dz * 0.62);
         fingers(i, 0.08, 1, -0.1);
       }
       ctx.look(bm[0], bm[1], bm[2], 1);
@@ -441,6 +712,24 @@ export function createUpper(ctx) {
       // The blocking points are at full stretch above the head: the blocker goes up on the toes with the arms.
       if (!air) ctx.rise = limbEase(p.armT, BLOCK_RISE);
       refresh();
+      // The colliders start from the ready position whenever the simulation starts a block, and it starts one
+      // again at the take-off of a blocker whose arms are up already, or for a player whose arms were
+      // anywhere (running): hands put on them in that frame came down 0.9 m and went up again, or jumped
+      // there. Hands that are not where the colliders start take the time a limb takes to get onto them.
+      const again = blockFrame !== ctx.frame - 1 || p.armT < blockArmT - 1e-6;
+      blockFrame = ctx.frame; blockArmT = p.armT;
+      let gw = 1;
+      if (again && !ctx.snap) {
+        let far = 0;
+        for (const sg of [1, -1]) {
+          blockHand(p, sg, BH);
+          ctx.toModel(BH.x, BH.y, BH.z, m, 0);
+          const sd = sg > 0 ? rig.R : rig.L, o = sd === T ? 0 : 3, hl = sd.handLen * 0.85;
+          far = Math.max(far, Math.hypot(m[0] + sd.sx * 0.08 * hl - ctx.wristEnd[o], m[1] - 0.99 * hl - ctx.wristEnd[o + 1], m[2] - 0.08 * hl - ctx.wristEnd[o + 2]));
+        }
+        blockT = far > 0.2 * k ? 0 : REACH_SWAP;
+      }
+      if (blockT < REACH_SWAP) { blockT += ctx.dt; gw = smooth(blockT / REACH_SWAP); }
       for (const sg of [1, -1]) {
         // blockHand: side +1 is the right hand.
         blockHand(p, sg, BH);
@@ -453,7 +742,7 @@ export function createUpper(ctx) {
         handAim(pose, sd, -sd.sx * 0.08, 0.99, 0.08, 0, -0.1, 1);
         // The simulation raises its colliders the way an arm moves (ease-in-out from the ready position):
         // the shown hands are on them from the first frame.
-        ctx.handGoal(sd === T ? 0 : 1, m[0], m[1], m[2], 1);
+        ctx.handGoal(sd === T ? 0 : 1, m[0], m[1], m[2], gw);
       }
       fingers(0, -0.12, 1, -0.3); fingers(1, -0.12, 1, -0.3);
       ctx.look(bm[0], bm[1], bm[2], 1);

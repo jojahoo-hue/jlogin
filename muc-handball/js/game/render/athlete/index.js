@@ -15,9 +15,12 @@ import { wrapBody, POSE_SIZE } from './anim/athlete.js';
  * @param {'F'|'M'} [o.category]
  * @param {object[]} [o.kits] [kit0, kit1], see the body factory
  * @param {string|URL} [o.assetsBase] URL of assets/athletes/ (the motion library is read from ../motion/)
+ * @param {function(number, number): void} [o.onProgress] (bytes received, bytes expected) of the body files, see the body factory
+ * @param {AbortSignal} [o.signal] gives up the downloads of the bodies (the promise rejects with an 'AbortError')
+ * @param {number} [o.stallMs] a body file is given up when no byte has arrived for this long
  * @returns {Promise<{create: Function, dispose: Function, poseSize: number}>}
  */
-export async function createAthleteFactory({ quality = 'medium', category = 'F', kits, assetsBase } = {}) {
+export async function createAthleteFactory({ quality = 'medium', category = 'F', kits, assetsBase, onProgress, signal, stallMs } = {}) {
   let motionBase;
   if (assetsBase) {
     const doc = typeof document !== 'undefined' && document.baseURI ? document.baseURI : import.meta.url;
@@ -28,7 +31,7 @@ export async function createAthleteFactory({ quality = 'medium', category = 'F',
     motionBase = new URL('../../../../assets/motion/', import.meta.url);
   }
   const [bodies, library] = await Promise.all([
-    createBodyFactory({ category, quality, kits, assetsBase }),
+    createBodyFactory({ category, quality, kits, assetsBase, onProgress, signal, stallMs }),
     loadMotionLibrary(motionBase),
   ]);
   checkLibrary(library);

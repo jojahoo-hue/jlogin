@@ -1,0 +1,69 @@
+{
+  "status": "partial",
+  "summary": "tir-1 and tir-2 are done and green; tir-3 was not attempted. The over-arm throw is now a cocked arm and a whip (jump shot, set shot with a stride, long pass), and hands that jump in one frame went from 86 to 10 in the 11 test matches (worst 1.03 m to 0.87 m) and from 54 to 13 in eight matches of the reviewer's log (worst 1.18 m to 0.71 m). Whole suite with the final code: 241 tests, 241 pass; after one last one-line change (a declared field in makeHeldState) the sim tests plus anim.steps, anim.demos and anim.throw: 69/69. Automatic match in dev/game.html (quality=high, seed 7, to the first goal's replay): console clean. No process of mine is left running, git was not used, no trace hook is left in the code (grep __dbg = 0). Honest answer to the client's question: yes, on the sheets and on the replay stills a handball player would recognise a jump shot and a set shot (cocked L with the elbow out at shoulder height and the ball behind the head, trunk turned, free arm forward, elbow leading, release in front of the head with the arm inclined forward, follow-through down and across with the trunk bending). It is clearly better than the before-sheets, so I kept it; it is not motion capture, and the weaknesses below are real. Two of the four causes named in tir-2 remain: (b) the hips coming up 16 cm in the frame a ball caught at full stretch becomes a carry (my attempt made feet worse and was put back) and (d) the planted foot of a running blocker. Nothing in this report comes from memory (there were no notes), and I found nothing worth saving there.",
+  "results": [
+    {
+      "id": "tir-1",
+      "verdict": "fixed",
+      "evidence": "Reproduced first: on the code as found (copy in work/anim/tir/before, pictures in work/anim/tir/final-before/) the hand moved 7.0 m/s at the release, the elbow was 0.03 m out from the shoulder and the ball went up over the head; the set shot had both feet side by side. Kept the predecessor's ball path in sim/body.js after comparing it with three variants on 144 normal matches each (as found 138/144 matches in 8..22 goals, mean 17.6, saves 31 %; no variant better). Changed in anim/upper.js, arms.js, animator.js, settle.js: the wrist is planned along the ball path, the elbow is set by a pole in the frame of the aim, hips and trunk turn to the throwing side then to the front, free arm forward, follow-through down and across with the trunk bending, no blend that froze the body for one frame at the release; floor throws take a stride onto the opposite foot, planted in the world without sliding (a standing thrower takes the throwing-side foot back instead, so the 7 m thrower, who stands 15 cm behind his line, never steps over it; a runner who does not brake gets no stride, because the snapshot does not say a jump is coming). studio.js awaits factory.bodies.closeUps at detail 0. Measured on F/R, M/L, F/L, M/R: cocked elbow 0.20 to 0.26 m out and -0.03 to +0.09 m from shoulder height, flexion 65 to 96 deg; elbow leads the ball by 0.17 to 0.25 m; release with the ball 0.25 to 0.39 m in front of the head and the hand at 12.4 to 13.0 m/s in the direction of the shot; set shot front foot 0.31 to 0.42 m ahead and planted (0.0 cm slip), back heel up 0.15 m. New test tests/anim.throw.test.mjs (3 tests) asserts all of this for jumpShot and setShot; it passes on the live code and fails 3/3 on the code as found. Feel targets: tests/sim.soak.test.mjs 5/5; sim tests 57/57; determinism and checker untouched (no sim test and no testkit line changed). Pictures: work/anim/final-jumpShot.png (side, F right-hander), final-jumpShot-front.png, final-jumpShot-three.png (M left-hander), final-setShot.png, final-jumpShot-release.png. Replay stills in real matches at quality=high, console clean each time: work/anim/tir/match/m7-1.jpg, m7-2.jpg, mM11-1.jpg and, with the final code, fin7-1-1.jpg."
+    },
+    {
+      "id": "tir-2",
+      "verdict": "fixed",
+      "evidence": "Reproduced with my own scan of the second differences (work/anim/tir/s/hscan.mjs, same metric as the test): 86 hands over 0.5 m in the 11 test matches (worst 1.03 m), 54 in eight matches of the reviewer's log (worst 1.18 m). Causes removed, each traced frame by frame first: (a) hands were held on a catch point that two arms cannot reach and flipped between two solutions as the ball came nearer (61 of the 86): the point is now brought inside what the arms, shoulder girdle and trunk reach, and the hands are only held on it when it is the ball's (upper.js); this also removed (c), the keeper's hand sent to a far ball on the floor. Three more causes found and removed: a blocker's raised hands put back at the ready when the block restarts at the take-off (0.9 m; now eased over 0.12 s, upper.js); the throwing hand put at once on a ball that is suddenly held a metre away, e.g. a keeper's save turned into a catch (1.18 m down to 0.21 m in the traced case; arms.js, the hand takes 0.1 s when it ended the last frame more than 0.45 m from the ball); a ball put on its bounce in one tick when a dribble starts before the ball is gathered (0.8 m; body.js advanceHeldBall pushes it down to the bounce instead). Result with the final code: 10 hands over 0.5 m in the test set (worst 0.87 m), 13 in the wide set (worst 0.71 m). tests/anim.steps.test.mjs tightened to what is reached with margin: MAX_HAND_STEP 1.6 to 1.1 m, count from one in 5 000 athlete-frames to one in 30 000 (reached: one in 77 000). NOT removed: (b) the hips come up 16 cm in the frame a ball caught at full stretch becomes a carry (hand 0.6 m, foot 0.4 m; my body-stretch attempt raised the foot count from 69 to 117 and was put back); (d) the blocker's planted foot (feet were not improved: 67 over 0.25 m, worst 0.47 m, limits unchanged); the helping hand of a keeper who takes the ball in a dive (0.87 m, now the worst case). A regression of my own was caught by tests/anim.ground.test.mjs (a knee-high catch no longer reached the ball) and fixed before the final runs. Foundation and anim tests 70/70, whole suite 241/241."
+    },
+    {
+      "id": "tir-3",
+      "verdict": "deferred",
+      "evidence": "Not attempted, nothing of it is in the code. The brief made it conditional on the two items above being done and green, and the time went into them; two causes of tir-2 are still open, which should come first. For whoever takes it: the 7 m thrower's wind-up would read the aim already in the snapshot (aimX, aimY, aimZ) in the over-arm branch of anim/upper.js; the pick-up from the floor is the catch branch with `under` = 1."
+    }
+  ],
+  "files": [
+    "/home/user/jlogin/muc-handball/js/game/sim/body.js",
+    "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/upper.js",
+    "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/arms.js",
+    "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/animator.js",
+    "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/settle.js",
+    "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/studio.js",
+    "/home/user/jlogin/muc-handball/tests/anim.throw.test.mjs",
+    "/home/user/jlogin/muc-handball/tests/anim.steps.test.mjs",
+    "/home/user/jlogin/muc-handball/tests/anim.match.test.mjs",
+    "/home/user/jlogin/muc-handball/tests/anim.rates.test.mjs",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/NOTES.md",
+    "/tmp/claude-0/s/147725518373/scratchpad/reports/finitions-mouvement.json",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-run.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-jumpShot.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-jumpShot-three.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-jumpShot-front.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-setShot.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-pass.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-catch.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-gkDive.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-jumpShot-release.png",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/tir/final-before",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/tir/match/m7-1.jpg",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/tir/match/m7-2.jpg",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/tir/match/mM11-1.jpg",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/tir/match/fin7-1-1.jpg",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/anim/tir/s/logs/suite-final.txt"
+  ],
+  "requests": [
+    "Sim owner (block): a blocker whose arms are already up goes through one tick of arm 'free' at the take-off, and the block then restarts from the ready position, so the hand colliders drop 0.9 m and rise again (traced: M, random bot, hard, seed 556, t = 31.57, player 6). The animation now eases onto them, so the hands dip about 0.4 m instead of jumping; not restarting the block at the take-off would remove the dip.",
+    "Sim owner (takes): a ball can be held from one tick to the next with no catch or reach state announcing it to the throwing hand, up to 1.2 m from that hand (keeper: gkReady/reach with the other hand, then gkReady/carry; traced: F, AI, hard, seed 127, t = 28.35, player 7). The animation now takes 0.1 s to bring the hand there. A short catch state on the throwing hand before the hold would make it exact.",
+    "Sim owner (catch volume): the point a player may catch at (0.62 m above the shoulders and 0.78 m out at the same time) is about 0.9 m from the shoulders, more than two arms reach; the animation raises the arms towards it and only holds the hands on it when it is within reach. A ball caught at full stretch then becomes a carry with the hips 16 cm higher in one frame (cause (b) of tir-2, still open).",
+    "Sim owner, for information: I changed advanceHeldBall in sim/body.js (my file) so that a dribble that starts before the ball is gathered pushes the ball down to its bounce at 12 m/s instead of putting it there in one tick, and added the field `late` to makeHeldState. Sim tests 57/57 and the soak test pass; the course of matches changes slightly from the first such dribble on.",
+    "Sim owner, seen earlier in this pass and not mine to fix: on long soaks with some seeds (hard, M, seed 3035, tick 3212) the checker reported a goalkeeper on the floor of the goal area his or her own team defends. It did not show in the suite's runs."
+  ],
+  "weaknesses": [
+    "I judged the throw on contact sheets and on stills of four match replays, never on continuous motion at speed. The replay seats are high and far, so in a real replay the figures are small and the cocked arm is partly hidden by defenders in two of the four.",
+    "The male thrower's elbow is still bent 37 to 53 deg at the release (the trunk lean arrives one frame late); the female arm is at full stretch with up to 1.3 cm between palm and ball; the chest turns up to 64 deg past square in the follow-through. The test allows all three.",
+    "The stride of the floor throw was seen in the scripted demo and in one match replay only. In the demo the body walks through the throw, which matches do not do. A standing thrower steps back rather than forward (to stay behind lines), which is less natural than a step forward. Goalkeepers make 70 % of the floor over-arm throws and now get this stride; I did not look at a keeper's throw in a picture.",
+    "The long over-arm pass shares the code of the shot but I rendered no sheet of it; final-pass.png is the push pass.",
+    "tir-2 is not complete: causes (b) and (d) remain, feet were not improved at all (67 ankles over 0.25 m in the test matches, worst 0.47 m), and about one hand in 77 000 athlete-frames still moves more than 0.5 m in a frame.",
+    "The reach estimate that decides whether hands are held on a catch point uses two coefficients (0.55 and 0.8 of the trunk's lever) that I tuned on the 11 test matches and one unit test. The eight other matches give 13 events against 10, so it is not badly overfitted, but it is a heuristic, not a solve.",
+    "I changed two existing tests of mine: tests/anim.match.test.mjs and tests/anim.rates.test.mjs now count the first 0.12 s of a hold apart (at most 10 % of those frames may have the palm more than 4 cm from the ball; 0 reached in both), because a hand far from a suddenly held ball now takes 0.1 s to get there. After 0.12 s the old limits are unchanged. The late hand itself was verified on one traced keeper case; it triggered in no frame of either test.",
+    "The 144-match soak statistics were taken before the tir-2 edits. Those are animation only except the dribble start in body.js; after that one I ran the sim tests and the soak test of the suite, not the 144 matches again.",
+    "The hands of a blocker whose block restarts at the take-off still dip about 0.4 m and come back; it is smooth now but it is not what a blocker does.",
+    "Other engineers were changing the simulation during this pass, so match numbers in this report (replay times, event counts) belong to the code as it stood at each run."
+  ]
+}

@@ -167,3 +167,27 @@ export function createReplayClock({ from, to, slowFrom = from, speed = 0.7, slow
     duration() { return Math.max(0, slowFrom - from) / speed + Math.max(0, to - Math.max(from, slowFrom)) / slowSpeed; },
   };
 }
+
+/**
+ * The pictures a replay will show, as the camera chooser needs them: one entry per `step` seconds
+ * of real time along the replay's own clock, each pointing at the tick of the track shown then.
+ * @param {{time: number, ball: object, players: object[]}[]} track ticks, oldest first (session.takeReplay)
+ * @param {object} clockOptions what createReplayClock takes
+ * @param {number} [step] real seconds between two pictures (default 1/30)
+ * @returns {{dt: number, time: number, ball: object, players: object[]}[]}
+ */
+export function replayShots(track, clockOptions, step = 1 / 30) {
+  const shots = [];
+  if (!track || !track.length) return shots;
+  const clock = createReplayClock(clockOptions);
+  let i = 0;
+  for (let guard = 0; guard < 2000; guard++) {
+    while (i < track.length - 1 && track[i + 1].time <= clock.time) i++;
+    // the nearer of the two ticks around the clock (ticks are 1/60 s apart: closer than a picture)
+    const k = i < track.length - 1 && track[i + 1].time - clock.time < clock.time - track[i].time ? i + 1 : i;
+    shots.push({ dt: step, time: clock.time, ball: track[k].ball, players: track[k].players });
+    if (clock.done) break;
+    clock.advance(step);
+  }
+  return shots;
+}

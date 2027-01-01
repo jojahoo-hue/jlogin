@@ -169,3 +169,71 @@ Status of each: TODO unless said otherwise below.
   No process left. Nothing in progress. Open points for a successor: none required; see the weaknesses of the report
   (governor judged on simulated devices only; `held` knowledge can go stale; result star chosen once; ANIM's
   createAthleteFactory does not forward `signal`/`stallMs` to the body loader, so "Retour" still cannot abort a download).
+
+## DELIVERY PASS "jeu" (started Jan 1 2027 10:36 UTC; one engineer now owns integration AND interface) -- keep current
+Items in order: jeu-1 replay seats judged over the whole replay (camera.js + Node test over >= 30 real goals),
+jeu-2 touch controls on screen only while they do something, jeu-3 ball out of the picture on a few frames,
+jeu-4 governor: per-shot-kind knowledge + discreet probe, jeu-5 loading: forward onProgress/signal/stallMs in
+render/athlete/index.js, byte-driven bar, abort abandoned team, stall-test exemption, jeu-6 "?" glyph in emergency styles.
+Scratch for this pass: work/game/jeu/. Status of each: TODO unless said otherwise below.
+- (10:36) reading code; nothing changed yet.
+- (jeu-1 CODE + NODE TESTS DONE, browser pictures looked at) session.js keeps a 7 s track of ball + 14 players per tick
+  (takeReplay() returns r.track, r.shooterHand); replay.js replayShots(track, timing, step) = the pictures of a replay;
+  camera.js: replaySeats() now 16 seats (raised twins behindGoalHigh/Top, cornerStandHigh, cornerSeaHigh, highSide, platform,
+  behindAttack(+High), seaLine(+High), touchLineHigh), judgeReplaySeat() runs the real replay camera over the shots and draws
+  bodies as capsules (hidden / opening / bulk / ballHidden / ballOut / sunDeg), chooseReplayCamera({shots, releaseTime,
+  shooterHand, aspect, viewHeight}) scores on it (legacy release-only rule kept when no shots). main.js startReplay passes them.
+  Tests: game.camera 'goal replays: over 30 and more real goals...' (former rule kept in the test as yardstick: ~30 % of the
+  frames before the release hidden -> 0.3 %), 'the seat judge sees what the picture shows', and the all-seats ball test updated.
+  Scripts: work/game/jeu/seats.mjs (Node stats), heights.mjs, rp.mjs (browser: nth replay from named seats -> contact sheets
+  rp3-*.jpg, rq-*.jpg). NOTE: the sim is being edited by a colleague during this pass (goal counts change between runs).
+- (jeu-3 CODE DONE, tests TODO) causes found: (1) main.js: first frame of a replay drew the live scene (camera not yet on the
+  replay) and the frame after a replay drew the live scene from the replay seat -> presentReplay(0) in startReplay, director
+  update in endReplay; (2) camera.js broadcast(): a lob to the roof (10 m, bot alwaysShoot) was lost for ~100 frames, a dead
+  ball rolling out under the stand / in a corner for 3-13 frames -> last-resort exact fit (lens to 60 deg, then turn), z clamp
+  9.5, edge correction proportional (was min 15 % of the gap: 1 m tug-of-war per frame behind the goal line, which also turned
+  the half-time test red with the new sim). Scripts: jeu/bcast.mjs (Node, 70 matches x 5 viewports: lost 0 of 600k),
+  jeu/ballprobe.mjs (browser, whole match without drawing). TODO: camera tests for these, browser test assertion.
+
+### SUCCESSOR picked up the DELIVERY PASS "jeu" at 12:46 UTC (predecessor cut off at ~10:58). Scratch: work/game/jeu2/.
+State found: jeu-1 code + Node tests in place (green: game.camera 15, game.logic 13 at 12:47); jeu-3 code + Node tests in place
+(two 'broadcast camera' tests) + browser test assertions in playToResult (not yet run); jeu-2 STARTED (css/game.css visibility
+rules, touch.js keeps labels, dom.js fallback) not verified; jeu-6 STARTED (dom.js FALLBACK_CSS .mh-tip-i{display:none}) not
+verified; jeu-4 and jeu-5 NOT started. Plan: verify jeu-1 in browser pictures, then jeu-2, jeu-3 browser, jeu-4, jeu-5, jeu-6.
+- (successor) jeu-1 VERIFIED in browser pictures (jeu2/replays.mjs -> jeu2/rA-a.jpg, rA-b.jpg: M seed 17, six replays, chosen seats
+  behindGoalTop/behindGoalHigh/platform/cornerSea/highSide, shooter in view from the first picture). Node test diagnostic at 12:47:
+  25.6 % of the frames before the release hidden with the former rule -> 0.5 % now (worst replay 9 %).
+- (successor) jeu-2 DONE: predecessor's CSS (visibility hidden at once under data-context none / is-off) + touch.js (labels kept) are
+  right; checked on the real game with a real touch context at 844x390 and 667x375 on EVERY frame (jeu2/ctl.mjs, sheets c844-sheet.jpg,
+  c667-sheet.jpg): consistent. Tests added: tests/ui.browser.test.mjs 'touch controls are on screen only while they do something...'
+  (real sheet at 2 sizes + emergency styles), tests/game.browser.test.mjs 'touch controls in the real game...' (bot match, every frame).
+- NEXT: jeu-3 browser confirmation (jeu/ballprobe.mjs), then jeu-4 (timing.js), jeu-5 (loading), jeu-6 picture.
+- (successor) jeu-3 VERIFIED: jeu/ballprobe.mjs on 4 whole matches at 640x360 (demo F seed 5, demo M seed 9, alwaysShoot seed 3,
+  casual M seed 21): 0 of 12,315 replay frames and 0 of 30,380 play frames without the ball. Mutation (jeu2/mut.sh): without the
+  last-resort fit of broadcast() both 'broadcast camera' tests fail; without the whole-replay judge both 'goal replays' tests fail.
+- NEXT: jeu-4 (timing.js).
+- (successor) jeu-4 DONE (timing.js, main.js, camera.js `sinceCut`): the governor keeps a record per KIND of shot ('play', 'close' =
+  world close-ups: intro cuts, replays, result, 7 m; 'menu' = not measured). main.js: syncCloseUps() -> governor.setKind(), toMenu ->
+  setKind('menu'), frame() -> governor.sample(raw, quietMoment()). quietMoment = director.sinceCut < 0.3 s, or dead ball (phase != play;
+  7 m: and nothing to aim), or result card up. A search (and a step up) begins only at a quiet moment, maxWait 8 s of slow frames;
+  a search interrupted by a cut to another kind is resumed trial by trial on the cut back (k.owed); a proved cap (held) is shared.
+  Tests: game.logic 'the governor keeps what it learned of each kind of shot...' (the reviewer's phone 14/22 ms: 15 searches / 90 changes
+  as yardstick without kinds -> 1 search, on the cut into the 2nd replay) and 'the governor looks at the bottom of the ladder when it
+  shows least...'. The 2 tests of the last pass pass unchanged. 7 mutations of timing.js caught (jeu2/mut.sh). Real-time look:
+  jeu2 rt.mjs 64 s low 480x270: console clean, kinds switch, searches 4 on the software renderer (noisy and slow at every level).
+- NEXT: jeu-5 (loading: forward onProgress/signal/stallMs in render/athlete/index.js, byte bar, abort, stall-test exemption), jeu-6.
+- (successor) jeu-5 DONE: render/athlete/index.js forwards onProgress, signal, stallMs (3 options, nothing else). world.js: each
+  load has an AbortController (job.cancel), aborted by abandonLoading(), by a load that overtakes it and by dispose(); the bar's first
+  third follows the bytes (followBytes: ignores the (n, n) reports the body factory makes before its manifest is read). standin.js
+  forwards the same options. main.js: creep removed; "Retour"/Escape always abort and start no preload (G.preloadCategory = ''; the
+  Retour click itself is not a menu tap); a tap in the menu restarts the preload. Stall test: the ERR_ABORTED exemption is now exact
+  (3 aborted f-l3.bin, one per abandoned load, checked at each step; cause found with jeu2/stallcause.mjs, logs stallcause-before/after.log).
+  New test 'a team that is abandoned is not downloaded for nothing...'. Mutations on a copy of the site: jeu2/mutb.sh (4 caught).
+- NEXT: jeu-6 (tip "?" glyph with emergency styles), then full runs: game.*.test, ui.*.test, whole suite, short match, dash check.
+- (successor) jeu-6 DONE (see ../ui/NOTES.md). Final runs in progress: game.camera + game.logic + ui.* = 49/49 green;
+  game.browser whole file running (log jeu2/browser-full.log); then the whole suite and a short automatic match.
+- (successor) ALL SIX ITEMS DONE, final runs (Jan 1 2027): tests/game.browser.test.mjs alone 19/19 (jeu2/browser-full.log);
+  whole suite `node --test tests/*.test.mjs` 238/238 (jeu2/suite-full.log); real-time match with the governor on, touch, 844x390 low,
+  M seed 17: console clean (jeu2/rt-final.png). No em or en dash in my 39 files. No process left running (only defunct
+  chrome-headless entries that were there before). Nothing in progress. Open requests: BODY owner, onProgress reports (n, n) before
+  the manifest is read although its doc says the total is 0 until then (world.js followBytes works around it).

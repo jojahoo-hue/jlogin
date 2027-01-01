@@ -287,6 +287,148 @@ test('the governor on display-locked frames: a capped device keeps its picture, 
   assert.equal(r2.g.state().searches, 1, 'a failed step up is undone by one step, not by a search');
 });
 
+/**
+ * A governor driven shot by shot, as the game drives it (main.js: setKind on the cut, then every frame
+ * with "is this a quiet moment?").
+ * @param {function(string, number, number): number} costOf (kind, level, seconds) -> cost of a frame in ms
+ * @param {Array} shots [kind, seconds, quiet(secondsSinceTheCut) -> boolean]; without `quiet`, only the cut itself is quiet
+ * @param {object} [o] { governor, cap, told: false = the governor hears neither the kinds nor the quiet moments (as before) }
+ */
+function runShots(costOf, shots, o = {}) {
+  const g = o.governor || createGovernor();
+  const vsync = 1000 / 60;
+  const told = o.told !== false;
+  const log = [];
+  let t = 0;
+  for (const [kind, seconds, quiet] of shots) {
+    const searches = g.state().searches;
+    if (told) g.setKind(kind);
+    const rec = { kind, start: t, first: g.level(), changes: [], loud: [] };
+    let since = 0;
+    while (since < seconds) {
+      const before = g.level();
+      const calm = quiet ? quiet(since) : since < 0.3;
+      g.sample(locked(costOf(kind, before, t), vsync, o.cap || 0) / 1000, told ? calm : true);
+      const ms = locked(costOf(kind, before, t), vsync, o.cap || 0);
+      since += ms / 1000;
+      t += ms / 1000;
+      if (g.level() !== before) {
+        rec.changes.push([since, g.level()]);
+        // A deep drop of the resolution (the look at the bottom of the ladder) that began while the visitor
+        // was reading the picture. One level down is the fine end of a search, or a step up being undone.
+        if (g.level() - before >= 2 && !calm) rec.loud.push([since, before, g.level()]);
+      }
+    }
+    rec.last = g.level();
+    rec.searched = g.state().searches - searches;
+    log.push(rec);
+  }
+  return { g, log, seconds: t };
+}
+
+test('the governor keeps what it learned of each kind of shot: replays that cost more than play are searched once, on a cut, not at every replay', () => {
+  // The phone of the review: 14 ms in open play (fine), 22 ms in the close-ups of a replay.
+  const phone = (kind, lv) => (kind === 'close' ? 22 : 14) * SHARE[lv];
+  const match = [];
+  for (let i = 0; i < 15; i++) match.push(['play', 34, (since) => since < 0.3 || (since % 11) > 9.5], ['close', 6]);
+  // Before: the governor knew nothing of shots. The yardstick must show the defect.
+  const before = runShots(phone, match, { told: false });
+  const was = before.g.state();
+  assert.ok(was.searches >= 10 && was.changes >= 60, `without kinds this phone is searched at every replay (${was.searches} searches, ${was.changes} changes in ${before.seconds.toFixed(0)} s)`);
+  // Now.
+  const r = runShots(phone, match);
+  const s = r.g.state();
+  const replays = r.log.filter((x) => x.kind === 'close');
+  const plays = r.log.filter((x) => x.kind === 'play');
+  assert.equal(s.searches, 1, `one search in ten minutes (${s.searches})`);
+  for (const p of plays) assert.ok(p.first === 0 && p.last === 0 && p.changes.length === 0, `open play keeps its full picture from the first frame after a replay to the last (${JSON.stringify(p.changes)})`);
+  assert.deepEqual(replays[0].changes, [], 'the first replay is shown as it is: the search waits for a cut');
+  assert.equal(replays[1].searched, 1);
+  assert.ok(replays[1].first === 6 && replays[1].changes.length >= 2, 'the look at the bottom of the ladder starts on the cut into the second replay');
+  assert.equal(replays[1].last, idealLevel(22, 1000 / 60), 'and ends on the best level that holds the display rate in close-ups');
+  const ideal = replays[1].last;
+  let trials = 0;
+  for (const x of replays.slice(2)) {
+    assert.equal(x.searched, 0, 'nothing is searched again');
+    assert.equal(x.last, ideal, `later replays are shown at the level found (${JSON.stringify(x)})`);
+    if (x.first === ideal) assert.deepEqual(x.changes, [], 'from their first frame to their last');
+    else {
+      // Now and then one level more is tried, from the cut on (the phone may have cooled down); here it fails and is undone.
+      trials++;
+      assert.ok(x.first === ideal - 1 && x.changes.length === 1 && x.changes[0][0] < 2.5, `a step up is tried on the cut and undone within two seconds (${JSON.stringify(x)})`);
+    }
+  }
+  assert.ok(trials <= 3, `a failed step up is tried again later and later (${trials} in ${replays.length - 2} replays)`);
+  for (const x of r.log) assert.deepEqual(x.loud, [], `no deep drop of the resolution begins while the picture is being read (${x.kind} at ${x.start.toFixed(0)} s)`);
+
+  // Replays cut short (the visitor presses "Passer" after 2 s every time): the search is taken up
+  // from cut to cut, trial by trial, and still ends; it never starts over.
+  const short = [];
+  for (let i = 0; i < 12; i++) short.push(['play', 20], ['close', 2]);
+  const q = runShots(phone, short);
+  assert.equal(q.g.state().searches, 1, 'one search, carried over the cuts');
+  const closeUps = q.log.filter((x) => x.kind === 'close');
+  assert.equal(closeUps[closeUps.length - 1].last, idealLevel(22, 1000 / 60), 'short replays end on the right level too');
+  const found = closeUps.findIndex((x) => x.searched === 0 && x.changes.length === 0 && x.first === idealLevel(22, 1000 / 60));
+  assert.ok(found > 0 && found <= 7, `found within a few replays (${found})`);
+  for (const p of q.log.filter((x) => x.kind === 'play')) assert.ok(p.first === 0 && p.changes.length === 0, 'an unfinished search never touches open play');
+
+  // The other way round: open play is the heavy kind (30 ms), close-ups are fine. A replay that begins in
+  // the middle of the search interrupts it: its frames are never judged as if they were play.
+  const heavyPlay = (kind, lv) => (kind === 'play' ? 30 * SHARE[lv] : 60 * SHARE[lv] * 0.25);
+  const cutIn = runShots(heavyPlay, [['play', 2.2, () => true], ['close', 6], ['play', 30, () => true], ['close', 6], ['play', 30]]);
+  assert.equal(cutIn.log[0].searched, 1, 'the search began in play');
+  assert.ok(cutIn.log[1].first === 0 && cutIn.log[1].changes.length === 0, 'the replay that interrupts it is shown in full (close-ups are fast here)');
+  assert.equal(cutIn.log[2].last, idealLevel(30, 1000 / 60), 'the search is finished on play frames only');
+  assert.equal(cutIn.log[4].first, idealLevel(30, 1000 / 60));
+  assert.equal(cutIn.g.state().searches, 1);
+});
+
+test('the governor looks at the bottom of the ladder when it shows least: on a cut or a dead ball, with a limit to the wait, and proves the same', () => {
+  // Open play with a dead ball (whistle, restart) from the 6th to the 8th second of every 12.
+  const deadBall = (since) => since < 0.3 || (since % 12 >= 6 && since % 12 < 8);
+  for (const base of [24, 27, 33, 40, 52]) {
+    const want = idealLevel(base, 1000 / 60);
+    const r = runShots((kind, lv) => base * SHARE[lv], [['play', 60, deadBall]]);
+    const x = r.log[0];
+    assert.equal(x.last, want, `${base} ms: the level found is the one of a search begun at once (${want})`);
+    assert.deepEqual(x.loud, [], `${base} ms: the drop began at a quiet moment`);
+    assert.ok(x.changes[0][0] >= 6 && x.changes[0][0] < 6.3 && x.changes[0][1] === 6, `${base} ms: the look at the bottom waited for the dead ball (${x.changes[0][0].toFixed(2)} s)`);
+    assert.equal(r.g.state().searches, 1);
+  }
+  // Nothing quiet ever comes (a long rally): the wait has an end, and the result is the same.
+  for (const base of [24, 33, 44]) {
+    const r = runShots((kind, lv) => base * SHARE[lv], [['play', 60, (since) => since < 0.3]]);
+    const x = r.log[0];
+    assert.ok(x.changes[0][0] > 8.5 && x.changes[0][0] < 11, `${base} ms: searched after ${x.changes[0][0].toFixed(1)} s without a quiet moment`);
+    assert.equal(x.last, idealLevel(base, 1000 / 60));
+  }
+  // A capped browser (30 frames per second whatever the cost) and a phone limited by its processor:
+  // one look in all, on a quiet moment, and what it proved holds for the other kind of shot too.
+  const match = [['close', 4.2], ['play', 40, deadBall], ['close', 6], ['play', 40, deadBall], ['close', 6], ['play', 40, deadBall]];
+  for (const [label, cost, cap] of [['30 fps cap', () => 6, 1000 / 30], ['CPU bound 25 ms', () => 25, 0], ['CPU bound, replays 28 ms', (kind) => (kind === 'close' ? 28 : 25), 0]]) {
+    const r = runShots(cost, match, { cap });
+    const s = r.g.state();
+    assert.equal(s.searches, 1, `${label}: one look at the bottom of the ladder for the whole match (${s.searches})`);
+    assert.ok(s.changes <= 2, `${label}: ${s.changes} changes`);
+    for (const x of r.log) assert.ok(x.last === 0 && x.loud.length === 0, `${label}: full picture, nothing dropped in view`);
+    let low = 0;
+    for (const x of r.log) { let at = x.first; let from = 0; for (const [since, lv] of x.changes) { if (at > 0) low += since - from; at = lv; from = since; } }
+    assert.ok(low < 1.6, `${label}: the look is short (${low.toFixed(2)} s)`);
+  }
+  // A fast phone is never touched, whatever the shots.
+  const fast = runShots((kind) => (kind === 'close' ? 15 : 10), match);
+  assert.equal(fast.g.state().changes, 0);
+  // reset() forgets every kind (a new pipeline after a change of quality).
+  const g = createGovernor();
+  runShots((kind, lv) => 33 * SHARE[lv], [['play', 20, () => true], ['close', 20, () => true]], { governor: g });
+  assert.ok(g.level() > 0);
+  g.reset();
+  assert.equal(g.level(), 0);
+  assert.equal(g.setKind('play'), false, 'nothing is remembered of the kinds after a reset');
+  assert.equal(g.level(), 0);
+});
+
 test('the replay tape gives back what was shown, at any speed', () => {
   const athletes = Array.from({ length: 14 }, (_, i) => fakeAthlete(i));
   const tape = createTape({ poseSize: 6, seconds: 2, rate: 60 });

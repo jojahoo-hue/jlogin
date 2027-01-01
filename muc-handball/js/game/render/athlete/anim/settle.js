@@ -3,7 +3,7 @@
 // (the simulation changes states in one tick); then feet go back on their targets, hands on the ball
 // and on the colliders, on the pose that is really shown.
 import { NB, J, fk } from './rig.js';
-import { solveLimb } from './ik.js';
+import { solveLimb, swivelLimb } from './ik.js';
 import { createSmoother } from './smooth.js';
 import { qmul, qmulConjA, qmulConjB, qrot, qaxis, qnlerp, qslerp, smooth, lerp } from './math.js';
 
@@ -20,7 +20,7 @@ export function createSettle(env) {
   const { rig, Q, P, hip, local, feet, sides, hands, ctx, world, toLocal, fromLocal, toWorldX, toWorldZ } = env;
   const popFilter = createSmoother(NB);
   const target = new Float64Array(NB * 4);
-  const keep = new Float64Array(2 * 11 + 2 * 7);
+  const keep = new Float64Array(2 * 11 + 2 * 7 + 2 * 3); // feet, hands, elbows (relative to the shoulder)
   const keepHip = new Float64Array(3);
   const lagging = new Uint8Array(2);
   const dirty = new Uint8Array(NB); // bones decided after the pop filter in this frame
@@ -75,6 +75,15 @@ export function createSettle(env) {
       const side = hands[i], o = 22 + i * 7, h = side.H * 3;
       solveLimb(Q, P, side.U, side.L, side.H, side.upperLen, side.lowerLen, side.elbowHinge,
         lerp(P[h], keep[o], hw), lerp(P[h + 1], keep[o + 1], hw), lerp(P[h + 2], keep[o + 2], hw), 0.9995);
+      // An arm whose elbow the arm layer places (an over-arm throw) keeps the side the constraints gave it,
+      // which calmElbow has already limited to the speed of an arm. Left to the filter, whose offset starts
+      // to fade again in every frame for a limb solved after it, the elbow of a hand on the ball follows with
+      // a delay of a third of a second: longer than the swing of a throw, which was made with the elbow where
+      // the carry had left it.
+      if (a.pole && hw > 0.9) {
+        const e = 36 + i * 3, s3 = side.U * 3;
+        swivelLimb(Q, P, side.U, side.L, side.H, P[s3] + keep[e], P[s3 + 1] + keep[e + 1], P[s3 + 2] + keep[e + 2], 1);
+      }
       qnlerp(Q, side.H * 4, keep, o + 3, hw, Q, side.H * 4);
       // The forearm turns with the hand as it did in the pose of the arm layer (pronation, supination):
       // the wrist keeps the bend it had there, whatever the filter did to the forearm.
@@ -112,6 +121,8 @@ export function createSettle(env) {
       const side = hands[i], o = 22 + i * 7, h = side.H * 3;
       keep[o] = P[h]; keep[o + 1] = P[h + 1]; keep[o + 2] = P[h + 2];
       for (let c = 0; c < 4; c++) keep[o + 3 + c] = Q[side.H * 4 + c];
+      const e = 36 + i * 3, el = side.L * 3, s3 = side.U * 3;
+      keep[e] = P[el] - P[s3]; keep[e + 1] = P[el + 1] - P[s3 + 1]; keep[e + 2] = P[el + 2] - P[s3 + 2];
     }
     if (!popFilter.apply(local, hip, dt)) return;
     fromLocal();

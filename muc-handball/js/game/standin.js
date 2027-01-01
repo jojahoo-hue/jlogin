@@ -25,11 +25,13 @@ function swingTo(rest, name, dir, out) {
 }
 
 /**
- * @param {{ quality?: string, category?: 'F'|'M', kits?: object[], assetsBase?: string|URL }} options
+ * @param {{ quality?: string, category?: 'F'|'M', kits?: object[], assetsBase?: string|URL,
+ *   onProgress?: function(number, number): void, signal?: AbortSignal, stallMs?: number }} options
+ *   the last three as in the body factory: bytes received and expected, giving up, patience
  * @returns {Promise<{create: Function, poseSize: number, dispose: Function, kind: string}>}
  */
-export async function createStandinFactory({ quality = 'medium', category = 'F', kits, assetsBase } = {}) {
-  const bodies = await createBodyFactory({ category, quality, kits, assetsBase });
+export async function createStandinFactory({ quality = 'medium', category = 'F', kits, assetsBase, onProgress, signal, stallMs } = {}) {
+  const bodies = await createBodyFactory({ category, quality, kits, assetsBase, onProgress, signal, stallMs });
 
   function create(entry) {
     const body = bodies.create(entry);

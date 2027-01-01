@@ -24,6 +24,8 @@ let lens = 1;
  * (`medium`) can afford for the few players a close-up is about.
  */
 const FINE_LIMIT = { low: 14, medium: 4, high: 8, ultra: 14 };
+/** Share of the loading bar that follows the bytes of the body files; the factory is ready at 0.35. */
+const BYTES_SHARE = 0.33;
 
 const nextTask = () => new Promise((resolve) => { setTimeout(resolve, 0); });
 
@@ -201,20 +203,35 @@ export async function createWorld({ canvas, quality, club = {} }) {
      * @param {object[]} o.roster from makeRoster / match.roster
      * @param {string} o.key identifies the roster (category + seed)
      * @param {'real'|'standin'} [o.prefer]
-     * @param {function(number): void} [o.onProgress] 0..1
+     * @param {function(number): void} [o.onProgress] 0..1: up to a third follows the bytes of the body
+     *   files as they arrive, the rest the fourteen bodies as they are built
      */
     loadAthletes({ category, roster, key, prefer = 'real', onProgress }) {
       const full = `${key}|${prefer}`;
       if (athleteKey === full && athletes.length === 14) { if (onProgress) onProgress(1); return Promise.resolve(); }
       if (loading && loading.key === full) { loading.listeners.push(onProgress); return loading.promise; }
-      const job = { key: full, listeners: [onProgress], promise: null };
+      const job = { key: full, listeners: [onProgress], promise: null, cancel: new AbortController() };
       const progress = (v) => { for (const f of job.listeners) if (f) f(v); };
+      // The bytes really received move the bar (never backwards: the stand-ins read the same files again).
+      let received = 0;
+      const followBytes = () => {
+        // Until the manifest is read the body factory knows no total and reports (n, n): that is not the end.
+        let known = false;
+        return (loaded, total) => {
+          if (!known && !(total > loaded)) return;
+          known = true;
+          const v = BYTES_SHARE * Math.min(1, loaded / total);
+          if (v > received && loading === job) { received = v; progress(v); }
+        };
+      };
+      // A load that is overtaken is thrown away when it ends: its downloads stop now.
+      if (loading) loading.cancel.abort();
       const previous = loading ? loading.promise.catch(() => {}) : Promise.resolve();
       job.promise = previous.then(async () => {
-        if (disposed) return;
-        dropAthletes();
-        const options = { quality: pipeline.quality, category, kits };
         const stale = () => disposed || loading !== job;
+        if (stale()) return; // given up while it waited for the load before it
+        dropAthletes();
+        const options = { quality: pipeline.quality, category, kits, signal: job.cancel.signal };
         /** Creates the 14 athletes of a factory; null when the job was overtaken. */
         const build = async (made, from, to) => {
           const list = [];
@@ -242,7 +259,7 @@ export async function createWorld({ canvas, quality, club = {} }) {
         fallbackReason = '';
         if (prefer !== 'standin') {
           try {
-            made = await loadRealFactory(options);
+            made = await loadRealFactory({ ...options, onProgress: followBytes() });
             if (stale()) { made.dispose(); return; }
             progress(0.35);
             list = await build(made, 0.35, 0.95);
@@ -259,7 +276,7 @@ export async function createWorld({ canvas, quality, club = {} }) {
           }
         }
         if (!list) {
-          made = await createStandinFactory(options);
+          made = await createStandinFactory({ ...options, onProgress: followBytes() });
           if (stale()) { made.dispose(); return; }
           progress(0.35);
           try { list = await build(made, 0.35, 0.95); } catch (e) { made.dispose(); throw e; }
@@ -277,11 +294,15 @@ export async function createWorld({ canvas, quality, club = {} }) {
     },
 
     /**
-     * Gives up the load in progress (a download that stalled, a visitor who went back): its promise
-     * is left alone, whatever it builds later is thrown away, and the next loadAthletes() does not
-     * wait for it.
+     * Gives up the load in progress (a download that stalled, a visitor who went back or chose the
+     * other team): its downloads are aborted, its promise resolves without a word, whatever it had
+     * built is thrown away, and the next loadAthletes() does not wait for it.
      */
-    abandonLoading() { loading = null; },
+    abandonLoading() {
+      const job = loading;
+      loading = null;
+      if (job) job.cancel.abort();
+    },
 
     /** How many athletes show detail 0 in the frame just prepared (tests, budgets). */
     get fineCount() { let n = 0; for (let i = 0; i < athletes.length; i++) n += fineNow[i]; return n; },
@@ -363,6 +384,7 @@ export async function createWorld({ canvas, quality, club = {} }) {
     dispose() {
       if (disposed) return;
       disposed = true;
+      if (loading) loading.cancel.abort(); // nobody is left to show what was on its way
       dropAthletes();
       markers.dispose();
       ball.dispose();

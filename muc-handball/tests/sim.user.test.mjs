@@ -3,7 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMatch, DT } from '../js/game/sim/index.js';
 import { validateSnapshot, goalDistance, PHASE, ARM, STANCE } from '../js/game/sim/contracts.js';
-import { BOTS, PENALTY_BOTS, IDLE, runMatch, stepUntil, clearFloor, giveBall, inPlay as inPlayOf } from '../js/game/sim/testkit.js';
+import { BOTS, PENALTY_BOTS, IDLE, runMatch, stepUntil, clearFloor, giveBall, freeBall, inPlay as inPlayOf } from '../js/game/sim/testkit.js';
+import { setStance } from '../js/game/sim/state.js';
+import { PENALTY_VIEW } from '../js/game/sim/penalties.js';
 
 const inPlay = (opts) => inPlayOf(createMatch, opts);
 
@@ -364,4 +366,148 @@ test('7 m shoot-out, user in goal: B pressed before the wind-up does not waste t
     assert.ok(releaseTick > 0, 'the throw was taken');
     assert.equal(diveTick, -1, 'no dive for a choice made 2 s before the throw');
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// The goal area and the visitor. In a default match (seed 2541, casual play, easy, 2 x 120 s) the visitor's
+// number 14 landed in the area after a jump shot, picked the rebound up three metres inside, next to the
+// keeper, shot again from there and scored, and nothing was whistled.
+
+test('goal area: in default matches the visitor never gets a ball on the floor of an area, nor shoots from it', () => {
+  const tot = { matches: 0, gains: 0, byUser: 0, throws: 0, zone: 0, goals: 0 };
+  for (let k = 0; k < 12; k++) {
+    const seed = 2541 + 37 * k;
+    const category = k % 2 ? 'M' : 'F';
+    const m = createMatch({ seed, userTeam: 0, halfSeconds: 120, category, difficulty: 'easy' });
+    let prevHolder = -1;
+    const onFloor = (p) => p.role !== 'GK' && p.y <= 0.02 && goalDistance(p.x, p.z, p.x > 0 ? 1 : -1) <= 6;
+    const r = runMatch(m, BOTS.casual(seed), {
+      validateEvery: 30,
+      onTick(sn, ev) {
+        // (counted here on the snapshots alone, as the reviewer did, next to the checker's own invariants)
+        const b = sn.ball;
+        if (b.holder >= 0 && b.holder !== prevHolder && sn.match.phase === PHASE.PLAY && onFloor(sn.players[b.holder])) { tot.gains++; if (sn.players[b.holder].controlled) tot.byUser++; }
+        for (const e of ev) {
+          if (e.type === 'release' && onFloor(sn.players[e.by])) tot.throws++;
+          if (e.type === 'violation' && e.kind === 'goalArea') tot.zone++;
+          if (e.type === 'goal') tot.goals++;
+        }
+        prevHolder = b.holder;
+      },
+    });
+    assert.deepEqual(r.errors, [], `${category} casual easy seed ${seed}`);
+    tot.matches++;
+  }
+  console.log(`visitor's default matches: ${JSON.stringify(tot)}`);
+  assert.equal(tot.gains, 0, 'no ball taken by a court player standing in a goal area');
+  assert.equal(tot.throws, 0, 'no pass or shot from the floor of a goal area');
+  assert.ok(tot.goals > 100, 'and the matches are still matches');
+});
+
+test('goal area: the visitor who has landed in it leaves whatever the stick says; hands on the ball there are whistled "Zone"', () => {
+  // The shooter (the visitor) is in the air over the area, the ball has gone; the keeper has saved and is on
+  // the floor, and the rebound comes back towards the shooter. `speed`, `y`: how.
+  const play = (difficulty, stick, speed, y) => {
+    const m = inPlay({ userTeam: 0, difficulty, seed: 3 });
+    const M = m.debug;
+    const side = M.dir[0];
+    clearFloor(M, [0, 3, 7, 10]);
+    M.players[10].x = -side * 2; M.players[10].z = 3;
+    const p = M.players[3];
+    p.x = side * 15.4; p.z = 1.2; p.y = 0.45; p.vy = 0.3; p.vx = side * 3.2; p.vz = 0; p.inArea = false;
+    M.user.id = 3; p.controlled = true; M.possession = 0;
+    const k = M.players[7];
+    k.x = side * 19.3; k.z = -1.0; setStance(k, 'down', 2.5);
+    freeBall(M, side * 18.6, y, 1.25, -side * speed, y > 0.3 ? 1.0 : 0, 0, 7);
+    m.drainEvents();
+    const out = { caught: false, zone: null, restart: null, landAt: -1, outAt: -1, deepest: 0, side, M };
+    for (let i = 0; i < 200 && !out.zone && !out.caught; i++) {
+      const dx = M.ball.x - p.x;
+      const dz = M.ball.z - p.z;
+      const d = Math.hypot(dx, dz) || 1;
+      // (B and A pressed now and then as well: a visitor who wants that ball tries everything)
+      m.step(stick === 'ball' ? { moveX: dx / d, moveZ: dz / d, a: i % 9 < 2, b: i % 7 < 3 } : stick === 'goal' ? { moveX: side, moveZ: 0, a: false, b: false } : IDLE);
+      for (const e of m.drainEvents()) {
+        if (e.type === 'land' && e.by === 3 && out.landAt < 0) out.landAt = i;
+        if (e.type === 'catch' && e.by === 3) out.caught = true;
+        if (e.type === 'violation') out.zone = e;
+        if (e.type === 'restart') out.restart = e;
+      }
+      const gd = goalDistance(p.x, p.z, side);
+      if (out.landAt >= 0 && out.outAt < 0) { out.deepest = Math.max(out.deepest, 6 - gd); if (gd > 6) out.outAt = i; }
+    }
+    return out;
+  };
+  let whistles = 0;
+  for (const difficulty of ['easy', 'normal', 'hard']) {
+    for (const stick of ['idle', 'goal', 'ball']) {
+      for (const speed of [2, 4, 7]) {
+        for (const y of [0.11, 0.9]) {
+          const here = `${difficulty}, stick ${stick}, rebound at ${speed} m/s ${y} m up`;
+          const r = play(difficulty, stick, speed, y);
+          assert.equal(r.caught, false, `${here}: the visitor's player took the rebound in the area`);
+          assert.ok(r.deepest > 1.5, `${here}: landed well inside (${r.deepest.toFixed(2)} m)`);
+          if (r.zone) {
+            // Hands on the ball with a foot in the area: the banner says "Zone" and the ball is the keeper's.
+            whistles++;
+            assert.equal(r.zone.kind, 'goalArea', here);
+            assert.equal(r.zone.by, 3, here);
+            assert.notEqual(stick, 'idle', `${here}: only somebody who goes for the ball is whistled`);
+            assert.ok(r.restart && r.restart.kind === 'goalkeeperThrow' && r.restart.team === 1, `${here}: goalkeeper throw`);
+          } else {
+            assert.ok(r.outAt > 0 && (r.outAt - r.landAt) * DT < 1.6, `${here}: out of the area ${((r.outAt - r.landAt) * DT).toFixed(2)} s after the landing`);
+          }
+        }
+      }
+    }
+  }
+  assert.ok(whistles >= 3, `the rebound that came to the hands was whistled (${whistles} cases)`);
+});
+
+// ---------------------------------------------------------------------------------------------
+// 7 m shoot-out: the camera stands behind the throwers. A thrower who had scored walked back straight under
+// the lens, arms in the air, and filled the bottom of the picture.
+
+test('7 m shoot-out: joy and the walk back from the line stay out of the foreground of the camera behind the throwers', () => {
+  // The picture of that camera (game/camera.js, penalty): 3.4 m up, looking at the goal, 26 to 31 degrees of
+  // vertical field; on the widest phones 28 degrees to either side.
+  const bots = [null, 'sensible', 'reader', 'mash', 'idle'];
+  let nearest = 99, at = '', throws = 0, walkedBack = 0;
+  for (let k = 0; k < 10; k++) {
+    const botName = bots[k % bots.length];
+    const seed = 500 + k * 13;
+    const m = createMatch({ mode: 'penalties', seed, userTeam: botName ? 0 : -1, category: k % 2 ? 'M' : 'F', difficulty: ['easy', 'normal', 'hard'][k % 3] });
+    const bot = botName ? PENALTY_BOTS[botName](seed) : null;
+    const M = m.debug;
+    let s = m.snapshot();
+    let last = -1;
+    for (let n = 0; n < 60 * 600 && s.match.phase !== PHASE.FULL_TIME; n++) {
+      m.step(bot ? bot(s, n) : undefined);
+      s = m.snapshot();
+      m.drainEvents();
+      const pen = M.pen;
+      const cz = pen.shooterTeam === 0 ? PENALTY_VIEW.z : -PENALTY_VIEW.z;
+      const ax = 20 - PENALTY_VIEW.x;
+      const az = -0.45 * Math.sign(cz) - cz;
+      const al = Math.hypot(ax, az);
+      for (const p of s.players) {
+        if (p.role === 'GK') continue;
+        if (p.id === pen.shooter && pen.state <= 3) continue; // walking to the line, waiting, throwing: the subject of the picture
+        const dx = p.x - PENALTY_VIEW.x;
+        const dz = p.z - cz;
+        const depth = (dx * ax + dz * az) / al;
+        const lateral = Math.abs(dz * ax - dx * az) / al;
+        if (depth < 0.3 || lateral - 0.45 > depth * 0.54) continue; // behind the camera, or beside the picture
+        if (depth < nearest) { nearest = depth; at = `${botName || 'ai'} seed ${seed} tick ${n}: player ${p.id} at (${p.x.toFixed(1)}, ${p.z.toFixed(1)}), ${p.stance}`; }
+      }
+      // (every thrower does go back to the waiting place)
+      if (last >= 0 && last !== pen.shooter && M.players[last].x < PENALTY_VIEW.x) { walkedBack++; last = -1; }
+      if (pen.state === 4) last = pen.shooter;
+    }
+    throws += s.match.penalties.results[0].length + s.match.penalties.results[1].length;
+  }
+  console.log(`7 m camera: in ${throws} throws nobody but the thrower at work is in the picture nearer than ${nearest.toFixed(2)} m in front of the lens (${at}); ${walkedBack} walks back seen`);
+  // (the 7 m line itself is 6.65 m in front of the lens)
+  assert.ok(nearest > 5.4, `somebody in the foreground of the picture, ${nearest.toFixed(2)} m in front of the lens: ${at}`);
+  assert.ok(walkedBack > throws * 0.6, 'the throwers walk back to their team');
 });

@@ -155,10 +155,9 @@ export function createTouch(hooks) {
   function setContext(context) {
     const labels = STRINGS.buttons[context] || STRINGS.buttons.none;
     const hints = STRINGS.buttonHints[context] || STRINGS.buttonHints.none;
-    btnB.label.textContent = labels[0];
-    btnA.label.textContent = labels[1];
-    btnB.hint.textContent = hints[0];
-    btnA.hint.textContent = hints[1];
+    // A button that leaves keeps its words: it is never shown as a blank disc, whatever hides it.
+    if (labels[0]) { btnB.label.textContent = labels[0]; btnB.hint.textContent = hints[0]; }
+    if (labels[1]) { btnA.label.textContent = labels[1]; btnA.hint.textContent = hints[1]; }
     btnB.node.classList.toggle('is-off', !labels[0]);
     btnA.node.classList.toggle('is-off', !labels[1]);
     element.dataset.context = context;

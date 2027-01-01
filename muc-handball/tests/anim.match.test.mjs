@@ -81,6 +81,13 @@ test('a whole AI match: no bad pose, hands on the ball, well under 2 ms for 14 a
   const athletes = match.roster.map((e) => makeAthlete(e, 'F'));
   const ang = {};
   let ticks = 0, spent = 0, heldFrames = 0, worstHeld = 0, heldOff = 0, releases = 0, worstRelease = 0, worstJoint = '', overLimit = 0, jointChecks = 0;
+  // A ball can be held from one tick to the next with the throwing hand far from it (a save that the simulation
+  // turns into a catch, a ball taken at the edge of the catch radius): the hand goes to it in the time a hand
+  // takes, 0.1 s, it is no longer put there in one frame (anim.steps counts those jumps). The first TAKE seconds
+  // of a hold are counted apart: few of them may be off, and after them the palm is on the ball.
+  const TAKE = 0.12;
+  const since = new Float64Array(14);
+  let takeFrames = 0, takeOff = 0;
   const states = new Set();
   let snap = match.snapshot();
   while (ticks < 60 * 100 && snap.match.phase !== 'fullTime') {
@@ -104,20 +111,24 @@ test('a whole AI match: no bad pose, hands on the ball, well under 2 ms for 14 a
         if (ang[k] < lim[0] - 1 || ang[k] > lim[1] + 1) { overLimit++; worstJoint = `${k} ${ang[k].toFixed(0)} deg, tick ${ticks}, player ${i}, ${p.stance}/${p.arm}`; }
       }
       const release = isReleaseTick(p, DT);
+      since[i] = p.hasBall ? since[i] + DT : 0;
       if ((p.hasBall && snap.ball.holder === p.id && (p.arm === 'carry' || p.arm === 'windup' || p.arm === 'throw')) || (release && an.ctx.ballHeld)) {
         const d = palmToBall(an, 0, snap.ball);
-        if (release) { releases++; if (d > worstRelease) worstRelease = d; } else { heldFrames++; if (d > worstHeld) worstHeld = d; if (d > 0.04) heldOff++; }
+        if (release) { releases++; if (d > worstRelease) worstRelease = d; }
+        else if (since[i] < TAKE) { takeFrames++; if (d > 0.04) takeOff++; }
+        else { heldFrames++; if (d > worstHeld) worstHeld = d; if (d > 0.04) heldOff++; }
       }
     }
   }
   const ms = spent / ticks;
-  console.log(`anim match: ${ticks} ticks, ${(ms * 1000).toFixed(0)} us per frame for 14 athletes, held frames ${heldFrames} (${heldOff} with the palm more than 4 cm off), worst palm error ${(worstHeld * 100).toFixed(1)} cm, ${releases} releases (worst ${(worstRelease * 100).toFixed(1)} cm), joints over limit ${overLimit}/${jointChecks} ${worstJoint}, states seen: ${[...states].sort().join(' ')}`);
+  console.log(`anim match: ${ticks} ticks, ${(ms * 1000).toFixed(0)} us per frame for 14 athletes, held frames ${heldFrames} (${heldOff} with the palm more than 4 cm off; ${takeOff} of the ${takeFrames} frames of the first ${TAKE} s of a hold), worst palm error ${(worstHeld * 100).toFixed(1)} cm, ${releases} releases (worst ${(worstRelease * 100).toFixed(1)} cm), joints over limit ${overLimit}/${jointChecks} ${worstJoint}, states seen: ${[...states].sort().join(' ')}`);
   assert.ok(heldFrames > 500, 'the ball was held during the match');
   assert.ok(releases > 10, 'throws happened');
   // In a match the simulation sometimes moves a held ball faster than a body can follow (a ball picked
   // up from the floor is at chest height 0.07 s later): a few frames may be off, never by much.
   assert.ok(heldOff / heldFrames < 0.003, `palm more than 4 cm from a held ball in ${heldOff} of ${heldFrames} frames`);
   assert.ok(worstHeld < 0.08, `palm ${(worstHeld * 100).toFixed(1)} cm from a held ball`);
+  assert.ok(takeOff / takeFrames < 0.1, `palm more than 4 cm from the ball in ${takeOff} of the ${takeFrames} frames of the first ${TAKE} s of a hold`);
   assert.ok(worstRelease < 0.04, `palm ${(worstRelease * 100).toFixed(1)} cm from the ball at a release`);
   assert.ok(overLimit / jointChecks < 0.002, `joints outside human ranges in ${overLimit} of ${jointChecks} checks, e.g. ${worstJoint}`);
   // Generous bound (shared machine): the measured value is printed above and is usually 5 to 10 times lower.

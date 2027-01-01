@@ -1,5 +1,5 @@
 // Landing page behaviour: applies the club configuration to the page, opens the game in a
-// full-viewport overlay (the engine is imported only on the click), runs the age finder and
+// full-viewport overlay (the engine is imported only on the click; its code is fetched ahead when the line allows), runs the age finder and
 // prepares the visitor's message to the club. Nothing is stored and nothing is sent by this code.
 
 import { CLUB } from './config.js';
@@ -237,7 +237,8 @@ async function startGame() {
   showWait('loading');
   const mount = el('div', { class: 'game-mount', tabindex: '-1', style: 'position:absolute;inset:0;outline:none' });
   try {
-    // The engine (three.js, athletes, court) is downloaded here and nowhere else.
+    // The engine runs from here and nowhere else, and its athletes and court are downloaded only from here.
+    // Its code may already be in the browser's cache (see warmGame below); when it is not, this import fetches it.
     const url = new URL('./game/main.js', import.meta.url);
     if (game.attempts > 0) url.searchParams.set('essai', String(game.attempts));
     game.attempts += 1;
@@ -651,9 +652,105 @@ function goJoin(result, fromGame) {
   requestAnimationFrame(() => section.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' }));
 }
 
+// ------------------------------------------------------------------ warming the cache for the game
+
+// While the visitor reads the first screen, the code of the game (its modules, the 3D engine, its stylesheet) is
+// fetched at low priority so that the tap on "Jouer" finds it in the browser's cache. Nothing is executed, no
+// athlete, motion or sound file is asked for, and the tap never waits for this: it imports the game as before and
+// shares whatever is already there. Every address is one of this site's own files.
+const WARM_PARALLEL = 3; // leaves connections free for whatever the page itself still asks for
+const IMPORT_RE = /(?:^|[\n;}])\s*(?:import|export)\s*(?:[\w$*\s,{}]*?\bfrom\s*)?['"]([^'"\n]+)['"]|\bimport\s*\(\s*['"]([^'"\n]+)['"]\s*\)/g;
+
+/** True when the visitor's settings or line say "spend no data I did not ask for". */
+function dataIsPrecious() {
+  const line = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  if (line && (line.saveData === true || /^(slow-2g|2g|3g)$/.test(line.effectiveType || ''))) return true;
+  return !!(window.matchMedia && window.matchMedia('(prefers-reduced-data: reduce)').matches);
+}
+
+/** True when the browser may keep this answer for the tap; otherwise warming would only download twice. */
+function keepsCopy(res) {
+  const cc = (res.headers.get('cache-control') || '').toLowerCase();
+  if (cc.includes('no-store')) return false;
+  return res.headers.has('etag') || res.headers.has('last-modified') || res.headers.has('expires') || /max-age=[1-9]/.test(cc);
+}
+
+/** The page's import map, with its addresses made absolute. */
+function readImportMap() {
+  const entries = [];
+  try {
+    const imports = JSON.parse($('script[type="importmap"]').textContent).imports || {};
+    for (const [key, to] of Object.entries(imports)) entries.push([key, new URL(to, document.baseURI).href]);
+  } catch (err) { /* no map: bare names are simply not followed */ }
+  return entries.sort((a, b) => b[0].length - a[0].length);
+}
+
+/** Addresses of the modules that `source` (found at `base`) imports, same site and .js only. */
+function importsOf(source, base, map) {
+  const found = [];
+  for (const m of source.matchAll(IMPORT_RE)) {
+    const spec = m[1] || m[2];
+    let href = '';
+    try {
+      if (/^\.{0,2}\//.test(spec)) href = new URL(spec, base).href;
+      else {
+        const hit = map.find(([key]) => spec === key || (key.endsWith('/') && spec.startsWith(key)));
+        if (hit) href = hit[0] === spec ? hit[1] : new URL(spec.slice(hit[0].length), hit[1]).href;
+      }
+    } catch (err) { /* not an address */ }
+    if (href && href.startsWith(`${location.origin}/`) && /\.js$/.test(new URL(href).pathname)) found.push(href);
+  }
+  return found;
+}
+
+/** Fetches the game's module graph and stylesheet, a few files at a time. Stops for good at the first surprise. */
+function warmGame() {
+  const map = readImportMap();
+  const entry = new URL('./game/main.js', import.meta.url).href;
+  const sheet = new URL('../css/game.css', import.meta.url).href;
+  const queue = [entry]; // alone at first: its answer tells whether this host lets the browser keep copies
+  const seen = new Set([entry, sheet]);
+  let active = 0;
+  let stopped = false;
+  const one = async (url) => {
+    try {
+      const res = await fetch(url, { priority: 'low' });
+      if (!res.ok || !keepsCopy(res)) {
+        stopped = true; // a missing file, or a host that forbids keeping copies: leave everything to the tap
+        if (res.body) res.body.cancel().catch(() => {});
+        return;
+      }
+      const text = await res.text(); // read to the end, or nothing is kept
+      if (stopped || !/\.js$/.test(new URL(url).pathname)) return;
+      if (url === entry) queue.push(sheet);
+      for (const next of importsOf(text, url, map)) if (!seen.has(next)) { seen.add(next); queue.push(next); }
+    } catch (err) { stopped = true; }
+  };
+  const pump = () => {
+    while (!stopped && active < WARM_PARALLEL && queue.length > 0) {
+      active += 1;
+      one(queue.shift()).then(() => { active -= 1; pump(); });
+    }
+  };
+  pump();
+}
+
+/** Starts the warming once the page has loaded, its fonts are in and the browser has a quiet moment. */
+function initWarm() {
+  if (typeof fetch !== 'function' || dataIsPrecious()) return;
+  const idle = window.requestIdleCallback ? (fn) => window.requestIdleCallback(fn, { timeout: 5000 }) : (fn) => setTimeout(fn, 1500);
+  const start = () => {
+    if (game.attempts > 0 || dataIsPrecious()) return; // the visitor already tapped: the import is fetching everything
+    if (document.visibilityState === 'hidden') { document.addEventListener('visibilitychange', () => idle(start), { once: true }); return; }
+    warmGame();
+  };
+  const loaded = () => Promise.resolve(document.fonts && document.fonts.ready).catch(() => {}).then(() => idle(start));
+  if (document.readyState === 'complete') loaded(); else window.addEventListener('load', loaded, { once: true });
+}
+
 // ------------------------------------------------------------------ start
 
-const features = { config: applyConfig, preview: applyPreview, poster: applyPoster, game: initGame, age: initAgeFinder, form: initForm, channels: initChannels, reveal: initReveal };
+const features = { config: applyConfig, preview: applyPreview, poster: applyPoster, game: initGame, age: initAgeFinder, form: initForm, channels: initChannels, reveal: initReveal, warm: initWarm };
 const ran = {};
 for (const [name, fn] of Object.entries(features)) ran[name] = feature(name, fn);
 // The page shows its play buttons and its form only under html.js (css/site.css), and index.html drops that class

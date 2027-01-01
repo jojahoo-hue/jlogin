@@ -186,3 +186,32 @@ Scratch for this pass: work/site/poster/ (scripts, candidate frames, page shots)
     (poster/final-*.png). No process left running.
   * A new hero picture must keep the same composition (subject in the right third, see the comment in site.css) and the PIC/HEADS
     numbers of section 29 in test.mjs must be re-measured for it.
+
+## Delivery pass (sixth engineer): page-1 (warm the cache for the game before the tap), page-2 (README: vendor builds, compression, poster)
+Scratch: work/site/warm/ (server.mjs = static host with Last-Modified/ETag/gzip and a request log; measure.mjs = tap-to-menu on a
+throttled line, results appended to results.jsonl; *.before.* = files as found). Keep this block current.
+- [started] Baseline measured (1.6 Mbps, 150 ms, gzip): tap -> menu 10.8 s (tap 12 s after load), 12.2 s (tap 0.3 s after load);
+  79 requests, 0.51 MB after the tap; first screen: load 2.37 s, LCP 2.39 s, 12 requests, 379 KB.
+  Finding: <link rel=modulepreload> of main.js does NOT fetch the imports in this Chromium (probe1.mjs), so the plan is fetch() at
+  low priority + reading the import lines of each file (static and literal dynamic imports), in js/site.js (warmGame).
+  Nothing changed in SITE yet.
+- [progress] js/site.js: warmGame/initWarm added (apply: warm/apply.py, already applied; file as found: warm/site.before.js).
+  test.mjs patched (file as found: warm/test.before.mjs): every context now has the data saver on (no warming) except section 30,
+  which tests the warming against warm/server.mjs; 7 MUTATE names warm-*. `node test.mjs 30` passes (warm/t30.log).
+  Measured after (same line): tap -> game code ready 3.55 s -> 0.15 s; tap -> menu 9.6 s -> 5.8 s (rest is the game's own start, CPU
+  here); early tap 3.5 -> 3.2 s; first screen unchanged (load 2.37 s, LCP 2.39 s). Raw runs: warm/runs.log.
+  NEXT: mutations must fail (warm/mut.log), README items (page-2), config.js comment, full test.mjs, whole suite, smoke, report.
+- [progress, seventh engineer, successor of the cut-off one] Checked: warm/mut.log shows the 7 warm-* mutations fail as they must;
+  site.js warming kept as found. DONE now: README.md (part 1 line about the game's download made true, poster section rewritten,
+  `poster` table row, part 4 step 2 compression paragraph, part 7: warmGame + vendor/three builds + measured sizes) and the comment
+  above poster: in js/config.js. Sizes from `node warm/sizes.mjs assets/athletes/manifest-f.json assets/motion/motion.json`:
+  game code 94 files 1,878,071 B raw / 575,163 B gzip -9; page 138,574 / 41,217.
+  NEXT: README checks in test.mjs (section 31), full `node test.mjs` (warm/full-test.log), whole suite (warm/suite.log), smoke, report.
+- [progress] test.mjs: new section 31 (README facts against the files), section 15 now allows the one warming fetch (a GET of own
+  files) and still forbids everything else. Full `node test.mjs`: 449 ok, ALL OK (warm/full-test.log). Whole suite: 226/227, the one
+  red is tests/sim.soak.test.mjs (pure sim, files of others edited minutes before; none of mine). NEXT: smoke, fresh measure, report.
+- [DONE] Delivery pass finished (page-1, page-2). fix/smoke.mjs: match to full time, logs []. tests/sim.soak.test.mjs alone: 5/5.
+  Fresh measure with the delivered files (1.6 Mbps, 150 ms, gzip, tap 12 s after load; warm/measure.mjs, SAVEDATA=1 = no warming):
+  no warming: tap -> code ready 3.55 s, menu 9.2 s, 78 requests 0.53 MB after the tap; warming: 0.17 s, 6.6 s, 1 request (a font);
+  first screen the same (load 2.37 / 2.35 s, LCP 2.39 / 2.36 s); 94 code files, 0.58 MB fetched before the tap, 0 asset files.
+  Nothing left to do in these files. No process of mine running.

@@ -1,0 +1,70 @@
+{
+  "status": "done",
+  "summary": "All six items are done. tests/game.browser.test.mjs run alone is 19/19 and the whole suite is 238/238; a real-time phone match (844x390, touch, governor on) ends with a clean console. Nothing was left running and git was not used.\n\nI continued from the predecessor's state: his work on jeu-1, jeu-3 and the CSS side of jeu-2 and jeu-6 held up when reproduced, so I kept it and added the missing tests and checks. jeu-4 and jeu-5 are mine.\n\nTwo decisions you may want to know about:\n- **\"Retour\" now always stops the downloads** and starts no preload behind the menu. The next tap in the menu (or \"Jouer\") fetches the chosen team again. The Retour click itself does not count as a menu tap. The catch: after Retour the court behind the menu is empty until that tap, and a file that was in flight starts again from zero.\n- **The stall-test exemption is now exact, not removed.** The flow produces exactly three aborted `f-l3.bin` requests, one per abandoned load (Retour, the wait that ends, Escape), and the test checks each at its step.\n\nThe shared file js/game/render/athlete/index.js got only the three forwarded options and their doc lines.\n\nReport is in English like the predecessors' reports; nothing from memory was used.\n\nNotes are current in /tmp/claude-0/s/147725518373/scratchpad/work/game/NOTES.md and /tmp/claude-0/s/147725518373/scratchpad/work/ui/NOTES.md. Scratch scripts, logs and pictures are in /tmp/claude-0/s/147725518373/scratchpad/work/game/jeu2/.",
+  "results": [
+    {
+      "id": "jeu-1",
+      "verdict": "fixed",
+      "evidence": "Reproduced, predecessor's code kept (camera.js judgeReplaySeat / chooseReplayCamera over the whole replay, 16 seats; session.js track ring; replay.js replayShots). The Node test in tests/game.camera.test.mjs over real goals measures the shooter hidden before release: 6669 of 26052 frames (25.6 %) with the former rule, 137 (0.5 %) now, worst replay 9 %; first second hidden 29.2 % to 0.6 %. A second script over 68 goals at two viewports gives 25.0 % to 0.2 %. In the browser (M seed 17, 844x390 low, six replays) the shooter is in view from the first picture in all six, console clean. Mutation: disabling the whole-replay judge fails both 'goal replays' tests."
+    },
+    {
+      "id": "jeu-2",
+      "verdict": "fixed",
+      "evidence": "Root cause confirmed: labels were emptied while a 0.2 s opacity transition ran (blank discs), and the stick kept opacity .25 with nothing to do. The predecessor's fix in css/game.css, ui/touch.js and the emergency styles in ui/dom.js is kept. Checked on the real game with a real touch context, every frame from intro to result card: 844x390 (5476 frames) and 667x375 (5773 frames) all consistent, console clean; the skip button stays visible in replays and the intro. Two tests added and green: tests/ui.browser.test.mjs 'touch controls are on screen only while they do something...' (also with css/game.css blocked) and tests/game.browser.test.mjs 'touch controls in the real game...'."
+    },
+    {
+      "id": "jeu-3",
+      "verdict": "fixed",
+      "evidence": "Predecessor's fix kept (camera.js last-resort fit in broadcast(), proportional edge correction, z clamp; main.js presentReplay(0) on replay start and a director update on replay end). Probe over four whole matches at 640x360: 0 of 12,315 replay frames and 0 of 30,380 play frames without the ball, console clean. Covered by the two 'broadcast camera' tests in tests/game.camera.test.mjs and the replayLost / wrongCamera assertions of the whole-match browser tests (both green in the 19/19 run). Mutation: removing the last-resort fit fails both camera tests."
+    },
+    {
+      "id": "jeu-4",
+      "verdict": "fixed",
+      "evidence": "Claim reproduced on a simulated phone (14 ms in play, 22 ms in replays): 90 level changes in 600 s, every replay searched again from the bottom. timing.js now keeps a record per kind of shot ('play', 'close', 'menu'); main.js tells it the kind on each cut and whether the moment is quiet (just after a cut, dead ball, result card). A search or a step up begins only at a quiet moment, with an 8 s limit on the wait; a search cut short by a change of shot resumes where it was; a proved cap is shared between kinds. Same scenario now: one search, on the cut into the second replay. The two governor tests of the last pass (capped, CPU-bound, fill-bound, fast) pass unchanged. Two new tests in tests/game.logic.test.mjs; seven mutations of timing.js each fail at least one of them. Real-time runs with the governor on: console clean."
+    },
+    {
+      "id": "jeu-5",
+      "verdict": "fixed",
+      "evidence": "js/game/render/athlete/index.js forwards onProgress, signal and stallMs to createBodyFactory, nothing else. world.js: each load has an AbortController, aborted by abandonLoading(), by a load that overtakes it and by dispose(); the first third of the bar follows the bytes received. main.js: the artificial creep is removed; Retour and Escape abort. standin.js forwards the same options. Stall test: tracing every request showed that before the change nothing aborted the held file (an abandoned load finished for nothing once the network returned), so the old exemption matched nothing in a normal run and only covered a slow machine. Now the test asserts exactly three aborted f-l3.bin, one per abandoned load, plus the single 'nothing arrived for 5 s' error, and that the bar shows the bytes (24 % for 317,783 of 551,041) and does not move while nothing arrives. New test 'a team that is abandoned is not downloaded for nothing...' covers Retour, a quiet menu, a tap, and a team change. Four mutations on a copy of the site fail these tests."
+    },
+    {
+      "id": "jeu-6",
+      "verdict": "fixed",
+      "evidence": "Predecessor's fix verified: the emergency styles in js/game/ui/dom.js hide the tip's badge (.mh-tip-i{display:none}). Picture of the real game with css/game.css answering 404, touch, 844x390: /tmp/claude-0/s/147725518373/scratchpad/work/game/jeu2/tip-emergency.png shows the tip text with no '?' before it. tests/ui.browser.test.mjs 'a missing or late stylesheet...' now asserts the badge is not displayed and that no one-character mark is left bare in the HUD; removing the rule makes it fail."
+    }
+  ],
+  "files": [
+    "/home/user/jlogin/muc-handball/js/game/timing.js",
+    "/home/user/jlogin/muc-handball/js/game/main.js",
+    "/home/user/jlogin/muc-handball/js/game/camera.js",
+    "/home/user/jlogin/muc-handball/js/game/world.js",
+    "/home/user/jlogin/muc-handball/js/game/standin.js",
+    "/home/user/jlogin/muc-handball/js/game/render/athlete/index.js",
+    "/home/user/jlogin/muc-handball/tests/game.logic.test.mjs",
+    "/home/user/jlogin/muc-handball/tests/game.browser.test.mjs",
+    "/home/user/jlogin/muc-handball/tests/ui.browser.test.mjs",
+    "/home/user/jlogin/muc-handball/js/game/session.js",
+    "/home/user/jlogin/muc-handball/js/game/replay.js",
+    "/home/user/jlogin/muc-handball/js/game/debug.js",
+    "/home/user/jlogin/muc-handball/js/game/ui/touch.js",
+    "/home/user/jlogin/muc-handball/js/game/ui/dom.js",
+    "/home/user/jlogin/muc-handball/css/game.css",
+    "/home/user/jlogin/muc-handball/tests/game.camera.test.mjs",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/game/NOTES.md",
+    "/tmp/claude-0/s/147725518373/scratchpad/work/ui/NOTES.md"
+  ],
+  "requests": [
+    "BODY owner (js/game/render/athlete/body/index.js): onProgress reports (n, n) while the manifest downloads, although its doc says the total is 0 until the manifest is read. world.js works around it by ignoring reports until one has loaded < total; reporting total 0 before the manifest would make that guard unnecessary.",
+    "ANIM owner (js/game/render/athlete/index.js): the motion library download is not tied to the abort signal (I was asked to forward three options to the body factory only). When a team is abandoned the motion files (about 294 KB, shared by both teams, cached afterwards) still finish. Passing `{ signal }` to loadMotionLibrary would stop them too."
+  ],
+  "weaknesses": [
+    "The governor is proved on simulated devices only. On the headless software renderer every level is slow, so the real-time runs show only that kinds switch and the console stays clean, not what a real phone will look like.",
+    "A search cut short by a change of shot resumes on the cut back without checking again that the frames are still slow; a step up that fails is undone by one level while the picture is being read (rare, the wait doubles each time up to 90 s).",
+    "The replay seat judge models bodies as capsules and often picks high seats; in one of the six browser replays the shooter is briefly hidden (7 of 83 frames). The variety bonus between seats is not caught by any test.",
+    "After Retour the court behind the menu is empty until the visitor taps the menu, and a file that was in flight restarts from zero on the next try. I chose this over letting the download continue because the brief lists Retour as an abandon.",
+    "The loading bar counts body bytes only: if the motion library arrives last the bar waits at about 35 % until it is in.",
+    "The stall test's exact count of three aborted requests relies on Chromium reporting a page-aborted request that the test is holding; it did so in every run (including the full file and the whole suite), but that is browser behaviour I did not verify beyond this Chromium.",
+    "In the emergency-styles picture one player at the throw-off is bent low to the floor; I did not investigate whether that is the normal pick-up pose, as it is outside my files.",
+    "The report is in English (as the predecessors' were) although the workspace asks for French replies to the user; nothing from memory was used."
+  ]
+}

@@ -129,3 +129,13 @@ on the half-time card (4200 ms = sim RULES.halfPause), ui-4 ensureStyles load/er
   667x375, 568x320 (touch) and 1280x720 (keyboard): console clean.
   Requests left: INTEGRATION hud.setCategory(session.options.category) in startMatch (autostart path), hud.clear() instead of recreating,
   optional await stylesReady(). Nothing left running.
+
+## DELIVERY PASS "jeu" (Jan 1 2027 10:36 UTC): integration and interface now have ONE owner; the log of this pass is in
+work/game/NOTES.md (section 'DELIVERY PASS "jeu"'). UI-side items: jeu-2 (touch controls visible only while useful),
+jeu-6 ("?" glyph of the coaching tip under the emergency styles). Status there.
+- (successor, last pass) interface items done, details in ../game/NOTES.md:
+  jeu-2 touch controls on screen only while they do something (css/game.css, ui/touch.js, FALLBACK_CSS in ui/dom.js; tests
+  ui.browser 'touch controls are on screen only while they do something...' and game.browser 'touch controls in the real game...').
+  jeu-6 no bare "?" before the coaching tip with the emergency styles (FALLBACK_CSS `.mh-tip-i{display:none}`; ui.browser
+  'a missing or late stylesheet...' now checks tipBadge and that no one-character mark is left bare in the HUD; picture
+  ../game/jeu2/tip-emergency.png). Nothing in progress in the interface files.

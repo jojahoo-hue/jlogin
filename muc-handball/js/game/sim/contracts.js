@@ -56,7 +56,10 @@ export const ARM = Object.freeze({
   THROW: 'throw', // forward swing; the ball leaves the hand at armT = release * armDur
   CATCH: 'catch', // both hands reaching for an incoming ball at (aimX, aimY, aimZ)
   BLOCK: 'block', // both arms raised to block a shot
-  REACH: 'reach', // one limb thrown at (aimX, aimY, aimZ): goalkeeper save, steal, interception
+  // One limb thrown at (aimX, aimY, aimZ): goalkeeper save, steal, interception. The limb is a hand, except for
+  // a goalkeeper whose aim is below 0.80 m (for a body of 1.80 m) above the floor: then it is a leg. A court
+  // player never reaches with a leg. The limb and its side do not change during a reach (body.js reachInfo).
+  REACH: 'reach',
 });
 
 /** How the ball is thrown (selects the arm animation and the release point, see body.js). */
@@ -157,9 +160,13 @@ export const NO_INPUT = Object.freeze({ moveX: 0, moveZ: 0, a: false, b: false }
  * @property {number} x         feet position
  * @property {number} y         height of the feet above the floor (0 on the ground)
  * @property {number} z
- * @property {number} vx
- * @property {number} vy
- * @property {number} vz
+ * @property {number} vx        velocity of the BODY over the last tick: displacement of the feet / dt, whoever moved
+ *                              it (its own legs, another body in contact, a line it may not cross). Adding
+ *                              vx * dt, vz * dt to the position of the previous tick gives this position, so the
+ *                              feet can be made to step for every centimetre the body moves. (The one exception
+ *                              is the cut of the half-time pause, when the teams are put on their new ends.)
+ * @property {number} vy        vertical velocity of the feet (jumps)
+ * @property {number} vz        see vx
  * @property {number} facing    yaw: forward = (cos facing, 0, sin facing), right = (-sin facing, 0, cos facing)
  * @property {string} stance    one of STANCE
  * @property {number} stanceT   seconds since the stance started
@@ -175,7 +182,10 @@ export const NO_INPUT = Object.freeze({ moveX: 0, moveZ: 0, a: false, b: false }
  * @property {number} gaitPhase     0..1 cyclic step clock owned by the simulation: the LEFT foot strikes the
  *                                  floor at 0 and the RIGHT foot at 0.5. It advances by
  *                                  stepCadence(speed, scale) / 2 * dt (see body.js) while the player is on the
- *                                  ground, and holds still when he or she stands. The steps of the 3-step rule
+ *                                  ground (speed = that of the body, vx and vz above), and holds still when he
+ *                                  or she stands or is in the air. At a landing it starts again on the foot a
+ *                                  jumper comes down on, the one opposite the throwing arm: 0 for a
+ *                                  right-hander, 0.5 for a left-hander. The steps of the 3-step rule
  *                                  are counted on these foot strikes, so the steps the user sees are the steps
  *                                  the referee counts. (Absent in the scripted demos: the renderer then
  *                                  integrates the same clock itself.)

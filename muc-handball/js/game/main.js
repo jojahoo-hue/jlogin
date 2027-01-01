@@ -11,7 +11,7 @@ import { createHud, createMenus, createControls, createAudio, STRINGS } from './
 import { EVT, PHASE, QUALITY, makeRoster } from './sim/contracts.js';
 import { createWorld, describeError } from './world.js';
 import { createDirector, chooseReplayCamera, broadcastView, resultStar } from './camera.js';
-import { createTape, createReplayClock } from './replay.js';
+import { createTape, createReplayClock, replayShots } from './replay.js';
 import { createSession, DT } from './session.js';
 import { createStepper, createGovernor } from './timing.js';
 import { installDebug } from './debug.js';
@@ -51,7 +51,7 @@ export async function launchGame(container, options = {}) {
     matches: 0, token: 0, crowd: 0.3, crowdBump: 0,
     inputOverride: null, cameraOverride: null, bot: null,
     dirty: true, ready: false, raf: 0, lastNow: 0, frames: 0, resultShown: false, penaltyRole: '', shown: null, introLive: false,
-    lookName: 'court', scorer: -1, resultFrame: undefined, resultStar: -1,
+    lookName: 'court', scorer: -1, resultFrame: undefined, resultStar: -1, idle: true,
     rebuilding: false, rebuildAgain: false, wantQuality: '', pendingStart: null, load: null, touched: false, preloadCategory: '',
   };
 
@@ -323,7 +323,23 @@ export async function launchGame(container, options = {}) {
   function syncCloseUps() {
     if (!G.world) return;
     const s = G.session;
-    G.world.setCloseUps(!!s && ((G.state === 'intro' && !G.introLive) || G.state === 'replay' || G.state === 'result' || (G.state === 'play' && s.options.mode === 'penalties')));
+    const close = !!s && ((G.state === 'intro' && !G.introLive) || G.state === 'replay' || G.state === 'result' || (G.state === 'play' && s.options.mode === 'penalties'));
+    G.world.setCloseUps(close);
+    // Close-ups are another workload than open play: the governor keeps what it learned of each,
+    // and changes the resolution on this cut, where it is not seen.
+    governor.setKind(close ? 'close' : 'play');
+  }
+
+  /**
+   * True when nobody reads the picture: it has just cut, the ball is dead and the visitor has nothing
+   * to aim, or the result card covers the scene. The governor looks for its level then (timing.js).
+   */
+  function quietMoment() {
+    if (G.director && G.director.sinceCut < 0.3) return true;
+    if (G.state === 'result') return G.resultShown;
+    const s = G.session;
+    if (!s || G.state === 'replay' || (G.state === 'intro' && !G.introLive)) return false;
+    return s.latest.match.phase !== PHASE.PLAY && (s.options.mode !== 'penalties' || G.idle);
   }
 
   // ---- match ----------------------------------------------------------------------------------
@@ -352,8 +368,9 @@ export async function launchGame(container, options = {}) {
   }
 
   /** A tap in the main menu: the team shown as chosen is now the visitor's own choice. */
-  function onMenuClick() {
+  function onMenuClick(e) {
     if (G.state !== 'menu' || G.destroyed) return;
+    if (e && e.target && e.target.closest && e.target.closest('.mh-notice-back')) return; // "Retour" itself: the visitor has just stopped the downloads
     G.touched = true;
     setTimeout(() => { if (G.state === 'menu' && !G.destroyed && rememberedCategory(menus) !== G.preloadCategory) { G.preview = null; if (G.world) G.world.setCastVisible(false); preload(); } }, 0);
   }
@@ -373,7 +390,7 @@ export async function launchGame(container, options = {}) {
   function beginLoadWatch(token) {
     endLoadWatch();
     const now = performance.now();
-    const w = { token, start: now, last: now, tick: now, shown: 0.1, real: false, timer: 0, observer: null };
+    const w = { token, start: now, last: now, tick: now, shown: 0.1, timer: 0, observer: null };
     // Every file that arrives is a sign of life, whatever the loaders report themselves.
     try {
       w.observer = new PerformanceObserver(() => { w.last = performance.now(); });
@@ -386,22 +403,21 @@ export async function launchGame(container, options = {}) {
       if (t - w.tick > 2000) w.last += t - w.tick; // the page slept (tab hidden, phone locked): not a stall
       w.tick = t;
       if (t - w.start > 1500) notice.showBack(words('back'), cancelLoading);
-      if (!w.real && w.shown < 0.33) {
-        // The files are on their way and the loaders say nothing yet: the bar creeps, so that
-        // the screen is seen to live (real progress takes over from 36 %).
-        w.shown += (0.34 - w.shown) * 0.03;
-        menus.showLoading(w.shown, step('teams'));
-      }
+      // (the bar itself follows the bytes received, see startMatch: it says nothing that is not true)
       if (t - w.last > stallMs) failMatch(new Error(`nothing arrived for ${Math.round(stallMs / 1000)} s`), token);
     }, 250);
     G.load = w;
   }
 
-  /** The visitor's way out of a match that is loading ("Retour", Escape). The download goes on as the menu's preload. */
+  /**
+   * The visitor's way out of a match that is loading ("Retour", Escape). The downloads stop there:
+   * nothing more is fetched until the visitor touches the menu again (see onMenuClick) or plays.
+   */
   function cancelLoading() {
     if (G.state !== 'loading' || !G.load || G.destroyed) return;
-    if (performance.now() - G.load.last > 8000 && G.world) G.world.abandonLoading(); // it looks stuck: the next try starts afresh
-    toMenu();
+    if (G.world) G.world.abandonLoading();
+    G.preloadCategory = '';
+    toMenu({ preload: false });
   }
   function onLoadingKey(e) {
     if (e.key === 'Escape' && G.state === 'loading' && G.load) { e.preventDefault(); cancelLoading(); }
@@ -466,9 +482,10 @@ export async function launchGame(container, options = {}) {
       await G.world.loadAthletes({
         category: session.options.category, roster: session.roster, key: session.rosterKey, prefer: debug.athletes,
         onProgress: (v) => {
-          if (token !== G.token || G.state !== 'loading') return;
-          if (G.load) { G.load.last = performance.now(); G.load.real = true; }
-          menus.showLoading(Math.max(G.load ? G.load.shown : 0, 0.1 + 0.75 * v), step('teams'));
+          if (token !== G.token || G.state !== 'loading' || !G.load) return;
+          G.load.last = performance.now(); // bytes or bodies: a sign of life
+          G.load.shown = Math.max(G.load.shown, 0.1 + 0.75 * v);
+          menus.showLoading(G.load.shown, step('teams'));
         },
       });
       if (token !== G.token || G.destroyed) return;
@@ -537,6 +554,7 @@ export async function launchGame(container, options = {}) {
     audio.resume();
     if (hud) hud.setVisible(false);
     if (controls) { controls.setContext('none'); controls.setSkippable(false); }
+    governor.setKind('menu'); // not measured: a search of the match that was left waits for the next one
     if (G.world) {
       G.world.setCloseUps(false);
       G.world.pipeline.setDepthOfField({ enabled: false });
@@ -578,10 +596,14 @@ export async function launchGame(container, options = {}) {
     if (to - from < 0.9 || G.tape.count < 8) return false;
     const path = []; // where the ball goes: the seat is judged on everything it will have to follow
     for (let t = from; t <= to; t += 0.1) { const b = G.tape.ballAt(t); path.push({ x: b.x, y: b.y, z: b.z }); }
+    const timing = { from, to, slowFrom: r.releaseTime - 0.3, speed: 0.75, slowSpeed: 0.34 };
+    // The seat is judged on the pictures it will show from the first to the last (camera.js).
     const camera = chooseReplayCamera({
       anchors: G.world.venue.anchors, sun: G.world.venue.sun, side: r.side, shooter: r.shooter, players: r.players, shooterId: r.shooterId, variety: r.index + (debug.rcam | 0), path,
+      shots: replayShots(r.track, timing), releaseTime: r.releaseTime, shooterHand: r.shooterHand,
+      aspect: Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight), viewHeight: Math.max(1, container.clientHeight),
     });
-    G.replay = { clock: createReplayClock({ from, to, slowFrom: r.releaseTime - 0.3, speed: 0.75, slowSpeed: 0.34 }), camera, info: r };
+    G.replay = { clock: createReplayClock(timing), camera, info: r };
     G.state = 'replay';
     G.stateTime = 0;
     syncCloseUps();
@@ -590,7 +612,22 @@ export async function launchGame(container, options = {}) {
     controls.setContext('none');
     controls.setSkippable(true);
     enterCamera(true);
+    presentReplay(0); // its first picture is drawn in this very frame, not the live scene without its HUD
     return true;
+  }
+
+  /** Shows the replay `dt` seconds further: the tape, the net, the camera on the ball, the depth of field. */
+  function presentReplay(dt) {
+    const clock = G.replay.clock;
+    const before = clock.advance(dt);
+    for (const m of G.tape.marksBetween(before, clock.time)) {
+      const e = m.event;
+      if (e.type === EVT.NET) G.world.venue.netImpact(e.side, e.x, e.y, e.z, e.vx, e.vy, e.vz);
+    }
+    G.world.showTape(G.tape, clock.time, dt * clock.rate);
+    const ball = G.tape.ballAt(clock.time);
+    G.director.update(dt, { subject: ball, ball });
+    G.world.pipeline.setDepthOfField({ enabled: true, focus: G.director.focusDistance, aperture: 0.3 });
   }
 
   function endReplay() {
@@ -606,6 +643,7 @@ export async function launchGame(container, options = {}) {
     stepper.reset();
     if (G.session) { G.world.present(G.session.latest, 0); G.shown = G.session.latest; }
     enterCamera(true);
+    G.director.update(0, cameraView()); // the live scene is never drawn from the replay's seat, not even once
   }
 
   function skip() {
@@ -626,17 +664,8 @@ export async function launchGame(container, options = {}) {
     G.frames++;
     const s = G.session;
     if (G.state === 'replay' && G.replay) {
-      const clock = G.replay.clock;
-      const before = clock.advance(dt);
-      for (const m of G.tape.marksBetween(before, clock.time)) {
-        const e = m.event;
-        if (e.type === EVT.NET) world.venue.netImpact(e.side, e.x, e.y, e.z, e.vx, e.vy, e.vz);
-      }
-      world.showTape(G.tape, clock.time, dt * clock.rate);
-      const ball = G.tape.ballAt(clock.time);
-      d.update(dt, { subject: ball, ball });
-      world.pipeline.setDepthOfField({ enabled: true, focus: d.focusDistance, aperture: 0.3 });
-      if (clock.done) endReplay();
+      presentReplay(dt);
+      if (G.replay.clock.done) endReplay();
     } else if (s && (G.state === 'intro' || G.state === 'play' || G.state === 'result')) {
       const running = G.state !== 'intro' || d.introOnCourt;
       if (G.state === 'intro' && running && !G.introLive) {
@@ -657,6 +686,7 @@ export async function launchGame(container, options = {}) {
       if (running) world.capture(G.tape, snap.time, snap.ball);
       const told = promptSnapshot(s.latest);
       hud.update(told);
+      G.idle = told.user.context === 'none';
       if (G.state !== 'result') controls.setContext(running ? told.user.context : 'none');
       if (G.state === 'intro' && d.introDone) {
         G.state = 'play';
@@ -722,7 +752,7 @@ export async function launchGame(container, options = {}) {
       if (G.dirty && !G.lost) { if (G.director) G.director.update(0, cameraView()); draw(0); }
       return;
     }
-    if (debug.governor !== false && (inMatch() || G.state === 'result')) governor.sample(raw);
+    if (debug.governor !== false && (inMatch() || G.state === 'result')) governor.sample(raw, quietMoment());
     advance(dt, false);
     draw(dt);
   }

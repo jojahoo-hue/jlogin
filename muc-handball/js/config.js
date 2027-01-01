@@ -123,7 +123,9 @@ export const CLUB = {
   // ---------------------------------------------------------------------------------
   // Image d'affiche du jeu (en haut de la page)
   // ---------------------------------------------------------------------------------
-  // Laisse vide tant que le fichier n'existe pas : la page affiche alors son illustration.
-  // Quand l'image est en place, écris : 'assets/site/poster.jpg'
+  // Le site est livré avec une photographie du jeu. Pour en changer, remplace le fichier par une image de
+  // même format (paysage, environ 1600 × 900) qui garde son sujet dans le tiers droit : le titre s'écrit à
+  // gauche (voir le commentaire au-dessus des règles « has-poster » dans css/site.css).
+  // Si tu vides cette ligne (''), la page affiche son illustration dessinée.
   poster: 'assets/site/poster.jpg',
 };

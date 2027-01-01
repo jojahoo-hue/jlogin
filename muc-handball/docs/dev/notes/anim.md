@@ -359,3 +359,177 @@ Scratch of this pass: `work/anim/last/`, `work/sim/last/`. Status per item (newe
 - Known and left (none of them new): hands in matches (see "NOT clean" above); a planted foot of a running blocker is
   dragged 18 cm in a frame when the arms go up (`ctx.rise`, F random seed 33 t=3.27 p10); the scripted dive demo still
   stops its body dead (demo.js is frozen), which is the 18.4 m/s of the arm joints in the demo test.
+
+## THROW PASS (tir-1, tir-2, tir-3), the very last pass before delivery (1 Jan 2027, started 10:36 UTC) [IN PROGRESS]
+
+Job (lead): tir-1 the over-arm release as seen in slow-motion replays (sim/body.js HOLD + heldBallTarget, anim/upper.js);
+tir-2 hands that jump in one frame in matches; tir-3 (only if 1 and 2 are green) 7 m wind-up tell + floor pick-up close-up.
+Backup of everything as found at the start of this pass: `work/anim/tir/before/` (sim/, anim/, tests/, dev/, index.js),
+the final pictures as found: `work/anim/tir/final-before/`. Scratch of this pass: `work/anim/tir/`.
+Status (newest state wins):
+- 
+### State at 11:40 UTC (tir-1 IN PROGRESS, not yet tested, not yet rendered)
+To put everything back: copy `work/anim/tir/before/sim/body.js` over `SITE/js/game/sim/body.js`, and
+`work/anim/tir/before/anim/{upper.js,animator.js}` over `SITE/js/game/render/athlete/anim/`.
+Changed so far (3 files):
+- `sim/body.js`: new over-arm path. HOLD.cocked.over [-0.4, 1.72, 0.3] (behind the head, ear height),
+  HOLD.via.over [0.02, 1.4, 0.66], HOLD.release.over [0.55, 1.88, 0.3]; new exports OVER_ARM, throwLine(p, out),
+  overArmPoint(p, w, out), overArmProgress(t): a cubic Bezier from the cocked point to a release point in front of
+  the head that depends on the pitch of the throw, turned about the nominal shoulder by the (clamped) yaw of the
+  throw; the ball is slow for the first half and fast at the end (15 m/s relative to the body at the release,
+  it was 7.9). heldBallTarget uses it for WINDUP (end point) and THROW of kind OVER. Side throw and push unchanged.
+- `anim/upper.js`: the over-arm branch is separate from the side throw now. Trunk yaw from 56 deg open to 24 deg
+  past square (pelvis first), pitch from arched to leaning in, roll away from the arm, plus a small solver that
+  leans the trunk until the elbow can have the bend of the moment (armSpan). Elbow pole high and outside. Grip
+  from under and behind the ball to straight behind it on the line of the throw. Follow-through: releaseNow(true)
+  drops the hold at once, coast() carries the wrist on at its speed, hand snaps over (handAim blend).
+- `anim/animator.js`: no 0.07 s blend at the release of an over-arm throw (it froze the whole body one frame).
+Tools: `tir/trace.mjs <demo> F|M R|L from to` (numbers per tick), `tir/stick.mjs out.png <demo> F|M R|L from to every`
+(stick figures side/front/top, fast), `tir/dbg.mjs`.
+Still to do for tir-1: set shot, M left-hander, pass; foundation + sim + anim tests; real renders (batch.mjs);
+replay stills in dev/game.html; studio.js closeUps await; new anim test; final pictures.
+
+tir-1: STARTED 10:36, reading the code. Nothing changed yet.
+- tir-2: not started.
+- tir-3: not started.
+
+### SUCCESSOR took over at 12:47 UTC (the predecessor of the throw pass was cut off at about 11:00; "11:40" above is his clock)
+State found: body.js, upper.js, animator.js changed as described above (diff `work/partial/tir.diff`), nothing tested,
+nothing rendered with real bodies. Plan: (1) run foundation + sim + anim tests on what is there, (2) stick figures and
+traces with his tools (`tir/trace.mjs`, `tir/stick.mjs`), (3) finish tir-1 (set shot, left-hander, pass, tests, renders,
+replay stills), (4) tir-2, (5) tir-3 if green. Scratch of the successor: `work/anim/tir/s/`.
+Log of the successor (newest last):
+- 12:47 reading diff, notes, code. Nothing changed yet.
+
+### Successor log (continued)
+- studio.js: at detail 0 the viewer now awaits `factory.bodies.closeUps` before creating the athletes (one line after createAthleteFactory).
+- State as found (predecessor's body.js / upper.js / animator.js in place): foundation + anim tests 63/63 green; sim tests 48/49:
+  soak "matches with 8 to 22 goals: 10/12" FAILS. Same test with the OLD body.js (frozen copy tir/s/treeB) passes. So the new hand
+  path moves the balance. Cause: matches are chaotic in the held ball position (keeper facing and defence focus read ball x,z).
+  Frozen-copy statistics (tir/s/soakstat.mjs, SIM_DIR=tir/s/treeX): normal goals / saves / share of matches in 8..22:
+  OLD 16.8 / 34% / 97%; as found (new release [0.53,1.85,0.3] + aim dependence) 17.5 / 31% / 91% (test fails 1 run in 3);
+  V1 (old release point, new cocked + new path) 17.1 / 34% / 98%; V4 (new release, no aim dependence) 17.1 / 33% / 96%;
+  V5 (old base release, aim dependence) 17.1 / 32% / 97%. Hard goes +1 goal, -4 points saves with any change (inside ranges).
+  DECISION PENDING: pick release geometry for the look, then verify with 72+ normal matches on a frozen copy + the real soak test.
+- Tools (tir/s/): soakstat.mjs, diverge.mjs, mkstills.sh, arm.mjs (throwing arm relative to the shoulder, per tick: elbow, wrist,
+  flexion, palm direction on the ball, trunk yaw/pitch/roll, hand and ball speed, palm gap), snap.mjs (pose without history).
+- Defect found in the cocked pose as left: upper arm straight UP (elbow 0.25 m above the shoulder), hand clawing the ball from
+  above (palm normal on the ball 0.84 up), elbow flexion 45 to 50. Cause: history. On the way up from the carry the elbow pole
+  was already 0.4 above the shoulder, the forearm came down onto the ball, the hand got on top and the wrist constraint kept
+  it there (snap.mjs, the same instant without history, gives the right pose). FIX (upper.js, over-arm hold): the pole starts
+  low (-0.7 under the shoulder, less outward) and rises with the wind-up `e`. Now at the cocked instant (F/R, 1.283):
+  elbow-shoulder (out 0.24, up 0.04, fwd -0.06), flexion 71, palm under/behind the ball (0.33, -0.56, -0.76).
+- STILL TO DO tir-1: sheets F/R + M/L, set shot stride, over-arm pass, release geometry vs soak, remove __dbg hook, anim test,
+  replay stills in dev/game.html, final pictures. Then tir-2.
+- 13:24 tir-1, cocked arm and elbow, DONE in numbers and on sheets (tir/s/r3/jumpShot-{FR,ML}-{side,front,three}-a.png; r1 = state
+  as found + first pole fix, r2 = a try with the cocked point 10 cm higher: REJECTED, it looks like a push from above the head).
+  What was wrong and what I changed (all in anim/, sim cocked point untouched = [-0.4, 1.72, 0.3]):
+  1. upper.js over-arm hold: the coarse wrist target of armTo was 14 cm behind where the grip puts the wrist; on a long-armed body
+     the arm was straight there, the pole had no say, the elbow came up inside with the hand on top. Now armTo goes to the planned
+     wrist (WR, computed for the lean solver; near the release the plan lays the fingers along the forearm as arms.js does).
+  2. upper.js: the pole by phase, in the frame of the aim: wind-up from under/behind the ball (0.3, -1, -0.5) to cocked
+     (1, 0.05, -0.5) with ee = smooth((armT/windup - 0.3)/0.5); swing le: (0.6, 0.5, 1); whip wh: (1, -0.4, 0.3).
+  3. arms.js constrain: new `a.pole` (+ qx,qy,qz, shoulder-relative; reset each frame in animator.js, set by upper.js for the
+     over-arm hold): after the wrist is put where the hand holds the ball, swivelLimb puts the elbow on the pole side.
+  4. settle.js: for an attachment with `a.pole`, the elbow the constraints gave (already rate-limited by calmElbow) is kept
+     through the pop filter (swivelLimb to the kept elbow in resolveLimbs). ROOT CAUSE of every "lagging elbow": popFilter.adopt
+     restarts the fade of its offset in every frame for arms of attached hands, so their elbow swivel follows with ~0.35 s
+     time constant, longer than the whole swing. I did NOT change adopt (it concerns every gesture), only bypassed it here.
+  Result at the cocked instant, 4 bodies (F/M x R/L): elbow 0.21..0.27 out, -0.07..+0.03 up, -0.13..-0.01 fwd of the shoulder,
+  flexion 72..96, palm under/behind (-0.56 up, -0.8 back). Swing: elbow 0.16..0.18 above the shoulder, 17..25 cm ahead of the ball.
+  Release: hand 12..13.5 m/s with the ball at 13.2..14.2; elbow flexion 4 (F) / 37..53 (M: longer arm than the sim body).
+  Debug hooks removed (__dbg in upper.js, temporary __dbgA in animator.js). Tools: tir/s/arm.mjs, snap.mjs, (stages.mjs and
+  lean.mjs need the hooks back).
+- NEXT: run foundation + anim tests; decide release geometry against soak (see above); set shot; pass; new anim test; replay
+  stills; final pictures; tir-2.
+
+### 13:34 tir-1, release geometry decided, stride of the set shot started
+- Soak on the sim as it is NOW (colleague's goal-area changes included), 144 normal matches per variant (tir/s/L/, logs/L-*-normal.txt):
+  as found (body.js of the predecessor) 138/144 in 8..22, goals 17.6, saves 31%; V1 141/144, 16.7, 33%; V4 136/144; V5 138/144.
+  No real difference any more: body.js STAYS as the predecessor left it. Real tests/sim.soak.test.mjs: 5/5 pass at 13:31.
+- upper.js: new `stride(wind, f)` (foot goals: step onto the foot opposite the arm during the wind-up, back foot held then
+  through in the follow-through), called in the over-arm branch when not in the air. Sheets tir/s/r3/setShot-*.png.
+  NOT YET VERIFIED by the anim tests (steps/ground). If it breaks them and cannot be fixed fast: remove stride() and its call
+  (two places in upper.js, search "stride").
+- NEXT: anim tests with the stride; new anim test of the cocked arm; replay stills; tir-2; final pictures.
+
+### 13:45 tir-1, stride of the throw from the floor DONE (anim 67/67 pass, sim 57/57 pass at 13:33 before the stride, which is anim only)
+- upper.js `stride(wind, f)` + `footTurn`: a thrower who brakes out of a run steps onto the foot opposite the arm (lands about
+  0.25 s after the start of the wind-up, stays without slipping), the foot of the throwing side stays behind on its toes and is
+  dragged, then both feet are given back at f > 0.3 and the back foot steps through. A thrower who STANDS takes the throw-side
+  foot back instead (no step over a line: the 7 m thrower stands 15 cm behind his line). Not for a body that runs on (run-up of a
+  jump shot): starts only if speed < 1 m/s or braking harder than 5 m/s2 under 3 m/s.
+- animator.js: footGoal(..., stays) + `ft.stood`: a foot whose goal had `stays` is left planted where it is when the goal ends.
+- Sheets tir/s/r3/setShot-*.png. Tracer tir/s/feet.mjs. Match facts (tir/s/setstat.mjs): 70% of floor over-arm throws are the
+  keeper's; throwers start the wind-up at 3.5 m/s (median) and are at rest at the release.
+- NEXT: new test tests/anim.throw.test.mjs (cocked arm, leading elbow, release, stride); replay stills in a match; tir-2; final pictures.
+
+### tir-1 state: DONE except final pictures (see below). tests/anim.throw.test.mjs NEW (3 tests, pass; on the code of tir/before
+they fail: hand 7.0 m/s at the release, elbow 0.03 m out, no stride). Replay stills of a real match: tir/match/m7-1.jpg,
+m7-1-crop.jpg (high quality, seed 7, first goal, console clean); more in tir/match/ (m7-2, mM11-1). Script tir/s/rp-throw.mjs.
+Known weakness kept: M elbow still bent 37 to 53 deg at the release (the trunk's lean for the long arm arrives one frame late,
+seen with a temporary trace: the shoulder is moved 6 to 10 cm after the plan in the last three frames).
+
+### tir-2 in progress
+- Scan tool tir/s/hscan.mjs (test matches, 21 s), tracers tir/s/htr.mjs and tir/s/hst.mjs (hst needs TEMPORARY hooks
+  `globalThis.__dbgA` in animator.js (5 places) and `__dbgC` in upper.js: REMOVE THEM before finishing: grep __dbg).
+- Cause (a) FIXED in upper.js catch branch: the catch point of the simulation (up to 0.62 above the shoulders AND 0.78 out) is
+  not one two arms reach; hands attached to it had two solutions and flipped 0.6 m. Now the point is brought in to where both
+  wrists reach (towards the shoulders) and the hands are attached only when it did not have to move (`within`).
+  Scan: hands over 0.5 m 86 -> 25 in the 11 test matches; every catch>catch event gone.
+- Remaining classes: keeper carry (1.03), jump/block (0.89), catch>carry, dribble. NEXT: (b) low catch -> carry hips, (c) keeper
+  hand to a dead ball, (d) blocker's planted foot; then tighten MAX_HAND_STEP / the count in tests/anim.steps.test.mjs.
+
+### 14:1x tir-2 checkpoint (copies of upper.js, arms.js, animator.js, settle.js WITH the temporary __dbg hooks in tir/s/ck1/)
+- (a) catch point brought inside arm reach (upper.js, catch branch): done, see above.
+- block: hands far from a block collider that (re)starts take 0.12 s to get onto it (upper.js block branch, ctx.wristEnd in
+  animator.js). A blocker whose arms are up and who jumps: the simulation restarts its colliders from the ready position
+  (defend/block -> one tick defend/free -> jump/block): hands came down 0.9 m in a frame; now they dip 0.4 m smoothly.
+  REQUEST for the sim owner: do not restart the block at the take-off.
+- keeper/unannounced take: arms.js `a.late`: the throwing hand is put on a suddenly held ball at once only when it ended the
+  last frame within 0.45 m + R of it; otherwise it gets there in 0.1 s. (keeper F ai hard 127 t=28.35: 1.18 m -> 0.21)
+- Scan (tir/s/hscan.mjs test): hands over 0.5 m: 86 -> 10, worst 1.03 -> 0.87; feet unchanged (69, worst 0.47).
+- OPEN: (b) hips +16 cm in one frame when a ball is caught beyond arm reach (assist moves the hips at once), e.g.
+  F alwaysShoot easy 9 t=65.47 p4; trying a body stretch in reachBody before the catch. (c) keeper dead ball, (d) blocker foot.
+- STILL TO DO: remove __dbg hooks (animator.js 5 places, upper.js 1), tighten tests/anim.steps.test.mjs limits, anim.match test
+  note for late hands, full tests, final pictures, report JSON.
+
+### 14:12 tir-2 state (hooks REMOVED from animator.js and upper.js; grep __dbg = 0)
+- The body-stretch attempt for (b) was put back (it made feet worse: 69 -> 117 over 0.25 m). (b) stays: hips +16 cm in the
+  frame a ball caught at full stretch becomes a carry (foot 0.39 to 0.41, hand 0.6).
+- body.js advanceHeldBall: `state.late`: a dribble that starts before the ball is gathered (ball still above the head) pushes
+  the ball down at 12 m/s to its bounce instead of putting it there in one tick (0.8 m). sim tests 57/57 after it.
+- Scan now: test set (11 matches) hands over 0.5 m: 86 -> 7, worst 1.03 -> 0.87; wide set (8 matches of the reviewer's
+  log) 54 -> 1, worst 1.18 -> 0.62. Feet: 67 (worst 0.47), untouched classes (free/free, defend/free).
+- tests/anim.steps.test.mjs tightened: MAX_HAND_STEP 1.6 -> 1.1, hand count frames/5000 -> frames/30000.
+- LEFT: keeper's helping hand in a dive with the ball (M random hard 64 t=4.48: left elbow changes side, 0.87),
+  (b) above, (c) keeper dead ball and (d) blocker foot not looked at (no event of (c) in the two sets any more; (d) =
+  "foot defend/block" 2 + 9 events up to 0.41).
+- NEXT: anim tests + whole suite, match in dev/game.html (console), final pictures, reports/finitions-mouvement.json, report.
+
+### 14:15 tir-2 closed for this pass (anim + foundation tests 70/70 at 14:14; sim tests 57/57 at 14:04 after the body.js change)
+- The catch-point bring-in broke tests/anim.ground "a catch within reach still puts both hands at the ball" (knee-high ball:
+  the estimate ignored what arms.js assist() gives). Now the estimate counts the shoulder girdle and the trunk lean
+  (0.55 to 0.8 x the lever of the trunk, all of it downwards only). Scan: 10 hands over 0.5 m (worst 0.87) in the test set.
+- arms.js `late` hand: tests/anim.match and tests/anim.rates count the first 0.12 s of a hold apart (limit 10 % of those
+  frames off by more than 4 cm; reached 0 in both), after them the old limits hold unchanged.
+- No __dbg hook left in js/ (grep = 0).
+- NEXT: whole suite, dev/game.html match (console), final pictures (final-*.png + final-jumpShot-front.png +
+  final-setShot.png), reports/finitions-mouvement.json, StructuredOutput.
+- 14:2x whole suite 241/241 (tir/s/logs/suite-final.txt). Rendering final pictures from tir/final-list.txt into work/anim/.
+
+### 14:26 END OF THE THROW PASS (tir-1, tir-2 done; tir-3 not attempted)
+- Final state of the site files of this pass: sim/body.js (over-arm path by the predecessor + `late` dribble start +
+  `late` field in makeHeldState), anim/upper.js (over-arm arm, stride, catch point within reach, block restart ramp),
+  anim/arms.js (pole arm, `late` hand), anim/animator.js (pole fields, stays/stood feet, wristEnd, late), anim/settle.js,
+  anim/studio.js, tests/anim.throw.test.mjs (new), tests/anim.steps.test.mjs (limits), tests/anim.match.test.mjs and
+  tests/anim.rates.test.mjs (first 0.12 s of a hold counted apart).
+- Checks with the final code: whole suite 241/241 (14:2x, tir/s/logs/suite-final.txt); after the last one-line change
+  (late: false in makeHeldState) sim tests + anim.steps + anim.demos + anim.throw 69/69; dev/game.html automatic match
+  seed 7 to the first goal's replay at quality=high: console clean (tir/match/fin7-1-1.jpg).
+- Scan: test set 10 hands over 0.5 m (worst 0.87), wide set 13 (worst 0.71). Feet untouched (67, worst 0.47).
+- Final pictures rendered 14:22: final-run, final-jumpShot, final-jumpShot-three, final-jumpShot-front, final-setShot,
+  final-pass, final-catch, final-gkDive, final-jumpShot-release (.png in work/anim/). Before: tir/final-before/.
+- reports/finitions-mouvement.json updated (move-6 fixed, weaknesses, two requests for the sim owner).
+- NOT DONE: (b) hips +16 cm when a ball caught at full stretch becomes a carry; (d) blocker's planted foot; the keeper's
+  helping hand in a dive with the ball; tir-3 (7 m wind-up showing the corner, pick-up seen from close).

@@ -297,3 +297,94 @@ TO DO at the end: sim tests + soak again (the course of matches changed), determ
   not what the legs were driving at. Anybody who integrates a player's position from it gets the position. contracts.js
   still says nothing against it, but its text (frozen in this pass) does not say it either: worth one line there.
 - Not done: the over-arm release (move-6), see `work/anim/NOTES.md`.
+
+## ZONE PASS = the "last pass before delivery" for the goal-area rules (1 Jan 2027, started 10:36 UTC) [IN PROGRESS]
+Owner of sim/** except body.js (a colleague reworks the throw there; may touch throw durations in tuning.js / actions.js:
+re-read before editing those two), contracts.js (comments only, zone-3), demo.js. Tests sim.*.test.mjs, dev/sim2d.html.
+Items: zone-1 (goal area enforced for a court player already inside), zone-2 (measure), zone-3 (contract comments),
+zone-4 (7 m mode: celebrations away from the camera behind the throwers).
+Backup of the sim and its tests as found: `work/sim/zone/before/` (sim/, tests/). Scratch: `work/sim/zone/`.
+Status per item is kept at the very bottom of this file (newest state wins).
+- zone-1: reading the code (10:40). Nothing changed yet.
+- zone-1 (10:55): first version of the rule is IN the code, sim.rules/user/physics tests 44/44. Checker invariants and tests NOT yet written.
+  Done in code: state.js `onAreaFloor(p)`, `ballOnAreaFloor(b)`, `M.areaFault`; motion.js land() (areaFault when landing with the
+  ball, arms CATCH down, momentum rule only for the attacked area), movePlayer (exit straight away from the goal at once, round
+  the keeper and bodies, `leaving`), constrain (airborne court player held outside the OWN area); rules.js checkViolations
+  (areaFault, holder on the area floor), violation (goalArea in own area = free throw at 9 m); handling.js checkCatches (no catch
+  with a foot in an area / of a ball lying in an area; user reaching = fault); team.js raiseCatch(M, p, reach), assignChasers;
+  actions.js blockJump (lands outside); defence.js, user.js use it; user.js free-ball branch.
+  Measure: `zone/meas.mjs <simDir> [per] [half] [seed0]` (36 matches per unit), `zone/own.mjs`, `zone/trace.mjs`.
+  Before: 4 gains on the area floor / 36 matches, 1 shot from the floor, 20 episodes in own area, 2 jumps from the floor. Now: all 0.
+- zone-1 (state about 11:20): rule + CHECKER INVARIANTS are in the code (testkit.js: AREA_STAY 2.2 s, AREA_TURN 0.6, AREA_BACK 0.08,
+  AREA_DETOUR 0.9, AREA_BALL 4 s; stats areaStays, areaStayMax, areaDepthMax, areaTime, areaBackMax, areaDetourMax, areaKeeperGap,
+  areaBallMax). `zone/chk.mjs <simDir> [per] [half] [seed0]` runs the project's checker on any sim tree: sim as found
+  (`zone/before/sim`) 19 of 36 matches with errors; current sim 0 of 180. TESTS NOT YET WRITTEN (next step):
+  sim.rules: 36 matches all kinds with the checker; user's fault (reach for the ball with a foot in the area -> "goalArea",
+  goalkeeper throw); defender's block jump lands outside; ball lying in the area is the keeper's; sim.user: the visitor's case.
+  Two defects found on the way, both fixed in rules.js / index.js (they are NOT goal-area items, report them):
+  (a) a ball released from a hand already beyond the outer goal line (shot from the very corner) never "crossed" the line:
+      it lay behind the goal line in PLAY for up to 37 s (2 of 180 matches, old and new). checkBallOut now whistles it out.
+  (b) a free throw whose taker could not get to the spot because a team-mate stood on it: restart pending 135 s (seed 246
+      normal AI F, new course only; none in 900 old or new matches otherwise). Fixed twice: team-mates step off the spot
+      (index.js restartOthers), and after 4.5 s a taker within 1.6 m throws from where he stands (rules.js updateRestart).
+  `zone/stats.mjs <simDir> [n] [seed0] [bot]` = figures per difficulty incl. rebound outcomes; `zone/stall.mjs` = restarts > 9 s.
+
+### ZONE PASS, SUCCESSOR (took over 12:47 UTC after the first engineer was cut off at about 11:20)
+State found: sim files = `zone/before/sim` + `work/partial/zone.diff` (body.js differs too: the colleague's throw work, not ours).
+No sim test file changed yet. Plan: (1) run sim tests + `zone/chk.mjs` on the code as found here; (2) review the predecessor's
+rule code; (3) write the tests (sim.rules: 36+ matches all kinds with the checker, the checker fails on the old sim, user's
+fault -> "goalArea"; sim.user: the visitor's case seed 2541); (4) zone-2 figures; (5) zone-3 contract comments; (6) zone-4.
+Status lines are appended below as items are closed.
+- 13:20 successor: reviewed the predecessor's rule code (kept all of it, incl. his two side fixes checkBallOut "beyond" and the
+  free-throw stall). Found with `zone/chk.mjs S 3 120 20000` (108 matches 2 x 120 s): 2 matches failed "does not leave by the
+  shortest way" (a shooter who lands 5 cm inside the line behind the wall of defenders slid 2 m along it). FIXED in
+  `motion.js separate`: somebody leaving an area (p.inArea) has the right of way over court players, who are moved at most
+  SEP_MAX/2 per tick (first try with the whole SEP_MAX broke MAX_DV 4.5: 10 matches of 324). Now 324 matches 0 errors, detour max
+  0.08 m (was 1.2), stay max 1.52 s, maxDv 3.79 (unchanged). Scratch: `zone/s2/` (sc1.mjs, sc2.mjs = constructed visitor cases,
+  gap.mjs = keeper gap histogram, tr2.mjs = trace).
+  NEXT: tests (sim.rules + sim.user), AREA_DETOUR 0.9 -> 0.5 in testkit, then zone-2 figures (`zone/stats.mjs`), zone-3, zone-4.
+- 13:50 successor: zone-1 TESTS WRITTEN and green (sim.rules 35, sim.user 14, physics, foundation = 93 pass).
+  sim.rules: "checker: a court player who plays the ball, stays, turns back or defends in a goal area is reported" (fake
+  snapshots, every new invariant), "goal area: in 36 matches of every kind ..." (AI + 5 bots x F/M x 3 levels, seeds 3000+37k,
+  2 x 60 s), "... a rebound that lies in it is the goalkeeper's", "... a ball lying in it cannot be taken from the line, a ball
+  in the air above it can be taken by a jumper", "... a defender who jumps to block comes down outside".
+  sim.user: "goal area: in default matches the visitor never gets a ball on the floor of an area" (the reviewer's 12 matches,
+  seed 2541 + 37k, casual, easy, 2 x 120 s), "... the visitor who has landed in it leaves whatever the stick says; hands on the
+  ball there are whistled Zone" (54 prepared rebounds).
+  Against the sim as found before the pass (`zone/old/` = before/sim + current testkit + current tests, rules test without the
+  blockJump import): 4 of these tests FAIL (36 matches, ball from the line, default matches, visitor case).
+  testkit: AREA_DETOUR 0.9 -> 0.5 (measured max 0.08 m in 324 matches).
+  NEXT: soak test + zone-2 figures (`zone/stats.mjs S 60`), determinism, zone-3 (contracts.js comments), zone-4 (penalties.js
+  celebrations vs camera behind the throwers), dev/sim2d.html, whole suite, short match in dev/game.html.
+- 14:05 successor: zone-2 MEASURED (files in `zone/s2/stats_*.txt`; trees: `zone/before/sim` = verified state, `zone/ref` = that +
+  the colleague's CURRENT body.js (his throw work moves the figures by itself), `zone/now` = copy of the project's sim at 14:00).
+  60 AI matches per level, seeds 200..259, 2 x 120 s, goals / save rate / rebounds taken by an attacker:
+    verified state (old body.js)   17.7 / 16.5 / 14.9   23 / 34 / 37 %   12 / 12 / 15 %   (predecessor's `zone/stats_ai_1.txt`)
+    ref (old rules, new body.js)   18.1 / 17.6 / 15.7   22 / 31 / 35 %   15 / 16 / 12 %
+    now (zone rules, new body.js)  18.3 / 17.4 / 15.5   22 / 32 / 36 %   13 / 13 / 11 %
+  36 casual-bot matches per level: goals 23.1/22.6/16.8 -> 22.4/23.1/17.7, user goals 14.8/11.8/6.5 -> 15.0/12.2/6.7,
+  rebounds taken by an attacker 17/26/25 % -> 12/19/20 %. "goalArea" whistles: 0 in all of them.
+  Soak table (12 seeds/level): verified state 19.3/17.4/13.5 goals, 18/30/43 % saves; ref 18.3/16.4/15.8, 25/36/33 %;
+  now 18.8/18.1/15.4, 19/31/35 %. Soak assertions all pass. Determinism: same hash twice (`stats.mjs now 12`), and the test.
+  NEXT: zone-3, zone-4, sim2d, whole suite, browser match.
+- 14:25 successor: zone-3 DONE (contracts.js comments only: ARM.REACH, PlayerSnap vx/vy/vz, gaitPhase; code identical with the
+  comments stripped, copy of the file before in `zone/s2/contracts.before.js`).
+  zone-4 DONE in `penalties.js bystander`: exported `PENALTY_VIEW {x 6.2, z 2.9}` (= game/camera.js penalty(): the camera is on the
+  side of the team that is NOT throwing, z > 0 in sim coordinates while team 0 throws; the presentation is turned half a turn).
+  The thrower stays 0.9 s on the line after the throw (STAY), then steps sideways to his or her own team's side (away from the
+  camera) to the lane |z| = 5 (WALK_LANE), walks back along it to x = 6.2 and only then to the waiting place.
+  `zone/s2/pen.mjs [simDir] [n]`: nearest body in the picture other than the thrower at work: 3.85 m of depth before (celebrating,
+  0.8 s in a row), 5.73 m now (at the depth of the line, on the far edge, when the camera changes side). Test in sim.user
+  ("7 m shoot-out: joy and the walk back ..."): fails on the old sim, passes now. NOT looked at: the walk-IN of the next thrower
+  (enters the picture from below-left about 4.4 m in front of the lens, seen from behind; not in the item).
+  NEXT: all sim tests + soak, whole suite, dev/sim2d.html, short match + 7 m picture in dev/game.html, report.
+- 14:55 whole suite 237/237 pass (zone/s2/suite_1.txt, 9 min under load). NEXT: 3D pictures of the 7 m walk-out (zone/s2/pen3d.mjs), short match in dev/game.html, report.
+- 15:20 successor: zone-4 adjusted after looking at the 3D pictures (`zone/s2/pen3d-sheet.png` before the adjustment,
+  `zone/s2/pen3d-b-sheet.jpg` after): STAY 0.6 s, jog off the line at LEAVE_SPEED 4.4 m/s, so the thrower is out of the picture
+  about 1.2 s after the result, before the camera changes side. `pen.mjs`: 0.13 s in the picture at most besides the thrower at
+  work (0.8 s before), nearest 5.72 m. sim.user 15/15.
+  Short automatic match in dev/game.html (`zone/s2/match3d.mjs`: seed 2541, easy, casual bot, 2 x 45 s, low tier, 640x360):
+  reaches the result screen 8-5, 0 console errors, 0 warnings, 0 three.js messages. dev/sim2d.html (match and 7 m): console clean.
+  Whole suite being run again after the last edit of penalties.js (`zone/s2/suite_2.txt`); the run before it: 237/237.
+  THEN: report (StructuredOutput). Nothing else is open.
+- 15:40 whole suite after the last edit: 238/238 pass (zone/s2/suite_2.txt). No process left. REPORT SENT NEXT; nothing open.

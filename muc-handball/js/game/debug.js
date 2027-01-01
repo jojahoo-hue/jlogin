@@ -72,7 +72,7 @@ export function installDebug(G, api) {
         score: m ? m.score.slice() : null,
         half: m ? m.half : 0,
         context: s ? s.latest.user.context : null,
-        replay: G.replay ? { camera: G.replay.camera.name, progress: G.replay.clock.progress, time: G.replay.clock.time } : null,
+        replay: G.replay ? { camera: G.replay.camera.name, progress: G.replay.clock.progress, time: G.replay.clock.time, view: G.replay.camera.view || null } : null,
         camera: d ? { mode: d.mode, fov: d.fov, look: d.look, x: d.position.x, y: d.position.y, z: d.position.z, tx: d.target.x, ty: d.target.y, tz: d.target.z } : null,
       };
       if (s && d) {

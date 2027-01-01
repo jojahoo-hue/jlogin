@@ -144,7 +144,16 @@ export function createArms(ctx, hands) {
           }
           // The throwing hand is on a held ball at once; the helping hand joins it in a few frames.
           // (the other hand comes to a ball that is gathered in the time a hand takes: at 0.08 s it shot out straight and back)
-          a.w = ctx.snap || (held && !a.soft && i === 0) ? 1 : Math.min(1, a.w + dt / (held && i === 1 ? 0.15 : 0.08));
+          // At once, when it was there to take it. A ball can be held from one tick to the next with that hand
+          // anywhere: a keeper's save with the other hand or with the body that the simulation turns into a
+          // catch, a ball that sticks to a defender. The hand was then put on it, a metre away, in that frame.
+          // It goes there in the time a hand takes (the pose under it is brought to the ball as every change is).
+          if (a.w <= 0 && !ctx.snap) {
+            const o = i * 3, E = ctx.wristEnd;
+            a.late = held && i === 0 && Math.hypot(E[o] - a.c[0], E[o + 1] - a.c[1], E[o + 2] - a.c[2]) > a.R + 0.45 * ctx.rig.scale;
+          }
+          a.w = ctx.snap || (held && !a.soft && i === 0 && !a.late) ? 1 : Math.min(1, a.w + dt / (a.late ? 0.1 : held && i === 1 ? 0.15 : 0.08));
+          if (a.w >= 1) a.late = false;
         }
         let gx = a.gs[0], gy = a.gs[1], gz = a.gs[2];
         let l = Math.sqrt(gx * gx + gy * gy + gz * gz) || 1;
@@ -197,6 +206,14 @@ export function createArms(ctx, hands) {
         if (!a.light) assist(side, wx, wy, wz, !held ? 0 : !a.soft && (pass === 0 || ctx.legs !== 'gait') ? 2 : 1);
         solveLimb(Q, P, side.U, side.L, side.H, side.upperLen, side.lowerLen, side.elbowHinge, wx, wy, wz, 0.9995);
         if (relieveShoulder(side)) solveLimb(Q, P, side.U, side.L, side.H, side.upperLen, side.lowerLen, side.elbowHinge, wx, wy, wz, 0.9995);
+        // The side the elbow is on, when the arm layer names it (an over-arm throw): the wrist has just been put
+        // where the hand, turned as it can be in this frame, holds the ball, which is not where the layer had
+        // it, and the swing that took the arm there took the elbow round with it (it ended behind the back, or
+        // above the ball with the hand on top of it). calmElbow then limits how fast it gets there.
+        if (a.pole) {
+          const s3 = side.U * 3;
+          swivelLimb(Q, P, side.U, side.L, side.H, P[s3] + a.qx, P[s3 + 1] + a.qy, P[s3 + 2] + a.qz, 1);
+        }
         TMP[4] = TMP[20]; TMP[5] = TMP[21]; TMP[6] = TMP[22]; TMP[7] = TMP[23];
         Q[side.H * 4] = TMP[4]; Q[side.H * 4 + 1] = TMP[5]; Q[side.H * 4 + 2] = TMP[6]; Q[side.H * 4 + 3] = TMP[7];
       } else if (a.goal) {

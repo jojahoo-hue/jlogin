@@ -4,7 +4,7 @@
 import {
   ARM, STANCE, BALL_STATE, PHASE, RESTART, EVT, COURT, goalDistance, inGoalArea, inFreeThrowZone, pointAtGoalDistance,
 } from './contracts.js';
-import { KIND, PLAN, GOAL, emit, setArm, setStance, clamp, hyp } from './state.js';
+import { KIND, PLAN, GOAL, emit, setArm, setStance, clamp, hyp, onAreaFloor } from './state.js';
 import { RULES } from './tuning.js';
 import { setPossession, dropBall, tossBall, tossSpeed, forceGive, resolveShot } from './handling.js';
 
@@ -154,10 +154,11 @@ export function startRestart(M, kind, team, x, z, opts = {}) {
   if (taker < 0) taker = team * 7; // nobody left on court: the goalkeeper
   R.active = true; R.kind = kind; R.team = team; R.x = x; R.z = z; R.takerId = taker;
   R.timeLeft = RULES.restartLimit; R.prepT = 0; R.ready = false; R.fetch = false; R.moved = false; R.actT = 0.35 + 0.5 * M.rng();
+  M.areaFault = -1;
   for (let i = 0; i < 14; i++) {
     const p = M.players[i];
     p.plan = PLAN.NONE; p.pickup = false; p.release = false; p.jumpNow = false; p.planted = false;
-    p.aiMode = 0; p.contactT = 0; p.engage = false; p.landedWithBall = false; p.steps = 0; p.holdT = 0;
+    p.aiMode = 0; p.contactT = 0; p.engage = false; p.steps = 0; p.holdT = 0;
     if (p.hasBall) {
       if (i === M.fetcher && kind === RESTART.THROW_OFF) continue;
       if (i !== taker) dropBall(M, p);
@@ -248,6 +249,12 @@ function updateRestart(M, dt) {
         R.x = own * Math.min(COURT.halfLength - 1.6, own * taker.x);
         R.z = clamp(taker.z, -4, 4);
       }
+      // (A thrower who is held up a step from the spot, by bodies in the way, throws from where he or she stands:
+      // a throw is never kept waiting for that. Seen once in a thousand matches, and then for two minutes.)
+      if (R.prepT > 4.5 && taker.y <= 0 && R.kind !== RESTART.GOALKEEPER_THROW) {
+        const off = hyp(taker.x - R.x, taker.z - R.z);
+        if (off >= 0.3 && off < 1.6 && !inGoalArea(taker.x, taker.z, taker.x > 0 ? 1 : -1)) { R.x = taker.x; R.z = taker.z; }
+      }
       const atSpot = hyp(taker.x - R.x, taker.z - R.z) < 0.3 && hyp(taker.vx, taker.vz) < 0.6 && taker.y <= 0;
       let ok = R.prepT > 0.5;
       M.fetcher = -1;
@@ -308,11 +315,16 @@ function checkBallOut(M) {
   const R = b.radius;
   const side = b.x > 0 ? 1 : -1;
   const lim = COURT.halfLength + R;
-  if (side * b.x >= lim && side * b.px < lim) {
-    const t = (lim - side * b.px) / (side * (b.x - b.px) || 1);
+  // (A ball let go from a hand that was already beyond the outer goal line, by somebody shooting from the very
+  // corner, never crosses that line: it is out as soon as it is free beside or above the goal and not coming
+  // back. It used to lie behind the goal line for the rest of the attack, with nobody allowed to fetch it.)
+  const beyond = side * b.x >= lim && side * b.px >= lim && side * b.vx >= 0 && (Math.abs(b.z) > GOAL.postZ + R || b.y > GOAL.barY + R)
+    && b.kind !== KIND.TOSS;
+  if (beyond || (side * b.x >= lim && side * b.px < lim)) {
+    const t = beyond ? 1 : (lim - side * b.px) / (side * (b.x - b.px) || 1);
     const zc = b.pz + (b.z - b.pz) * t;
     const yc = b.py + (b.y - b.py) * t;
-    if (Math.abs(zc) < GOAL.postZ && yc < GOAL.barY) {
+    if (!beyond && Math.abs(zc) < GOAL.postZ && yc < GOAL.barY) {
       if (!M.finalSignal) scoreGoal(M, side);
       return;
     }
@@ -340,19 +352,30 @@ function checkBallOut(M) {
 export function violation(M, kind, p) {
   const other = 1 - p.team;
   emit(M, EVT.VIOLATION, { kind, by: p.id, team: p.team });
-  if (kind === 'goalArea') {
+  if (kind === 'goalArea' && (p.x > 0 ? 1 : -1) === M.dir[p.team]) {
+    // An attacker in the area of the goal he or she attacks: the ball is the goalkeeper's.
     startRestart(M, RESTART.GOALKEEPER_THROW, other, 0, 0, { cause: kind });
     return;
   }
+  // (A defender who plays the ball with a foot in the own area: free throw for the attack, on the 9 m line.)
   freeThrowSpot(M, other, p.x, p.z, _pt);
   startRestart(M, RESTART.FREE_THROW, other, _pt.x, _pt.z, { cause: kind });
 }
 
 function checkViolations(M, dt) {
   const b = M.ball;
+  // The goal area. A court player who touches its floor with the ball in hand (landing in it before the ball
+  // has left the hand, or carried in by the run), or who plays the ball while standing in it (areaFault, set
+  // where it happens: motion.js land, handling.js checkCatches), gives the ball to the other side.
+  if (M.areaFault >= 0) {
+    const f = M.players[M.areaFault];
+    M.areaFault = -1;
+    violation(M, 'goalArea', f);
+    return;
+  }
   if (b.holder >= 0) {
     const h = M.players[b.holder];
-    if (h.landedWithBall) { h.landedWithBall = false; violation(M, 'goalArea', h); return; }
+    if (onAreaFloor(h)) { violation(M, 'goalArea', h); return; }
     if (h.steps > 3) { violation(M, 'steps', h); return; }
     if (h.arm !== ARM.DRIBBLE && h.holdT > RULES.holdLimit && h.arm !== ARM.THROW) { violation(M, 'threeSeconds', h); return; }
   }

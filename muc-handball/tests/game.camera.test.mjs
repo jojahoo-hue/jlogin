@@ -3,11 +3,11 @@
 // look into the low sun, the stick basis is a unit frame, the intro ends, replays avoid bad seats.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDirector, chooseReplayCamera, replaySeats, broadcastView, resultStar, project, sunAngle, INTRO, INTRO_TOTAL } from '../js/game/camera.js';
-import { createReplayClock } from '../js/game/replay.js';
+import { createDirector, chooseReplayCamera, judgeReplaySeat, replaySeats, broadcastView, resultStar, project, sunAngle, INTRO, INTRO_TOTAL } from '../js/game/camera.js';
+import { createReplayClock, replayShots } from '../js/game/replay.js';
 import { createSession, DT } from '../js/game/session.js';
 import { PHASE, EVT } from '../js/game/sim/contracts.js';
-import { PENALTY_BOTS } from '../js/game/sim/testkit.js';
+import { PENALTY_BOTS, BOTS } from '../js/game/sim/testkit.js';
 
 // The venue's contract (SPEC 5.2), copied: the venue module itself needs a browser.
 const ANCHORS = {
@@ -121,6 +121,96 @@ for (const [name, w, h, minShare] of [['phone landscape 844x390', 844, 390, 0.17
     assert.equal(d.look, 'court');
   });
 }
+
+test('broadcast camera: the ball stays in the picture whatever it does, on every phone size (a lob to the roof, a dead ball under the stand or behind a goal line)', () => {
+  const ndc = { x: 0, y: 0, depth: 0 };
+  for (const [w, h] of [[640, 360], [667, 375], [568, 320], [844, 390], [1280, 720]]) {
+    const inside = (d, ball, what) => {
+      d.project(ball, ndc);
+      assert.ok(ndc.depth > 0 && Math.abs(ndc.x) <= 0.98 && Math.abs(ndc.y) <= 0.98, `${what}: the ball left the picture (${ndc.x.toFixed(2)}, ${ndc.y.toFixed(2)}) at (${ball.x.toFixed(1)}, ${ball.y.toFixed(1)}, ${ball.z.toFixed(1)}), ${w}x${h}`);
+    };
+    // a shot thrown from the other half, as a visitor who keeps the button down does it: 10 m up
+    for (const [vx, vy, z] of [[13, 13.5, -3], [12, 13, 7.5], [-13, 12.5, -6.5]]) {
+      const { d, camera } = director(w, h);
+      d.setMode('broadcast');
+      const ball = { x: vx > 0 ? -15 : 15, y: 1.8, z, vx, vy, vz: 1, holder: 2 };
+      for (let i = 0; i < 90; i++) d.update(DT, { ball, dir: Math.sign(vx) });
+      ball.holder = -1;
+      let top = 0;
+      while (ball.y > 0.1) {
+        ball.vy -= 9.81 * DT;
+        ball.x += ball.vx * DT; ball.y += ball.vy * DT; ball.z += ball.vz * DT;
+        top = Math.max(top, ball.y);
+        d.update(DT, { ball, dir: Math.sign(vx) });
+        inside(d, ball, 'lob');
+        assert.ok(camera.fov <= 60.5, `lens ${camera.fov.toFixed(1)}`);
+      }
+      assert.ok(top > 9, `the lob goes to the roof (${top.toFixed(1)} m)`);
+    }
+    // a dead ball rolls out under the stand, then lies there until the throw-in
+    // a dead ball rolls behind a goal line and lies there: the camera holds still, it does not tug
+    for (const [what, from, v, stop] of [
+      ['out under the stand', { x: 11, y: 0.1, z: 7 }, { x: -1, z: 3.5 }, (b) => b.z >= 11.8],
+      ['out on the sea side', { x: -16, y: 0.1, z: -7 }, { x: -2, z: -4 }, (b) => b.z <= -11.6],
+      ['behind the goal line', { x: 17, y: 0.8, z: 2 }, { x: 4.5, z: 0.6 }, (b) => b.x >= 22.9],
+      ['into the corner by the stand', { x: -17, y: 0.6, z: 8 }, { x: -3.3, z: 2.5 }, (b) => b.x <= -22.4 || b.z >= 11.6],
+    ]) {
+      const { d, camera } = director(w, h);
+      d.setMode('broadcast');
+      const ball = { ...from, vx: 0, vy: 0, vz: 0, holder: -1 };
+      for (let i = 0; i < 90; i++) d.update(DT, { ball, dir: 0 });
+      ball.vx = v.x; ball.vz = v.z;
+      let guard = 0;
+      while (!stop(ball) && guard++ < 600) {
+        ball.x += ball.vx * DT; ball.z += ball.vz * DT;
+        d.update(DT, { ball, dir: 0 });
+        inside(d, ball, what);
+      }
+      ball.vx = 0; ball.vz = 0;
+      let jerk = 0;
+      let last = null;
+      for (let i = 0; i < 240; i++) {
+        d.update(DT, { ball, dir: 0 });
+        inside(d, ball, `${what}, lying there`);
+        if (last && i > 150) jerk = Math.max(jerk, Math.hypot(camera.target.x - last.x, camera.target.z - last.z), Math.abs(camera.fov - last.fov) / 10);
+        last = { x: camera.target.x, z: camera.target.z, fov: camera.fov };
+      }
+      assert.ok(jerk < 0.03, `${what}: the camera holds still on a ball that lies at the edge (${jerk.toFixed(2)} m per tick, ${w}x${h})`);
+    }
+  }
+});
+
+test('broadcast camera on the small phones: matches played by the test bots, the ball never leaves the picture', () => {
+  const ndc = { x: 0, y: 0, depth: 0 };
+  let frames = 0;
+  for (const [w, h, seed, category, botName] of [[640, 360, 6, 'M', 'alwaysShoot'], [667, 375, 12, 'M', 'alwaysShoot'], [568, 320, 5, 'F', 'casual'], [640, 360, 11, 'F', 'demo'], [667, 375, 13, 'M', 'demo']]) {
+    const bot = botName === 'demo' ? null : BOTS[botName](seed);
+    const s = createSession({ mode: 'match', category, difficulty: 'normal', halfSeconds: 45, seed, demo: !bot }, { bot });
+    const { d } = director(w, h);
+    d.setMode('broadcast');
+    let scorer = -1;
+    let lost = 0;
+    let first = '';
+    let guard = 0;
+    while (!s.finished && guard++ < 60 * 300) {
+      for (const e of s.step(bot ? s.inputFromBot() : null)) if (e.type === EVT.GOAL) scorer = e.scorer;
+      const snap = s.latest;
+      const m = snap.match;
+      if (m.phase !== PHASE.GOAL) scorer = -1;
+      d.update(DT, broadcastView(snap, scorer));
+      if (m.phase !== PHASE.PLAY && m.phase !== PHASE.RESTART) continue;
+      frames++;
+      d.project(snap.ball, ndc);
+      if (ndc.depth <= 0 || Math.abs(ndc.x) > 0.98 || Math.abs(ndc.y) > 0.98) {
+        lost++;
+        if (!first) first = `t=${snap.time.toFixed(2)} ${m.phase} ball ${snap.ball.state} (${snap.ball.x.toFixed(1)}, ${snap.ball.y.toFixed(1)}, ${snap.ball.z.toFixed(1)}) at (${ndc.x.toFixed(2)}, ${ndc.y.toFixed(2)})`;
+      }
+    }
+    assert.ok(s.finished);
+    assert.equal(lost, 0, `${w}x${h}, ${category} seed ${seed}, ${botName}: the ball left the picture on ${lost} frames, first ${first}`);
+  }
+  assert.ok(frames > 20000);
+});
 
 test('7 m cameras: goal, keeper, thrower and ball in the picture for both roles, sun behind', () => {
   for (const [w, h] of [[844, 390], [1280, 720]]) {
@@ -317,64 +407,203 @@ test('a replay camera follows the ball with a long lens and never looks at its o
   assert.ok(camera.fov > 40, `a ball that comes to the camera opens the lens (${camera.fov.toFixed(0)} degrees)`);
 });
 
-test('goal replays: from every seat the ball is in the picture all the way into the net, and the chosen seat never faces the sun', () => {
-  const ndc = { x: 0, y: 0, depth: 0 };
-  let replays = 0;
-  const chosen = new Set();
-  for (const [category, seed] of [['F', 3], ['M', 11]]) {
-    const s = createSession({ mode: 'match', category, difficulty: 'normal', halfSeconds: 60, seed, demo: true });
-    const hist = [];
+// ---- goal replays, judged on goals of real automatic matches ---------------------------------------
+// Both categories, three levels, both ends (the teams change ends at half-time). Each goal comes with
+// the track the game itself gives the chooser: where the ball and the 14 players were on every tick.
+let recordedGoals = null;
+function realGoals() {
+  if (recordedGoals) return recordedGoals;
+  recordedGoals = [];
+  for (const [category, seed, difficulty] of [['F', 3, 'normal'], ['M', 11, 'normal'], ['F', 21, 'easy'], ['M', 4, 'hard'], ['F', 7, 'hard'], ['M', 30, 'easy']]) {
+    const s = createSession({ mode: 'match', category, difficulty, halfSeconds: 60, seed, demo: true });
     const nets = [];
-    const ballAt = (t) => {
-      let lo = 0;
-      let hi = hist.length - 1;
-      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (hist[m].time <= t) lo = m; else hi = m; }
-      const a = hist[lo];
-      const b = hist[hi];
-      const k = b.time > a.time ? Math.min(1, Math.max(0, (t - a.time) / (b.time - a.time))) : 0;
-      return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k };
-    };
-    while (!s.finished && hist.length < 60 * 400) {
+    let guard = 0;
+    while (!s.finished && guard++ < 60 * 400) {
       for (const e of s.step(null)) if (e.type === EVT.NET) nets.push(s.latest.time);
-      const b = s.latest.ball;
-      hist.push({ time: s.latest.time, x: b.x, y: b.y, z: b.z });
       const r = s.takeReplay();
       if (!r) continue;
-      replays++;
-      // The same span as the game shows (main.js, startReplay).
-      const from = Math.max(hist[0].time + 0.02, s.latest.time - 6.9, r.releaseTime - 1.5);
-      const to = Math.min(s.latest.time, r.goalTime + 0.6);
-      const net = nets.filter((t) => t > r.releaseTime && t <= r.goalTime + 0.3).pop();
+      // The same span and the same clock as the game (main.js, startReplay).
+      const from = Math.max(r.track[0].time + 0.02, r.releaseTime - 1.5);
+      const to = Math.min(r.track[r.track.length - 1].time, r.goalTime + 0.6);
+      const timing = { from, to, slowFrom: r.releaseTime - 0.3, speed: 0.75, slowSpeed: 0.34 };
       const path = [];
-      for (let t = from; t <= to; t += 0.1) path.push(ballAt(t));
-      const best = chooseReplayCamera({ anchors: ANCHORS, sun: SUN, side: r.side, shooter: r.shooter, players: r.players, shooterId: r.shooterId, variety: r.index, path });
+      for (const f of r.track) if (f.time >= from && f.time <= to && path.length * 0.1 <= f.time - from) path.push(f.ball);
+      recordedGoals.push({ r, category, seed, timing, path, net: nets.filter((t) => t > r.releaseTime && t <= r.goalTime + 0.3).pop() });
+    }
+  }
+  return recordedGoals;
+}
+
+/** The chooser as the game calls it for a picture of w x h. */
+function chooseFor(goal, w, h) {
+  const { r, timing, path } = goal;
+  return chooseReplayCamera({
+    anchors: ANCHORS, sun: SUN, side: r.side, shooter: r.shooter, players: r.players, shooterId: r.shooterId, variety: r.index, path,
+    shots: replayShots(r.track, timing), releaseTime: r.releaseTime, shooterHand: r.shooterHand, aspect: w / h, viewHeight: h,
+  });
+}
+
+/**
+ * The rule of the pass before, kept as the yardstick: five seats, judged on where everybody stood
+ * at the release only, a body counting as "in front of the lens" within 2.2 m.
+ */
+function formerChoice({ r, path }) {
+  const A = ANCHORS;
+  const { side, shooter, players, shooterId } = r;
+  const mid = { x: (shooter.x + side * 20) / 2, y: 1.3, z: shooter.z / 2 };
+  const lat = shooter.z > 0 ? -1 : 1;
+  const seats = [
+    { name: 'behindGoal', at: side > 0 ? A.goalRight : A.goalLeft, target: { x: shooter.x, y: 1.4, z: shooter.z }, base: 1.0 },
+    { name: 'cornerStand', at: side > 0 ? A.cornerNW : A.cornerNE, target: mid, base: 0.95 },
+    { name: 'lowSide', at: { x: shooter.x - side * 1.5, y: 1.25, z: clampTo(shooter.z + lat * 7.5, -11, 11) }, target: mid, base: 0.95 },
+    { name: 'cornerSea', at: side > 0 ? A.cornerSW : A.cornerSE, target: mid, base: 0.85 },
+    { name: 'touchLine', at: { x: clampTo(mid.x, -14, 14), y: A.tvLow.y, z: A.tvLow.z }, target: mid, base: 0.8 },
+  ];
+  let best = null;
+  seats.forEach((c, i) => {
+    let deg = sunAngle(c.at, c.target, SUN);
+    for (const p of path) if (Math.hypot(p.x - c.at.x, p.z - c.at.z) >= 5.5) deg = Math.min(deg, sunAngle(c.at, { x: p.x, y: clampTo(p.y, 0.6, 2.4), z: p.z }, SUN));
+    let score = c.base;
+    if (deg < 38) score -= (38 - deg) * 0.08;
+    let nearest = 99;
+    let blocked = 0;
+    for (let k = 0; k < players.length; k++) {
+      const p = players[k];
+      nearest = Math.min(nearest, Math.hypot(p.x - c.at.x, p.z - c.at.z));
+      if (k === shooterId) continue;
+      const dx = shooter.x - c.at.x;
+      const dz = shooter.z - c.at.z;
+      const t = clampTo(((p.x - c.at.x) * dx + (p.z - c.at.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+      const dist = Math.hypot(p.x - c.at.x - dx * t, p.z - c.at.z - dz * t);
+      if (t > 0.08 && t < 0.94 && dist < 1.0 && c.at.y < 2.8) blocked += (t < 0.4 ? 1 : 0.6) * (dist < 0.5 ? 1 : 0.6);
+    }
+    if (nearest < 2.2) score -= (2.2 - nearest) * 0.9;
+    score -= blocked * 0.3;
+    if ((r.index + i) % 3 === 0) score += 0.12;
+    if (!best || score > best.score) best = { name: c.name, x: c.at.x, y: c.at.y, z: c.at.z, score };
+  });
+  return best;
+}
+
+test('goal replays: the chosen seat keeps the ball in the picture all the way into the net and never faces the sun, and so does every seat off the court', () => {
+  const ndc = { x: 0, y: 0, depth: 0 };
+  const goals = realGoals();
+  assert.ok(goals.length >= 12, `enough goals to judge (${goals.length})`);
+  const chosen = new Set();
+  let watched = 0;
+  for (const goal of goals.filter((g, i) => i % 3 === 0)) { // every third goal, from every seat: the others are covered by the next test
+    const { r, category, seed, timing, net } = goal;
+    for (const [w, h] of [[844, 390], [1280, 720], [667, 375]]) {
+      const best = chooseFor(goal, w, h);
       chosen.add(best.name);
-      for (const seat of replaySeats({ anchors: ANCHORS, side: r.side, shooter: r.shooter })) {
-        for (const [w, h] of [[844, 390], [1280, 720]]) {
-          const { d } = director(w, h);
-          d.setMode('replay', { at: seat.at });
-          const clock = createReplayClock({ from, to, slowFrom: r.releaseTime - 0.3, speed: 0.75, slowSpeed: 0.34 });
-          let netSeen = net === undefined;
-          let sunMin = 180;
-          while (!clock.done) {
-            clock.advance(1 / 60);
-            const ball = ballAt(clock.time);
-            d.update(1 / 60, { subject: ball, ball });
-            d.project(ball, ndc);
-            const where = `${seat.name} ${w}x${h}, ${category} seed ${seed}, goal at ${r.goalTime.toFixed(1)} s, replay time ${clock.time.toFixed(2)}`;
-            assert.ok(ndc.depth > 0 && Math.abs(ndc.x) <= 0.9 && ndc.y <= 0.9 && ndc.y >= -0.86, `the ball left the picture (${ndc.x.toFixed(2)}, ${ndc.y.toFixed(2)}): ${where}`);
-            assert.ok(d.fov >= 12 && d.fov <= 61, `lens ${d.fov.toFixed(1)}: ${where}`);
-            if (!netSeen && clock.time >= net) netSeen = true;
-            sunMin = Math.min(sunMin, sunAngle(d.position, d.target, SUN));
-          }
-          assert.ok(netSeen, 'the replay reaches the net');
-          if (seat.name === best.name) assert.ok(sunMin > 30, `${seat.name} was chosen and looks ${sunMin.toFixed(0)} degrees from the sun (goal at ${r.goalTime.toFixed(1)} s)`);
+      assert.equal(best.view.ballOut, 0, `the judge saw the ball leave the chosen seat ${best.name}`);
+      const seats = replaySeats({ anchors: ANCHORS, side: r.side, shooter: r.shooter });
+      assert.ok(seats.length >= 12 && seats.every((c) => c.at.y > 0.8 && Number.isFinite(c.at.x + c.at.z)));
+      for (const seat of seats) {
+        // A seat on the court itself can have the ball fly past its lens: the chooser must then refuse it.
+        const offCourt = Math.abs(seat.at.x) > 20.5 || Math.abs(seat.at.z) > 10.5;
+        if (!offCourt && seat.name !== best.name) continue;
+        const { d } = director(w, h);
+        d.setMode('replay', { at: seat.at });
+        const clock = createReplayClock(timing);
+        const shots = replayShots(r.track, timing, 1 / 60);
+        let netSeen = net === undefined;
+        let sunMin = 180;
+        for (const shot of shots) {
+          d.update(1 / 60, { subject: shot.ball, ball: shot.ball });
+          d.project(shot.ball, ndc);
+          const where = `${seat.name} ${w}x${h}, ${category} seed ${seed}, goal at ${r.goalTime.toFixed(1)} s, replay time ${shot.time.toFixed(2)}`;
+          assert.ok(ndc.depth > 0 && Math.abs(ndc.x) <= 0.9 && ndc.y <= 0.9 && ndc.y >= -0.86, `the ball left the picture (${ndc.x.toFixed(2)}, ${ndc.y.toFixed(2)}): ${where}`);
+          assert.ok(d.fov >= 12 && d.fov <= 61, `lens ${d.fov.toFixed(1)}: ${where}`);
+          if (!netSeen && shot.time >= net) netSeen = true;
+          sunMin = Math.min(sunMin, sunAngle(d.position, d.target, SUN));
         }
+        assert.ok(clock.duration() > 1.5 && shots.length > 90, 'a replay of a few seconds');
+        assert.ok(netSeen, 'the replay reaches the net');
+        if (seat.name === best.name) assert.ok(sunMin > 30, `${seat.name} was chosen and looks ${sunMin.toFixed(0)} degrees from the sun (goal at ${r.goalTime.toFixed(1)} s)`);
+        watched++;
       }
     }
   }
-  assert.ok(replays >= 6, `enough goals to judge (${replays})`);
+  assert.ok(watched > 100);
   assert.ok(chosen.size >= 2, `several seats are used (${[...chosen].join(', ')})`);
+});
+
+test('goal replays: over 30 and more real goals the shooter is in view from the first picture to the release, nobody large in the foreground', (t) => {
+  const goals = realGoals();
+  assert.ok(goals.length >= 30, `at least 30 goals recorded (${goals.length})`);
+  assert.ok(goals.filter((g) => g.r.side > 0).length >= 5 && goals.filter((g) => g.r.side < 0).length >= 5, 'goals at both ends');
+  assert.ok(goals.some((g) => g.category === 'F') && goals.some((g) => g.category === 'M'), 'both categories');
+  const sum = { before: 0, former: 0, now: 0, formerOpening: 0, nowOpening: 0, formerBulk: 0, nowBulk: 0, nowBall: 0, n: 0 };
+  const used = {};
+  let worst = 0;
+  for (const [w, h] of [[844, 390], [667, 375], [1280, 720]]) {
+    for (const goal of goals) {
+      const { r, timing, category, seed } = goal;
+      const where = `${w}x${h}, ${category} seed ${seed}, goal at ${r.goalTime.toFixed(1)} s`;
+      assert.ok(r.track.length > 150 && r.track[0].time <= r.releaseTime - 1.4, `the track covers the replay (${where})`);
+      const shots = replayShots(r.track, timing, 1 / 60); // every frame of a 60 Hz screen
+      const judge = (at) => judgeReplaySeat({ at, shots, shooterId: r.shooterId, shooterHand: r.shooterHand, releaseTime: r.releaseTime, anchors: ANCHORS, sun: SUN, aspect: w / h, viewHeight: h });
+      const now = chooseFor(goal, w, h);
+      const a = judge(formerChoice(goal));
+      const b = judge(now);
+      used[now.name] = (used[now.name] || 0) + 1;
+      sum.before += b.before; sum.former += a.hidden; sum.now += b.hidden;
+      sum.formerOpening += a.opening; sum.nowOpening += b.opening; sum.formerBulk += a.bulk; sum.nowBulk += b.bulk; sum.nowBall += b.ballHidden; sum.n++;
+      worst = Math.max(worst, b.hidden / b.before);
+      assert.ok(b.before > 60, `frames before the release (${where})`);
+      assert.ok(b.hidden / b.before <= 0.3, `${now.name}: the shooter is hidden on ${b.hidden} of ${b.before} frames before the release (${where})`);
+      assert.ok(b.opening <= 0.35, `${now.name}: the replay opens on somebody else's back (${(b.opening * 100).toFixed(0)} % of its first second, ${where})`);
+      assert.ok(b.bulk <= 0.6, `${now.name}: bodies larger than the shooter fill the foreground (${b.bulk.toFixed(2)}, ${where})`);
+      assert.equal(b.ballOut, 0, `${now.name}: the ball leaves the picture (${where})`);
+      assert.ok(b.sunDeg > 30, `${now.name} looks into the sun (${b.sunDeg.toFixed(0)} degrees, ${where})`);
+      // nobody walks through the lens at any moment of the replay
+      for (const shot of shots) for (const p of shot.players) assert.ok(Math.hypot(p.x - now.x, Math.max(0, now.y - p.top), p.z - now.z) > 1.5, `${now.name}: a player in the lens (${where})`);
+    }
+  }
+  const former = sum.former / sum.before;
+  const now = sum.now / sum.before;
+  t.diagnostic(`shooter hidden before the release: ${sum.former} of ${sum.before} frames (${(former * 100).toFixed(1)} %) with the former rule, ${sum.now} (${(now * 100).toFixed(1)} %) now; worst replay now ${(worst * 100).toFixed(0)} %`);
+  t.diagnostic(`first second hidden: ${(sum.formerOpening / sum.n * 100).toFixed(1)} % before, ${(sum.nowOpening / sum.n * 100).toFixed(1)} % now; foreground bulk ${(sum.formerBulk / sum.n).toFixed(2)} before, ${(sum.nowBulk / sum.n).toFixed(2)} now; seats ${JSON.stringify(used)}`);
+  assert.ok(former > 0.08, `the former rule did hide the shooter (${(former * 100).toFixed(1)} % of the frames): the yardstick works`);
+  assert.ok(now <= 0.03, `the shooter is hidden on ${(now * 100).toFixed(1)} % of the frames before the release (3 % allowed)`);
+  assert.ok(now <= former / 5, `at least five times better than the former rule (${(former * 100).toFixed(1)} % -> ${(now * 100).toFixed(1)} %)`);
+  assert.ok(sum.nowOpening / sum.n <= 0.03, `replays do not open on bystanders (${(sum.nowOpening / sum.n * 100).toFixed(1)} % of the first second hidden)`);
+  assert.ok(sum.nowBulk <= sum.formerBulk / 2, `the foreground is clearer than before (${(sum.nowBulk / sum.n).toFixed(2)} against ${(sum.formerBulk / sum.n).toFixed(2)})`);
+  assert.ok(sum.nowBall / sum.n <= 0.1, `the ball is seen to the net (${(sum.nowBall / sum.n * 100).toFixed(1)} % of its flight behind somebody)`);
+  const names = Object.keys(used);
+  assert.ok(names.length >= 4, `several seats are used (${names.join(', ')})`);
+  assert.ok(Math.max(...Object.values(used)) <= sum.n * 0.6, `no seat takes nearly every replay (${JSON.stringify(used)})`);
+});
+
+test('the seat judge sees what the picture shows: a body on the line of sight hides the shooter, a raised seat looks over it', () => {
+  const players = Array.from({ length: 14 }, (_, i) => ({ x: -15 + i, y: 0, z: 9.5, facing: 0, top: 1.8 })); // along the side line, out of the way
+  players[3] = { x: 10, y: 0, z: 0, facing: 0, top: 1.8 }; // the shooter, facing the goal at x = +20
+  const track = [];
+  for (let i = 0; i <= 150; i++) track.push({ time: i / 60, ball: { x: 10.2, y: 1.9, z: 0.2 }, players });
+  const timing = { from: 0, to: 2.5, slowFrom: 1.7, speed: 0.75, slowSpeed: 0.34 };
+  const shots = replayShots(track, timing, 1 / 60);
+  const judge = (at) => judgeReplaySeat({ at, shots, shooterId: 3, releaseTime: 2, anchors: ANCHORS, sun: SUN, aspect: 844 / 390, viewHeight: 390 });
+  let v = judge(ANCHORS.goalRight);
+  assert.equal(v.hidden, 0, 'nobody in the way: the shooter is seen on every picture');
+  assert.ok(v.before > 100 && v.bulk === 0 && v.ballOut === 0);
+  // a defender three and a half metres in front of the shooter, on the line to the seat behind the goal
+  players[9] = { x: 13.5, y: 0, z: 0, facing: Math.PI, top: 1.8 };
+  v = judge(ANCHORS.goalRight);
+  assert.ok(v.hidden >= v.before * 0.9 && v.opening > 0.9, `the defender hides the shooter's trunk from behind the goal (${v.hidden} of ${v.before})`);
+  v = judge({ x: 23.5, y: 5.9, z: 0 });
+  assert.equal(v.hidden, 0, 'the raised seat looks over the defender');
+  v = judge({ x: 10, y: 2.3, z: 12.6 });
+  assert.equal(v.hidden, 0, 'from the side line the defender stands beside the shooter, not in front');
+  // somebody standing three metres from a low seat is a back across the foreground
+  players[9] = { x: 20.0, y: 0, z: -9.2, facing: 0, top: 1.8 };
+  v = judge(ANCHORS.cornerSW);
+  assert.ok(v.bulk > 0.5, `large in the foreground (${v.bulk.toFixed(2)})`);
+  // and the chooser acts on it
+  players[9] = { x: 13.5, y: 0, z: 0, facing: Math.PI, top: 1.8 };
+  const c = chooseReplayCamera({ anchors: ANCHORS, sun: SUN, side: 1, shooter: { x: 10, z: 0 }, players, shooterId: 3, variety: 0, shots: replayShots(track, timing), releaseTime: 2, aspect: 844 / 390, viewHeight: 390 });
+  assert.notEqual(c.name, 'behindGoal');
+  assert.equal(c.view.hidden, 0, `${c.name} shows the shooter`);
 });
 
 test('half-time: the broadcast camera leaves the dead ball for the players, with a wider lens, and cuts when the teams change ends', () => {
