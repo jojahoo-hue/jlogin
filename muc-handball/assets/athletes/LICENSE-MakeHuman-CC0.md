@@ -23,10 +23,18 @@ Two copies of the data were read:
   `makehuman-data_1.1.1-1_all.deb`, folder `/usr/share/makehuman/data/`), for the bundled assets that
   the repository does not carry itself: skins, eyebrows, eyelashes, shoes. In that older
   package the files carry a 2016 notice (copyright Data Collection AB, Joel Palmius, Jonas Hauquier;
-  AGPLv3 with the "MakeHuman output" exception that places exported characters under CC0). They are
-  bundled MakeHuman assets of the kinds listed in section C quoted above, which upstream has since
-  released under CC0 1.0. Should a stricter record be wanted, the same files can be taken again from
-  the upstream CC0 asset repository (`makehumancommunity/makehuman-assets`) and the bake re-run.
+  AGPLv3 with the "MakeHuman output" exception). Two cases:
+  - The **images** (the four skin textures, the eyebrow and eyelash textures) could already be used
+    under CC0 by the terms of that period: `LICENSE.md` of the upstream repository before its licence
+    update (branch `12x_before_license_update`, section C, "Optional use of CC0 for output") grants
+    CC0 when "the asset solely consists of a 2D binary image in PNG, BMP or JPG format".
+  - The **meshes and bindings** (`.npz` and `.mhclo` of `shoes02`, of the six eyebrow sets and of
+    `eyelashes01`) are bundled MakeHuman assets of the kinds listed in section C quoted above
+    ("Clothes (any MHCLO-based asset)"), which upstream has since released under CC0 1.0. This rests
+    on upstream's statement: the copies read here were not compared byte for byte with the files of
+    the upstream asset repository (`makehumancommunity/makehuman-assets`), which could not be reached
+    when this was built. For a stricter record, take these eight assets from that repository and run
+    the bake again.
 
 Only asset data was used (meshes, bindings, targets, rig joints and weights, textures). The program
 code of MakeHuman (AGPL) was neither copied nor translated: the bake tool is our own reader of the

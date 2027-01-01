@@ -148,7 +148,7 @@ const FRAGMENT_REFLECTION = /* glsl */`
 	radiance = radiance * ( 1.0 - pr.a * fade ) + min( pr.rgb, vec3( 40.0 ) ) * fade;
 }
 #endif
-radiance = min( radiance * uGloss, vec3( 5.0 ) ); // a varnished sports floor under TV light reads glossier than F0 = 0.04`;
+radiance = min( radiance * uGloss, vec3( 3.4 ) ); // a varnished sports floor under TV light reads glossier than F0 = 0.04`;
 
 const FRAGMENT_CONTACTS = /* glsl */`
 {
@@ -156,7 +156,9 @@ const FRAGMENT_CONTACTS = /* glsl */`
 	reflectedLight.indirectDiffuse *= contact;
 	reflectedLight.indirectSpecular *= mix( 1.0, contact, 0.8 );
 	reflectedLight.directDiffuse *= mix( 1.0, contact, 0.55 );
-	reflectedLight.directSpecular = min( reflectedLight.directSpecular, vec3( 7.0 ) );
+	// The streak of the low sun on the varnish: bright and golden, but never a white hole that
+	// swallows whoever stands in it (cameras behind the east goal look straight into it).
+	reflectedLight.directSpecular = min( reflectedLight.directSpecular, vec3( 2.6, 2.1, 1.5 ) );
 }`;
 
 function patch(source, anchor, addition, where) {
@@ -195,7 +197,8 @@ export function createCourt(pipeline) {
       varying vec3 vBlob;
       void main() {
         float r2 = dot( vBlob.xy, vBlob.xy ) * 4.84;
-        float k = clamp( vBlob.z, 0.0, 1.0 ) * exp( - r2 * 1.6 ) * ( 1.0 - smoothstep( 3.6, 4.84, r2 ) );
+        // a wide soft blob and a tight dark core: the core is what pins a foot to the floor
+        float k = clamp( vBlob.z, 0.0, 1.0 ) * min( 0.72 * exp( - r2 * 1.6 ) + 0.5 * exp( - r2 * 9.0 ), 1.0 ) * ( 1.0 - smoothstep( 3.6, 4.84, r2 ) );
         gl_FragColor = vec4( vec3( 1.0 - k ), 1.0 );
       }`,
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor,

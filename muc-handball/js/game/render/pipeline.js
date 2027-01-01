@@ -30,8 +30,9 @@ const GRADE_GLSL = /* glsl */`
 vec3 CustomToneMapping( vec3 color ) {
 	vec3 c = AgXToneMapping( color );
 	float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-	c = mix( vec3( l ), c, 1.32 );
-	c = mix( c, c * c * ( 3.0 - 2.0 * c ), 0.42 );
+	c = max( mix( vec3( l ), c, 1.32 ), 0.0 );
+	// Contrast: an S-curve whose toe is eased in, so that dark skin and dark hair keep their detail.
+	c = mix( c, c * c * ( 3.0 - 2.0 * c ), 0.42 * smoothstep( 0.0, 0.14, c ) );
 	c *= mix( vec3( 0.93, 1.0, 1.09 ), vec3( 1.09, 1.0, 0.88 ), smoothstep( 0.0, 0.6, l ) );
 	return clamp( c, 0.0, 1.0 );
 }`;

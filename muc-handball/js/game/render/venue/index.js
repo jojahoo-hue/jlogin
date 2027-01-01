@@ -13,6 +13,7 @@ import { createBoats } from './boats.js';
 import { createCrowd } from './crowd.js';
 import { createBoards } from './boards.js';
 import { createFlags } from './flags.js';
+import { createPlayerLight } from './playerlight.js';
 
 /**
  * Named camera positions with a clear view (nothing structural near the lens). The integration
@@ -56,6 +57,7 @@ export function createVenue(pipeline, options = {}) {
   scene.add(root);
 
   const rig = createSkyRig(pipeline);
+  const playerLight = createPlayerLight(pipeline);
   const court = createCourt(pipeline);
   const structure = createStructure(pipeline, options);
   const goals = createGoals(pipeline);
@@ -97,6 +99,7 @@ export function createVenue(pipeline, options = {}) {
     dispose() {
       scene.remove(root);
       for (const part of [court, structure, goals, landscape, palms, boats, crowd, boards, flags]) part.dispose();
+      playerLight.dispose();
       rig.dispose();
     },
   };
