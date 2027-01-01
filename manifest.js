@@ -1,5 +1,5 @@
 const MANIFEST = {
-  "total": 1956,
+  "total": 1962,
   "artefacts": [
     {
       "path": "gallery/scribes/attractor-silhouette.svg",
@@ -11736,6 +11736,42 @@ const MANIFEST = {
       "name": "spirograph",
       "ext": "svg",
       "date": "2026-12-31"
+    },
+    {
+      "path": "gallery/routine/2027-01-01/forest.png",
+      "name": "forest",
+      "ext": "png",
+      "date": "2027-01-01"
+    },
+    {
+      "path": "gallery/routine/2027-01-01/forest.svg",
+      "name": "forest",
+      "ext": "svg",
+      "date": "2027-01-01"
+    },
+    {
+      "path": "gallery/routine/2027-01-01/harmonograph.svg",
+      "name": "harmonograph",
+      "ext": "svg",
+      "date": "2027-01-01"
+    },
+    {
+      "path": "gallery/routine/2027-01-01/mandala.svg",
+      "name": "mandala",
+      "ext": "svg",
+      "date": "2027-01-01"
+    },
+    {
+      "path": "gallery/routine/2027-01-01/metatron.svg",
+      "name": "metatron",
+      "ext": "svg",
+      "date": "2027-01-01"
+    },
+    {
+      "path": "gallery/routine/2027-01-01/spirograph.svg",
+      "name": "spirograph",
+      "ext": "svg",
+      "date": "2027-01-01"
     }
   ]
 };
