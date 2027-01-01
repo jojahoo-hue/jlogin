@@ -3,7 +3,7 @@
 // then distribution of the ball.
 
 import { ARM, STANCE, BALL_STATE, PHASE, COURT, goalDistance } from './contracts.js';
-import { BODY, LIMB, ARM_REACH, LEG_REACH, worldToLocal } from './body.js';
+import { BODY, LIMB, ARM_REACH, LEG_REACH, worldToLocal, reachLow } from './body.js';
 import { KIND, PLAN, GRAVITY, setArm, setStance, setAim, gauss, clamp, hyp, hyp3 } from './state.js';
 import { predictAtX } from './ballphys.js';
 import { moveTo, facePoint } from './motion.js';
@@ -31,12 +31,12 @@ export function commitSave(M, p, planeX, y, z, t, diveSpeed) {
   setAim(p, planeX, y, z);
   const a = worldToLocal(p, planeX, y, z, _loc);
   // The limb needs time to travel: a far target reached late is a ball missed.
-  const rest = a[1] < 0.8 ? LIMB.footRest : LIMB.handReady;
+  const low = reachLow(p); // (the limb the reach will use, see body.js)
+  const rest = low ? LIMB.footRest : LIMB.handReady;
   const travel = hyp3(a[0] - rest[0], a[1] - rest[1], Math.abs(a[2]) - rest[2]) * sc;
   setArm(p, ARM.REACH, clamp(0.06 + travel / LIMB_SPEED, 0.1, 0.42));
   p.armHold = 0.75;
   const side = a[2] >= 0 ? 1 : -1;
-  const low = a[1] < 0.8;
   const oy = low ? BODY.hipY : BODY.shoulderY;
   const oz = side * (low ? BODY.hipHalf : BODY.shoulderHalf);
   const maxLen = (low ? LEG_REACH : ARM_REACH + 0.09) - 0.05;

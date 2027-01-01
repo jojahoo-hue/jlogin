@@ -5,7 +5,7 @@
 import { ARM, STANCE, THROW, TIMING, EVT, PHASE, BALL_STATE, COURT, goalDistance } from './contracts.js';
 import { canGather, GATHER_RATE, advanceHeldBall, isReleaseTick, gathering } from './body.js';
 import { PLAN, emit, setArm, setStance, setAim, clamp, hyp } from './state.js';
-import { JUMP } from './tuning.js';
+import { JUMP, MOVE } from './tuning.js';
 import { releaseBall } from './handling.js';
 
 /** Orders a pass to a team-mate. Returns false when it cannot be started. */
@@ -89,6 +89,17 @@ function nearAreaLine(M, p) {
   return side * p.vx > 0.8 || d < COURT.areaRadius + 0.2;
 }
 
+/**
+ * A runner who has let the ball go early would throw from the floor. Too close to the goal-area line to
+ * stop before it, the run carries him or her into a jump instead (nobody stops dead on a line).
+ */
+function cannotStop(M, p, sp) {
+  const side = M.dir[p.team];
+  const room = goalDistance(p.x, p.z, side) - COURT.areaRadius - 0.12;
+  if (room > 2.5 || side * p.vx < 0.8) return false;
+  return room < (sp * sp) / (2 * MOVE.brake) + 0.25;
+}
+
 /** Advances the clocks and the arm state machine of one player. */
 export function updateAction(M, p, dt) {
   p.stanceT += dt;
@@ -135,7 +146,7 @@ export function updateAction(M, p, dt) {
           startThrow(p);
         }
       } else if (p.shotJump && p.armT >= 0.08 && live
-        && (p.jumpNow || (!p.release && sp > 2.2 && (p.steps >= 3 || nearAreaLine(M, p))))) {
+        && (p.jumpNow || (sp > 2.2 && (p.release ? cannotStop(M, p, sp) : p.steps >= 3 || nearAreaLine(M, p))))) {
         takeOff(M, p, JUMP.shotVy, JUMP.shotDur);
         p.vx *= JUMP.shotKeep;
         p.vz *= JUMP.shotKeep;
@@ -177,8 +188,14 @@ export function updateHeldBall(M, dt) {
     }
   }
   b.px = b.x; b.py = b.y; b.pz = b.z;
+  // body.js reads the velocity of a player as the snapshot gives it (the velocity of the body): the carry point
+  // and the dribble move with the speed the body really has.
+  const dvx = p.vx;
+  const dvz = p.vz;
+  p.vx = p.bvx; p.vz = p.bvz;
   advanceHeldBall(M.held, p, b.radius, dt, b);
-  b.vx = p.vx; b.vy = p.vy; b.vz = p.vz;
+  p.vx = dvx; p.vz = dvz;
+  b.vx = p.bvx; b.vy = p.vy; b.vz = p.bvz;
   if (b.state !== BALL_STATE.HELD) b.state = BALL_STATE.HELD;
   b.lastTouch = p.id;
   if (isReleaseTick(p, dt)) releaseBall(M, p);

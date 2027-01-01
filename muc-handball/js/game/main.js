@@ -10,7 +10,7 @@ import { detectQuality } from './render/pipeline.js';
 import { createHud, createMenus, createControls, createAudio, STRINGS } from './ui/index.js';
 import { EVT, PHASE, QUALITY, makeRoster } from './sim/contracts.js';
 import { createWorld, describeError } from './world.js';
-import { createDirector, chooseReplayCamera, broadcastView } from './camera.js';
+import { createDirector, chooseReplayCamera, broadcastView, resultStar } from './camera.js';
 import { createTape, createReplayClock } from './replay.js';
 import { createSession, DT } from './session.js';
 import { createStepper, createGovernor } from './timing.js';
@@ -51,7 +51,7 @@ export async function launchGame(container, options = {}) {
     matches: 0, token: 0, crowd: 0.3, crowdBump: 0,
     inputOverride: null, cameraOverride: null, bot: null,
     dirty: true, ready: false, raf: 0, lastNow: 0, frames: 0, resultShown: false, penaltyRole: '', shown: null, introLive: false,
-    lookName: 'court', scorer: -1,
+    lookName: 'court', scorer: -1, resultFrame: undefined, resultStar: -1,
     rebuilding: false, rebuildAgain: false, wantQuality: '', pendingStart: null, load: null, touched: false, preloadCategory: '',
   };
 
@@ -117,6 +117,7 @@ export async function launchGame(container, options = {}) {
     const h = Math.max(1, container.clientHeight);
     G.world.setSize(w, h, window.devicePixelRatio || 1);
     G.director.setViewport(w, h);
+    G.resultFrame = undefined; // the result screen is laid out again
     G.dirty = true;
   }
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null;
@@ -276,6 +277,22 @@ export async function launchGame(container, options = {}) {
     if (cut) d.cut();
   }
 
+  /**
+   * Where the result screen leaves room for a player: the band left of its invitation card, as a
+   * position across the picture (-1 left edge, 1 right edge). null when the screen is not laid out
+   * in two columns (narrow window: it covers everything) or cannot be measured.
+   */
+  function measureResultFrame() {
+    const card = container.querySelector('.mh-res-right');
+    if (!card) return null;
+    const box = container.getBoundingClientRect();
+    const r = card.getBoundingClientRect();
+    if (!(box.width > 0) || !(r.width > 0)) return null;
+    const left = (r.left - box.left) / box.width;
+    if (left < 0.3 || left > 0.8) return null;
+    return { x: 2 * (left - 0.07) - 1 };
+  }
+
   function cameraView() {
     const s = G.session;
     if (!s) return {};
@@ -290,6 +307,14 @@ export async function launchGame(container, options = {}) {
       for (let i = first; i < first + 6; i++) { x += snap.players[i].x; z += snap.players[i].z; }
       view.subject = { x: x / 6, y: 1.2, z: z / 6 };
       view.players = snap.players;
+      // The result screen is up: one of the winners is shown in the room it leaves, beside the card.
+      if (G.resultShown && !G.cameraOverride) {
+        if (G.resultFrame === undefined && G.stateTime >= RESULT_DELAY + 0.25) {
+          G.resultFrame = measureResultFrame();
+          if (G.resultStar < 0) G.resultStar = resultStar(snap.players, first);
+        }
+        if (G.resultFrame && G.resultStar >= 0) { view.frame = G.resultFrame; view.star = snap.players[G.resultStar]; }
+      }
     }
     return view;
   }
@@ -405,13 +430,15 @@ export async function launchGame(container, options = {}) {
     G.session = G.shown = G.replay = null;
     G.resultShown = G.introLive = G.paused = false;
     G.scorer = -1;
+    G.resultFrame = undefined;
+    G.resultStar = -1;
     G.pendingStart = null;
     // Nothing of the match before (a replay cut short by "Recommencer") may leak into this one:
     // neither its depth of field, nor its captions and goal splash (their timers are wall-clock).
     if (G.world) { G.world.pipeline.setDepthOfField({ enabled: false }); G.world.setCloseUps(false); }
     if (hud && G.matches > 0) {
-      hud.dispose();
-      hud = createHud(container, { teams, kits: club.kits });
+      if (typeof hud.clear === 'function') hud.clear();
+      else { hud.dispose(); hud = createHud(container, { teams, kits: club.kits }); } // an older HUD: a new one
     }
     audio.unlock();
     audio.resume();
@@ -431,6 +458,7 @@ export async function launchGame(container, options = {}) {
     }
     if (token !== G.token || G.destroyed) return;
     const session = createSession({ ...choice, seed, teams }, { bot });
+    if (hud && typeof hud.setCategory === 'function') hud.setCategory(session.options.category); // names of the positions
     beginLoadWatch(token);
     try {
       if (G.preloadCategory && G.preloadCategory !== session.options.category) G.world.abandonLoading();
@@ -462,7 +490,7 @@ export async function launchGame(container, options = {}) {
     G.tape = createTape({ poseSize: G.world.poseSize });
     stepper.reset();
     hud.setVisible(true);
-    hud.update(session.latest);
+    hud.update(promptSnapshot(session.latest));
     menus.hide();
     const skipIntro = session.options.mode === 'penalties' || debug.intro === false || debug.t > 0;
     G.state = skipIntro ? 'play' : 'intro';
@@ -486,7 +514,7 @@ export async function launchGame(container, options = {}) {
       G.session.step(input);
       G.session.dropReplay();
     }
-    hud.update(G.session.latest);
+    hud.update(promptSnapshot(G.session.latest));
     G.world.present(G.session.latest, 0);
     enterCamera(true);
     for (let i = 0; i < shown; i++) advance(DT, true);

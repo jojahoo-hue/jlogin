@@ -7,6 +7,7 @@ import { makeAthlete, vec } from '../js/game/render/athlete/anim/dev/harness.js'
 import { createSmoother } from '../js/game/render/athlete/anim/smooth.js';
 import { createMatch, DT } from '../js/game/sim/index.js';
 import { makeRoster } from '../js/game/sim/contracts.js';
+import { BOTS } from '../js/game/sim/testkit.js';
 
 const feet = [vec(), vec()];
 
@@ -194,5 +195,86 @@ test('in whole matches every grounded player is shown on the floor at the place 
     }
     console.log(`anim ground ${category} seed ${seed}: ${frames} grounded athlete-frames (${catches} with arm catch), lowest foot at most ${worstLow.toFixed(2)} m up, pelvis at most ${worstPelvis.toFixed(2)} m and a foot at most ${worstFoot.toFixed(2)} m from the simulation's position`);
     assert.ok(catches > 200, 'catches happened');
+  }
+});
+
+// The visitor's own player was drawn flying after a "3 secondes" whistle (both feet 0.4 m up for 0.7 s, the body
+// leaning 50 degrees): the simulation slid the opponents of a throw out of its 3 m circle without saying so in
+// their velocity, and the free-foot guard of the animation held the feet back. AI matches never showed it: it
+// takes a visitor who keeps the ball too long, or stands in the way of a throw. Hence the matches below.
+const USER_MATCHES = [
+  // [category, bot, seed, level]
+  ['F', 'idle', 85, 'normal'], ['M', 'idle', 4, 'hard'],
+  ['F', 'alwaysPass', 21, 'hard'], ['M', 'alwaysPass', 50, 'normal'],
+  ['F', 'random', 33, 'normal'], ['M', 'random', 64, 'easy'],
+  ['F', 'casual', 11, 'easy'], ['M', 'casual', 36, 'normal'],
+  ['F', 'alwaysShoot', 9, 'normal'], ['M', 'alwaysShoot', 2, 'hard'],
+];
+
+test('in matches played by a visitor (the user bots) every grounded player is shown on the floor, at his place', () => {
+  const a = {};
+  let frames = 0, worstLow = 0, worstPelvis = 0, worstFoot = 0, high = 0;
+  for (const [category, botName, seed, difficulty] of USER_MATCHES) {
+    const match = createMatch({ seed, userTeam: 0, halfSeconds: 30, category, difficulty });
+    const bot = botName === 'casual' || botName === 'random' ? BOTS[botName](seed) : BOTS[botName]();
+    const athletes = match.roster.map((e) => makeAthlete(e, category));
+    const run = new Int32Array(14);
+    let snap = match.snapshot();
+    for (let tick = 0; tick < 60 * 90 && snap.match.phase !== 'fullTime'; tick++) {
+      match.step(bot(snap, tick));
+      snap = match.snapshot();
+      for (let i = 0; i < 14; i++) {
+        const p = snap.players[i];
+        athletes[i].update(p, snap.ball, DT);
+        if (!p.onCourt || p.y > 0 || p.stance === 'jump' || p.stance === 'dive' || p.stance === 'down') { run[i] = 0; continue; }
+        frames++;
+        placement(athletes[i], p, a);
+        const at = `${category} ${botName} seed ${seed} t=${snap.time.toFixed(2)} player ${i}${p.controlled ? ' (the visitor)' : ''} ${p.stance}/${p.arm}`;
+        worstLow = Math.max(worstLow, a.low); worstPelvis = Math.max(worstPelvis, a.pelvis); worstFoot = Math.max(worstFoot, a.foot);
+        assert.ok(a.low < 0.45, `${at}: both feet ${a.low.toFixed(2)} m above the floor`);
+        run[i] = a.low > 0.25 ? run[i] + 1 : 0;
+        if (a.low > 0.25) high++;
+        assert.ok(run[i] < 6, `${at}: both feet more than 0.25 m up for 0.1 s`);
+        assert.ok(a.pelvis < 0.5, `${at}: pelvis ${a.pelvis.toFixed(2)} m from the simulation's position`);
+        assert.ok(a.foot < 1.4, `${at}: a foot ${a.foot.toFixed(2)} m from the simulation's position`);
+      }
+    }
+  }
+  console.log(`anim ground, ${USER_MATCHES.length} matches of the user bots: ${frames} grounded athlete-frames, lowest foot at most ${worstLow.toFixed(2)} m up (${high} frames over 0.25 m), pelvis at most ${worstPelvis.toFixed(2)} m and a foot at most ${worstFoot.toFixed(2)} m from the simulation's position`);
+  // (a running stride has both feet off the floor for a frame or two now and then: a few frames in a million)
+  assert.ok(high < frames / 20000, `${high} of ${frames} grounded frames have both feet more than 0.25 m up`);
+});
+
+test('a player the simulation moves without saying so in his velocity still has his feet on the floor', () => {
+  // The animation is fed by rules it does not control: whatever moves a body (a push out of a circle, another
+  // body, a line) without showing in the velocity must not leave it hanging in the air. A standing or walking
+  // player is slid at up to 6 m/s for 0.6 s, in every direction, while he turns.
+  const a = {};
+  for (const category of ['F', 'M']) {
+    const entry = makeRoster(category, 1)[3];
+    for (const own of [0, 0.8, 2.2]) for (const slide of [1.5, 3, 4.5, 6]) for (const dir of [0, 1.6, 3.1, -1.6]) {
+      const athlete = makeAthlete(entry, category);
+      const p = player(entry, { gaitPhase: 0.3 });
+      let run = 0, worst = 0;
+      for (let i = 0; i < 150; i++) {
+        const sliding = i >= 40 && i < 76;
+        const turning = i >= 40 && i < 70;
+        if (turning) p.facing -= 0.1;
+        if (p.facing < -Math.PI) p.facing += 2 * Math.PI;
+        p.vx = Math.cos(p.facing) * own; p.vz = Math.sin(p.facing) * own;
+        p.x += p.vx * DT + (sliding ? Math.cos(dir) * slide * DT : 0);
+        p.z += p.vz * DT + (sliding ? Math.sin(dir) * slide * DT : 0);
+        p.gaitPhase = (p.gaitPhase + own * 0.45 * DT) % 1;
+        p.stanceT += DT; p.armT += DT;
+        athlete.update(p, BALL, DT);
+        placement(athlete, p, a);
+        const at = `${category}, own speed ${own} m/s, slid at ${slide} m/s towards ${dir}, frame ${i}`;
+        worst = Math.max(worst, a.low);
+        run = a.low > 0.2 ? run + 1 : 0;
+        assert.ok(a.low < 0.36, `${at}: both feet ${a.low.toFixed(2)} m above the floor`);
+        assert.ok(run < 5, `${at}: both feet more than 0.2 m up for ${run} frames`);
+        assert.ok(a.pelvis < 0.5, `${at}: pelvis ${a.pelvis.toFixed(2)} m from the player's place`);
+      }
+    }
   }
 });

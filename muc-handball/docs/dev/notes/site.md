@@ -110,3 +110,79 @@ Scratch for this pass: work/site/fix/ (repro scripts and shots). Status per find
   t03_fail css404 (failure panel after 1.1 s) and csshang (after 16 s).
 - Known leftovers: js/site.js is 655 lines (spec aims under 600; a split needs a new file outside the owned list).
   The address of the site must be written in index.html at delivery. No process left running by this pass.
+
+## Last pass before delivery (fourth engineer): page-1 (masculine wording), page-2 (Schœlcher), page-3 (CLUB.preview ribbon)
+- [started] Fonts checked with fontTools: all 8 woff2 files hold U+0152 and U+0153. Plan: sed Schoelcher -> Schœlcher in index.html
+  and js/config.js (no URL/file name holds it); ribbon = one line in <header class="top"> + one line in #game-overlay, height
+  var(--note-h) (0px unless html.is-preview), game stage inset below it; site.js removes both when CLUB.preview !== true.
+  test.mjs: new sections 26 (wording), 27 (ligature), 28 (preview). Status per item below.
+- [done, code] page-1: index.html (partenaires; "avec quelqu'un dans le but"; "Six joueuses ou joueurs de champ, plus la gardienne ou
+  le gardien"; "Le réflexe dans le but"; "Chez les adultes, en club amateur"; licence sentence x2 "à partir de 18 ans / avant 18 ans"),
+  js/site.js resultLine ("avec une vraie équipe.", "ça arrive aux meilleures équipes."). Test section 26.
+- [done, code] page-2: Schœlcher in index.html (13 places) and js/config.js (venue, city, SCHŒLCHER board). Test section 27 (also checks
+  each of the 8 faces draws œ/Œ itself). MUTATE=old-town fails as it must.
+- [done, code] page-3: CLUB.preview (config.js), <html class="is-preview">, two <p class="preview-note" data-preview> (header, overlay),
+  css --note-h/--head-h, applyPreview() in site.js, README (table row + "Le bandeau « Aperçu », et comment l'enlever" in part 5).
+  Test section 28; MUTATE=note-overlay and preview-stuck fail as they must. Shots: p4/sheet-a.png, p4/sheet-b.png (p4/shots.mjs).
+  pass4-edit.py / pass4-sections.txt are the one-shot scripts that applied the edits (already applied, do not re-run).
+- Remaining: full `node test.mjs` (log in p4/full-test.log), whole suite, fix/smoke.mjs on dev/game.html, final report.
+- [DONE] Last pass finished. On phones (<= 30rem) the hero picture gives its height to the ribbon (calc(36vw - var(--note-h))) so that
+  both hero buttons stay on the first screen at 320x640 (test 9 caught 643 > 640 without it).
+  `node test.mjs`: 293 ok, ALL OK (p4/full-test.log). fix/smoke.mjs: automatic match to the result screen, logs [].
+  Whole suite: 198 tests; run 1 had 1 failure, run 2 had 2 (game.browser "stick follows the screen", "download that stalls"), both in
+  dev/game.html while js/game/camera.js and main.js were being edited by others; re-run alone right after: both pass.
+  Left for the lead: nothing in these files. Step 3 of the README (delete the two data-preview lines) only matters for no-script visitors.
+
+## Poster pass (fifth engineer): poster-1 (hero photograph), poster-2 (share image)
+Scratch for this pass: work/site/poster/ (scripts, candidate frames, page shots). Keep this block current.
+- [started] Nothing changed in SITE yet. Plan: (1) look at the hero at 360x720, 768x1024, 1440x900, 844x390 to find where a subject
+  can stand; (2) scan replays (F, club blue) on low tier for a jump shot moment, then re-render the chosen frame on high, 1600x900,
+  HUD off, with work/look/shot.mjs; (3) compose/crop -> assets/site/poster.jpg, css object-position per layout if needed;
+  (4) partage.jpg 1200x630 from a frame of the same session; (5) poster: 'assets/site/poster.jpg', test.mjs, suite, notes, report.
+- [progress] Tools written in poster/: nscan.mjs + nfind.mjs (Node: goals of seeds, and for each jump-shot goal of the blue team towards
+  x = +20 a score of side-on cameras), live.mjs + start.sh + h.sh (one long-lived page of dev/game.html driven by curl; helpers.js gives
+  P.toReplay(rel), P.at(tapeTime), P.frame(cam, target, u, v, fov)), views.sh / strip.sh / cand.sh (pictures), page.mjs (index.html at the
+  four sizes with a candidate poster routed in). STOP live pages with `curl -s localhost:8801/quit` (8802 for the high tier one).
+  Finding so far: the right back's (#9, id 4) jump shots from z = +3.8 (stand side) seen from the stand side, camera 0.3 m above the floor,
+  6.5 m away, azimuth 12 to 20 degrees, lens 28: shooter right, two blockers, sky + palms left, LED board low under the text. First
+  candidate: F seed 13, replay of the goal at 32.98 (release 32.43), tape time 32.29. Mock in the page: poster/p1-*.png (desktop good;
+  phone strip too small -> needs its own zoom in css; landscape: subject must sit further right, u about 0.77).
+- [progress] FRAME CHOSEN AND RENDERED (nothing copied to SITE yet). poster/final.sh re-creates both pictures from scratch (2 min):
+  F seed 13, replay of the 2-0 goal (release 32.43 s), tape time 32.28 s, high tier at pixel ratio 2, HUD hidden; camera on the stand
+  side, azimuth 18, 6.5 m from the shooter; hero: 0.30 m high, lens 30, shooter at (0.755, 0.385); share: 0.08 m high, lens 20.5,
+  shooter at (0.40, 0.30), middle 3200 x 1680. poster/make.sh encodes (QH=91 QS=92): out/poster.jpg 1600x900 182 KB, out/partage.jpg
+  1200x630 94 KB, progressive, stripped. Landmarks in poster.jpg (px): ball (1172,272), shooter head (1215,315), feet y 760, blockers
+  to x 1585, teammate #10 x 945..1040 (head y 545..600), LED board y 745..795, roof above y 250 on the right.
+  NEXT: copy to SITE/assets/site, poster line in js/config.js, css for .has-poster (tablet: object-position y; phone <= 30rem: zoom
+  sized by the band's height so that the bottom edge stays above #10's head; landscape: y), contrast measure, test.mjs, suite, smoke.
+- [progress] COPIED to SITE: assets/site/poster.jpg (new) and assets/site/partage.jpg (replaced; the old one is poster/out/partage.before.jpg).
+  Backups of the files as found: poster/site.before.css, poster/config.before.js, poster/index.before.html. js/config.js NOT yet changed.
+- [progress] APPLIED to SITE: css/site.css gained one block (from "/* A photograph of the game in place of the illustration" to just
+  before ".scene-ball"), source poster/hero-poster.css, inserted by `python3 poster/apply.py <css in> <css out>` (idempotent);
+  js/config.js poster: 'assets/site/poster.jpg'. index.html untouched. Looked at the page with the candidate at 360x720, 320x640,
+  390x844, 600x900, 768x1024, 864x1100, 1024x768, 1024x1366, 1280x720, 1440x900, 1920x1080, 2560x1200, 844x390, 667x375, 568x320
+  (poster/c1-*.png, c2-*.png) and measured the text contrast (poster/contrast.mjs: ALL LINES OK at 15 sizes).
+  NEXT: update work/site/test.mjs (section 13 assumed poster: '' in the file; add a section for the two pictures), run it, whole
+  suite, smoke match on dev/game.html, final screenshots, report.
+- [progress] test.mjs PATCHED (poster/patch-test.py, already applied; the file as found is poster/test.before.mjs): section 13 sets the
+  poster line it needs for each case; new section 29 (files, 19 window sizes: picture shown, ball and face in, no head cut, text and
+  buttons end before the players, contrast of every hero line measured on a screenshot, ribbon off, slow line); five new MUTATE names
+  (poster-headline, poster-shade, poster-strip, poster-tall, poster-buttons). `node test.mjs 13 29` passes. css: buttons floor for the
+  narrowest landscape phones adjusted (568x320). NEXT: the five mutations must fail, full test.mjs, whole suite, smoke, final shots.
+- [progress] Five MUTATE runs of section 29 fail as they must. Full `node test.mjs`: 413 ok, ALL OK (poster/test-full.log).
+  RUNNING: whole suite in the background -> poster/suite.log (ends with a line "exit N"). Then smoke match, final shots, report.
+- [DONE] Poster pass finished. State delivered:
+  * SITE/assets/site/poster.jpg (1600x900, progressive, 182,421 B, markers APP0/DQT/SOF2/DHT/SOS only) and
+    SITE/assets/site/partage.jpg (1200x630, progressive, 93,787 B): same game frame (F seed 13, replay of the 2-0 goal, tape 32.28 s,
+    high tier at pixel ratio 2, no interface), two framings. Re-create both: `sh poster/final.sh` (about 2 min, quits its page) then
+    `QH=91 QS=92 sh poster/make.sh`; the old share image is poster/out/partage.before.jpg.
+  * SITE/js/config.js: poster: 'assets/site/poster.jpg' (only that line). SITE/css/site.css: one block of has-poster rules (source
+    poster/hero-poster.css, put in place by poster/apply.py). SITE/index.html: not touched.
+  * Revert everything: copy poster/site.before.css, poster/config.before.js back, delete poster.jpg, copy out/partage.before.jpg to
+    partage.jpg, copy poster/test.before.mjs to test.mjs.
+  * Checks: `node test.mjs` 413 ok, ALL OK (poster/test-full.log); MUTATE=poster-headline|poster-shade|poster-strip|poster-tall|
+    poster-buttons each make section 29 fail; `node --test tests/*.test.mjs` 221 pass, 0 fail (poster/suite.log);
+    fix/smoke.mjs: match to full time, logs []; real page at 360x720, 768x1024, 1440x900, 844x390: poster true, logs 0
+    (poster/final-*.png). No process left running.
+  * A new hero picture must keep the same composition (subject in the right third, see the comment in site.css) and the PIC/HEADS
+    numbers of section 29 in test.mjs must be re-measured for it.

@@ -2,7 +2,7 @@
 // and small "bots" that produce the inputs of typical users. Nothing here is used by the game.
 
 import {
-  validateSnapshot, goalDistance, COURT, PHASE, ARM, BALL_STATE, EVT, TIMING, makeRng,
+  validateSnapshot, goalDistance, COURT, PHASE, ARM, STANCE, BALL_STATE, EVT, TIMING, makeRng,
 } from './contracts.js';
 import { ARM_REACH, bodyScale, shoulderWorld } from './body.js';
 import { forceGive } from './handling.js';
@@ -10,6 +10,13 @@ import { launchBall } from './ballphys.js';
 
 const _s = { x: 0, y: 0, z: 0 };
 const MAX_STEP = 0.25; // metres a player may be displaced in one tick
+// A body moves as its reported velocity says, to the millimetre: whatever moves it (its legs, another body, a
+// line it cannot cross) is in that velocity, so that whoever draws the player can make the feet follow.
+const MAX_SLIP = 0.001;
+// And that velocity is one a body can have: on the floor it never changes by more than this in one tick (m/s;
+// the hardest things that happen are two runners meeting head-on, about 3.3, and a landing). A body stopped
+// dead by a line, or put somewhere else, shows up here. The one exception is the push-off of a dive.
+const MAX_DV = 4.5;
 
 /**
  * Watches a match tick after tick. Call `check()` after every `match.step()`.
@@ -22,7 +29,7 @@ export function makeChecker(match, opts = {}) {
   const maxRestart = opts.maxRestart || 8;
   const errors = [];
   const stats = {
-    ticks: 0, maxRestart: 0, maxDead: 0, maxStill: 0, maxStep: 0, cuts: 0, maxReach: 0, maxSpeed: 0, maxAccel: 0, catches: 0, lateCatches: 0,
+    ticks: 0, maxRestart: 0, maxDead: 0, maxStill: 0, maxStep: 0, maxSlip: 0, maxDv: 0, cuts: 0, maxReach: 0, maxSpeed: 0, maxAccel: 0, catches: 0, lateCatches: 0,
     minStateTime: 9, flickers: 0, events: {},
   };
   const prevX = new Array(14).fill(0);
@@ -78,6 +85,15 @@ export function makeChecker(match, opts = {}) {
           if (ph === PHASE.HALF_TIME && step > MAX_STEP) { if (cutTick !== n) { cutTick = n; stats.cuts++; } } else {
             if (step > stats.maxStep) stats.maxStep = step;
             if (step > MAX_STEP) fail(`player ${i} (${p.role}) was moved ${step.toFixed(2)} m in one tick`);
+            // The body went where its velocity says, and nowhere else.
+            const slip = Math.hypot(p.x - prevX[i] - p.vx / 60, p.z - prevZ[i] - p.vz / 60);
+            if (slip > stats.maxSlip) stats.maxSlip = slip;
+            if (slip > MAX_SLIP) fail(`player ${i} (${p.role}, ${p.stance}) was moved ${(slip * 100).toFixed(1)} cm that the velocity it reports does not explain`);
+            if (p.y <= 0 && prevY[i] <= 0 && cutTick !== n - 1 && !(p.stance === STANCE.DIVE && prevStance[i] !== STANCE.DIVE)) {
+              const dv = Math.hypot(p.vx - prevVx[i], p.vz - prevVz[i]);
+              if (dv > stats.maxDv) { stats.maxDv = dv; stats.maxDvAt = `${match.tick}:p${i}:${prevStance[i]}>${p.stance}/${p.arm}`; }
+              if (dv > MAX_DV) fail(`player ${i} (${p.role}, ${prevStance[i]} > ${p.stance}) changed its velocity by ${dv.toFixed(1)} m/s in one tick on the floor`);
+            }
           }
         }
         prevX[i] = p.x; prevZ[i] = p.z; prevOn[i] = p.onCourt;

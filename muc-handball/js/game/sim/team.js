@@ -151,14 +151,27 @@ export function catchPoint(M, p, out) {
   return out;
 }
 
+const CATCH_AIM_SPEED = 6; // m/s the aim of raised arms travels when the point where the ball will be taken changes
+
 /** Raises the arms to catch: the aim follows the point where the ball will be taken. */
 export function raiseCatch(M, p) {
-  if (p.arm !== ARM.CATCH) {
+  const fresh = p.arm !== ARM.CATCH;
+  if (fresh) {
     if (p.arm !== ARM.FREE || p.noCatchT > 0) return;
     setArm(p, ARM.CATCH);
   }
   p.armHold = 0.22;
   catchPoint(M, p, _a);
+  if (!fresh) {
+    // The point where the ball will be taken can change at once (a bounce, a ball that stops coming closer);
+    // arms cannot. The aim goes to the new point as fast as hands travel, on top of the speed of the ball
+    // (it follows a ball that flies by). The catch itself does not depend on it (see checkCatches).
+    const b = M.ball;
+    const dx = _a.x - p.aimX, dy = _a.y - p.aimY, dz = _a.z - p.aimZ;
+    const d = Math.hypot(dx, dy, dz);
+    const max = (Math.hypot(b.vx, b.vy, b.vz) + CATCH_AIM_SPEED) * DT;
+    if (d > max) { const k = max / d; _a.x = p.aimX + dx * k; _a.y = p.aimY + dy * k; _a.z = p.aimZ + dz * k; }
+  }
   setAim(p, _a.x, _a.y, _a.z);
 }
 

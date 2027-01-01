@@ -1,5 +1,80 @@
 # BODY module: working notes (keep current)
 
+## PASS 4 (fourth engineer): HOW THE ATHLETES ARE DOWNLOADED - FINISHED, read this block first
+
+### State at the end of pass 4 (everything is LIVE in SITE, nothing half-deployed)
+- Assets: the .bin and texture files are untouched (= ./wip8). New: manifest-f.json, manifest-m.json
+  (what the game downloads: one category each); manifest.json rewritten (tiers, `bytes`). They are
+  byte for byte what the bake tool writes now (checked: geometry-only bake of F into ./p4/bk).
+- Runtime (work copy ./p4/js = live; before this pass: ./p4/orig/js and ./js-prev):
+  assets.js  fetchBytes (AbortController, gives up after STALL_MS = 30 s without a byte, Errors that
+             name the file, byte counts), planLevels, manifestName, loadAthleteData (waits for the
+             manifest of the category, the rig and the level(s) of details 1 and 2; loadLater() fetches
+             the level of detail 0)
+  index.js   createBodyFactory: new OPTIONAL options onProgress(loaded, total), stallMs, signal,
+             closeUpPatience; factory.closeUps (Promise<boolean>), factory.info.closeUps ('loading' |
+             'ready' | 'failed'), info.degraded, info.bytes. Textures are fetched with the geometry,
+             through fetchBytes + blob URL. Bodies build the levels that are there; a level that
+             arrives later is built the first time the body shows it (its meshes copy layers / shadow
+             flags of the first level: world.js enables the reflection layer on every mesh).
+  plain.js   NEW: stand-ins for a skin, hair atlas or scalp mask that failed.
+  kit.js     KIT_FONT_FALLBACK exported (the number font is waited for 1.5 s at most once the rest is in).
+  studio.js  viewer waits for factory.closeUps unless &lazy=1; &stall=ms &patience=ms; window.__draw.
+- Bake tool: manifest.py NEW (TIERS, SKIN_SIZE, sizes, writes the three manifests; CLI
+  `python3 manifest.py <folder>`), bake.py imports it, README updated (tiers table, what is downloaded
+  when, failures).
+- Tests: tests/body.assets.test.mjs (tiers list no unused level, slim manifests, budgets before the
+  match / in all), tests/body.loader.test.mjs NEW (Node, real HTTP server: plan, bytes, 404, stall,
+  abort, only the files of the category), tests/body.render.test.mjs (+4: late close-up level, patience,
+  textures that fail or stall, geometry that fails). BODY: 35 tests.
+- Rules of the close-up level: detail 0 shows the level of detail 1 until the close-up level is there;
+  then a body takes it when it next goes from another detail to 0 (world.js does that at every new
+  close-up, and whenever an athlete leaves and re-enters the near set); a body that stays at detail 0
+  keeps its mesh for closeUpPatience (8 s), then changes at its next matrix update.
+- Numbers (one match, women, through dev/game.html; before -> after): athlete bytes the match waits
+  for: low 1,012,253 -> 551,041; medium 3,060,843 -> 688,683; high 3,648,790 -> 1,276,630 (men, medium:
+  3,341,749 -> 682,464). Athlete requests before the start 8/9/9 -> 7/7/7, one more afterwards
+  (370,900 / 2,048,590 / 2,048,590 bytes; men medium 2,341,814). Total: low 1,012,253 -> 921,941,
+  medium 3,060,843 -> 2,737,273, high 3,648,790 -> 3,325,220. Page open -> match started at 1.6 Mbps,
+  150 ms, medium, cold: 41.6 s -> 30.0 s. Replay triangles per athlete unchanged (26,117 to 32,695 on
+  medium and high, 3,152 to 4,160 on low). Building the close-up level of one body on demand: 6 to
+  16 ms here (4 bodies at the first replay on medium, 8 on high).
+- Team change (body-4): node p4/team.mjs medium [slow]. The loader fetches nothing of the other
+  category (manifest included). Who preloads: js/game/main.js preload() -> rememberedCategory() = 'F'
+  on a first visit (not on a metered connection). Choosing the men after that: before, 3.06 MB of
+  women's files were wasted; now 0.69 MB (what the match waits for), and the women's close-up level is
+  cancelled if it is still on its way (net::ERR_ABORTED on f-l0.bin in a network log = that, by design).
+- Scripts of this pass (./p4): net.mjs (bytes before / after the start, --hold, --replay, --kbps),
+  team.mjs, match.mjs (whole automatic match, console), hitch.mjs, shotreplay.mjs, v.mjs (viewer with
+  files answered 404), mkstage.sh (./p4/stage: SITE as symlinks + ./p4/js + ./p4/wip + ./p4/tests, to
+  run tests before a deploy). Measurements: before-*.json, live-hold-*.json. Pictures: fb-all.png and
+  sh-all.png (plain textures), replay-medium.png.
+- Not done / for others: see the report (onProgress and signal are not wired by athlete/index.js and
+  world.js; dev/athlete.html?detail=0 should wait for factory.bodies.closeUps).
+
+### Log (latest first)
+- [p4-4] 08:35 after the deploy: the background level now starts one task after the factory is ready
+  (a factory disposed of at once asks for nothing); test of the late level made independent of timing
+  (it failed once under load: it asserted the intercepted request too early, and a 2.5 s patience could
+  elapse between two Playwright calls). Whole suite at 08:20: 211 tests, 210 pass; the red one ("result
+  screen") was `holdReachSide is not defined` in js/game/sim/index.js, being edited by its owner, green
+  when run again at 08:30. Final whole-suite run 08:37-08:43 (p4/live-suite-2.log): 215 tests, 214
+  pass; the red one is tests/anim.demos.test.mjs "blocking and saving limbs are where the simulation
+  has its colliders" (gkSaveLow F/R: footL 12.7 cm from its collider). NOT ours: it fails identically
+  on a tree with the BODY runtime and manifest of before this pass (p4/mkstage-orig.sh, run with
+  NODE_OPTIONS="--preserve-symlinks --preserve-symlinks-main"), and anim/animator.js, settle.js,
+  upper.js and sim/keeper.js were edited by their owners between 08:21 and 08:39.
+  Also measured: the model transform now comes from the gameplay level (the same body whether the
+  close-up level is there or not): the close-up mesh stands up to 3.2 mm off the floor (node p4/xf.mjs);
+  before, it was the gameplay mesh that had this error. No process left running.
+- [p4-3] 08:09 DEPLOYED (manifests, runtime via ../deployjs.sh p4/js, tests, dev/body.html, README).
+  To ROLL BACK: cp p4/orig/manifest.json SITE/assets/athletes/ ; rm SITE/assets/athletes/manifest-?.json ;
+  cp p4/orig/js/*.js SITE/js/game/render/athlete/body/ ; rm .../body/plain.js ;
+  cp p4/orig/body.*.test.mjs SITE/tests/ ; rm SITE/tests/body.loader.test.mjs ; cp p4/orig/body.html SITE/dev/ ;
+  cp p4/orig/bake.py p4/orig/README.md SITE/tools/athlete-bake/ ; rm SITE/tools/athlete-bake/manifest.py.
+- [p4-2] work copies written and tested on the stage before touching the site.
+- [p4-0] started: read notes, reports, code.
+
 ## PASS 3 (third engineer): HEADS + KIT FINISH - FINISHED, read this block first
 
 ### State at the end of pass 3

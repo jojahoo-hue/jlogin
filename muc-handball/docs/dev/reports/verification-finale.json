@@ -1,0 +1,154 @@
+{
+ "verdicts": [
+  {
+   "id": "move-1",
+   "verdict": "fix holds",
+   "evidence": "Reviewer's sim_slide.mjs rerun on current code: 0 sliding frames, 0 episodes in 48 matches, every bot (was 53 episodes). Real animator in Node, 72 matches (reviewer's 36 + my own 36 with other seeds: AI and the five user bots, F and M, three difficulties): 8,944,699 grounded athlete-frames, 13 floating frames (lowest foot more than 0.25 m up), 0 episodes of 6 frames or more, 0 bodies dragged (foot more than 0.8 m from the body), 0 feet more than 5 cm under the floor. Worst lift 0.37 m for 0.07 s (keepers, M alwaysShoot easy seed 52 t=76.43), worst pelvis offset from the simulated place 0.26 m. Browser, the reviewer's own case (idle F seed 85, t 6.9 to 7.7 s): after the '3 SECONDES' whistle player 9 runs out of the circle with a gait, feet on the floor, console empty: /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/game/hover-sheet.jpg. Logs in /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/scan/ (anim_scan.log, scan36.log, sim_slide.log)."
+  },
+  {
+   "id": "move-2",
+   "verdict": "fix holds",
+   "evidence": "For what was claimed (feet, and which limb reaches): steps_world.mjs on the reviewer's 8 matches gives ankles moved more than 0.5 m in one frame 0 (was 938), more than 0.25 m 79 (claim 80). My own 36 matches (scan36.mjs, 4,490,222 athlete-frames): feet over 0.5 m 0, over 0.25 m 435. reach.mjs on 36 matches: 281 reaches, 253 by keepers, the 28 by court players all with a hand, 0 limb changes during a reach. Limit of the fix: hands are not clean, and the engineer's own test says so (tests/anim.steps.test.mjs keeps a 1.6 m ceiling). I measure 478 hand jumps over 0.5 m in one frame in 36 matches (about 5 per minute of play over the 14 players), worst 1.31 m (M ai easy seed 335 t=67.25 player 9 left hand, arm state 'catch': the hand goes 0.66 m away and comes back the next frame). I did not catch one in a picture at one frame per second. Listed under new problems."
+  },
+  {
+   "id": "move-3",
+   "verdict": "fix holds",
+   "evidence": "The tests exist and are in the green suite: tests/anim.ground.test.mjs has 'in matches played by a visitor (the user bots) every grounded player is shown on the floor, at his place' (10 matches, idle, casual, random, alwaysPass, alwaysShoot, F and M) and 'a player the simulation moves without saying so in his velocity still has his feet on the floor'; tests/anim.steps.test.mjs has 'in matches (AI and the user bots) no foot and no hand is put somewhere else in one frame' (11 matches). My independent scan with other seeds agrees with them for feet and floor (see move-1, move-2). Weak point read in the test: the hand limits (1.6 m, one in 5000) only keep today's level from growing. I did not rerun the tests on the tree as found."
+  },
+  {
+   "id": "move-4",
+   "verdict": "fix holds",
+   "evidence": "Not re-measured by a dive script of my own. What I have: the sheet /tmp/claude-0/s/147725518373/scratchpad/work/anim/final-gkDive.png looked at (a plausible dive, no leg snapping at the floor); 0 feet more than 5 cm under the floor and 0 ankle jumps over 0.5 m in my 36-match scan, which holds 253 keeper reaches; the landing and dive tests of tests/sim.rules.test.mjs and tests/anim.steps.test.mjs pass in the suite; keeper dives seen in the visitor match frames (f-392) and in the 7 m sheet look right."
+  },
+  {
+   "id": "move-5",
+   "verdict": "fix holds",
+   "evidence": "Browser, dev/game.html on low (/tmp/claude-0/s/147725518373/scratchpad/work/review/finale/game/fallback.log): motion.bin at 404 gives a match with stand-in figures at once (ready after 9.0 s against 8.4 s normally); motion.bin that never sends a byte gives the same match after the 20 s limit (ready after 29.3 s), with one console warning naming the file: 'Motion library: motion.bin could not be loaded (no data for 20 s) from ...'. No uncaught error. Pictures in /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/game/fallback-sheet.jpg. The 4 tests of tests/anim.library.test.mjs pass in the suite."
+  },
+  {
+   "id": "move-6",
+   "verdict": "still present",
+   "evidence": "Deferred, nothing changed, and a visitor does see it. Every goal is replayed in slow motion (13 replays in my visitor match) and the jump shot there is a push from above the head: the ball goes from beside the head to above it and leaves with the arm nearly vertical, the hand never goes behind the head (/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-jumpShot.png; visitor frames f-046, f-136, f-174 to f-176, f-236, f-237 in /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/visit/). At play speed from the broadcast camera it passes. A handball player will notice it in the replays; a newcomer probably will not. It does not block delivery, but it is the most visible movement flaw left."
+  },
+  {
+   "id": "game-1",
+   "verdict": "fix holds",
+   "evidence": "gov2.mjs rerun on current code: display-locked devices costing 26-30 ms end at level 3 at 60 fps, 31-36 ms at 4, 38-40 ms at 5, 44-52 ms at 6, 56-60 ms at level 3 at 30 fps, as claimed. t07_governor.mjs: 30 fps cap ends at level 0 after 2 changes; 9 ms devices on 60 and 120 Hz 0 changes; CPU-bound 25 ms stays at 0. My own noisy devices (gov3.mjs, 600 s each): fast noisy phone 0 changes, CPU-bound 0 after one probe. Side effects seen in simulation only, listed under new problems: every search starts with about 1 s at half resolution, and a device whose replays cost more than play searches again at every replay (90 level changes in 600 s). All of this is simulated timing, no real phone. Logs in /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/scan/ (gov2.log, t07.log, gov3.log)."
+  },
+  {
+   "id": "game-2",
+   "verdict": "fix holds",
+   "evidence": "pen.mjs rerun on current code (dev/game.html, 7 m mode, 844x390 touch, seed 6): 167 samples while the thrower walks in, 0 with a prompt or an action button; 'À toi de tirer' appears only once the ball is in hand at the mark and is gone in flight and over 'BUT !'; as keeper the prompt stays until the throw is decided, then goes. Console empty. Sheet /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/game/pen-sheet.jpg. The first-time coaching tip (white box) does stay over the ball in flight in my stepped run; its timer is wall-clock and my run steps faster than real time, so I do not count it."
+  },
+  {
+   "id": "game-3",
+   "verdict": "fix holds",
+   "evidence": "Real index.html at 844x390 after a 13-2 win: on the result screen a winner in blue stands with her arms up between the statistics column and the invitation card (about x 380 to 400 px), not behind the card: /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/visit/z-result.jpg (r-0 to r-3). Only this size and only a win were looked at by me; the result tests of tests/game.browser.test.mjs pass in the suite."
+  },
+  {
+   "id": "game-4",
+   "verdict": "fix holds",
+   "evidence": "Visitor match, half-time (frames f-250 to f-254 in /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/visit/): after the card the picture cuts to the other end at the restart, no long pan across an empty court, the ball is in the picture on the first frames of the second half. In the four full automatic matches the ball was out of the picture on 0, 0, 0 and 11 of 8,437 play frames (the 11 are in the 2 x 60 s medium match, not at half-time as far as the counters tell; I did not locate them)."
+  },
+  {
+   "id": "game-5",
+   "verdict": "fix holds",
+   "evidence": "Read in tests/game.browser.test.mjs: foresee(seed, halfSeconds) and seedWith(...) pick in Node the first seed with a goal for each team and a replay (line 83), a winner (line 393), a replay in the first 2400 ticks (line 700), and the page must reproduce the foreseen score (line 94). The whole suite is green on current code (221 of 221), these tests included. My own four full matches all ran to the result screen."
+  },
+  {
+   "id": "game-6",
+   "verdict": "refutation holds",
+   "evidence": "I tried to show flat stand-ins and could not. fallback.mjs on current code, four cases (real, motion.bin 404, motion.bin stalled, athletes=standin): in each, 5 athlete materials of 5 are MeshLambertMaterial with onBeforeRender === syncPlaceLight, and the light rig is in the scene. Pictures side by side from the same camera: the stand-ins carry the same warm light, the same shaded side and the same shadows on the floor as the real athletes; they only stand stiff: /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/game/fallback-sheet.jpg."
+  },
+  {
+   "id": "ui-1",
+   "verdict": "fix holds",
+   "evidence": "Visitor match on the real page: at half-time the card 'MI-TEMPS 7 - 1' is alone, no whistle banner beside it (f-250 to f-254); at full time the 'FIN DU MATCH 13 - 2' card is alone in the later frames. One frame (f-488) still shows a banner next to the full-time card: banner timers are wall-clock and my stepped run goes about 3.3 times faster than real time, so a 1.9 s banner covers 6 s of match there; in real time it would be gone. Read in js/game/ui/hud-messages.js: a period card clears the banner and the splash, captions arriving during halfTime or fullTime are dropped."
+  },
+  {
+   "id": "ui-2",
+   "verdict": "fix holds",
+   "evidence": "Browser (notice.mjs, dev/game.html, team manifest at 404, tap on 'Jouer'): back to the menu with the line 'Le chargement a échoué. Vérifie ta connexion, puis réessaie.'; with the file back, a second tap starts the match with real athletes: /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/game/notice-failed.png and notice-after.png. STRINGS.notice.loadFailed is in js/game/ui/strings.js line 155 and main.js line 417 uses it. main.js now calls hud.clear() when a second match starts (line 440), so the last sentence of the answer ('main.js still recreates the HUD') is out of date, in the good direction."
+  },
+  {
+   "id": "ui-3",
+   "verdict": "fix holds",
+   "evidence": "Seen on the real page at 844x390: the half-time card has three lines, 'MI-TEMPS', '7 - 1', 'ON CHANGE DE CÔTÉ', whole inside the screen (f-250 to f-254); the full-time card has no third line (f-488 to f-491). The card and the break end together. The size test at four screen sizes and the HALF_CARD_MS against RULES.halfPause test pass in the suite; I looked at one size only."
+  },
+  {
+   "id": "ui-4",
+   "verdict": "fix holds",
+   "evidence": "The case the engineer had not tried, dev/game.html with css/game.css at 404: menu ready after 6.3 s, 'Jouer' is on top and answers the tap, the match starts with the emergency styles, scoreboard, pause, stick, PASSE and TIR on screen and usable, one console warning 'css/game.css is not applied: the interface keeps its emergency styles': /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/game/css-404-match.png (plain look, and a '?' glyph in front of the coaching tip). With the sheet never answering, dev/game.html does not start at all within 90 s: its own <link> in the head holds the scripts back, which is the browser's rule and concerns the dev page only. The real page loads the sheet from js/site.js and refuses to start unstyled: site test lines 'game.css missing: failure panel', 'game.css back: Réessayer loads the sheet and starts the game', 'game.css stalled: ... the failure panel shows' all ok."
+  },
+  {
+   "id": "ui-5",
+   "verdict": "fix holds",
+   "evidence": "Women's team, real page: labels 'Demi-centre', 'Arrière droite', 'Ailière droite', 'Arrière gauche', 'Gardienne' in the match frames and the 7 m sheet, goal splash 'N° 9 · ARRIÈRE DROITE'. Men's team (team.mjs, menu, tap 'Masculine', 'Jouer', medium and high): HUD shows '9 Arrière droit'. STRINGS.roles F and M read in js/game/ui/strings.js."
+  },
+  {
+   "id": "ui-6",
+   "verdict": "fix holds",
+   "evidence": "Seen in the 7 m keeper view at 844x390 (/tmp/claude-0/s/147725518373/scratchpad/work/review/finale/game/pen-sheet.jpg): prompt 'À TOI D'ARRÊTER / Dès le coup de sifflet, choisis ton côté', coaching line 'Choisis ton côté avec le stick et appuie sur ARRÊT. Tu peux le faire dès le coup de sifflet : tu plonges quand le ballon part.', button 'ARRÊT choisis ton côté'. Rule 8 of the help on the real page: 'Au tir, tu as 3 secondes. Dans le but, choisis ton côté dès le coup de sifflet.' (/tmp/claude-0/s/147725518373/scratchpad/work/review/finale/visit/z-pages.jpg)."
+  },
+  {
+   "id": "page-1",
+   "verdict": "fix holds",
+   "evidence": "The quoted sentences are in index.html; my own scan of all visible text of the page and of the strings js/site.js writes found no masculine-only word for a player, no 'vous' addressed to the visitor outside the letter to the club (which rightly says 'vous' to the club), no em or en dash. The letter preview reads correctly for 'Pour moi' with and without a group. Site test: 413 ok lines, 0 FAIL."
+  },
+  {
+   "id": "page-2",
+   "verdict": "fix holds",
+   "evidence": "No 'Schoelcher' left in visible text, title or share texts (site test section 27 ok, and my own scan). The one thing the engineer had not captured, the advertising board in the game: it reads 'SÉANCE D'ESSAI : DEMANDE AU CLUB · SCHŒLCHER, CAMPUS UNIVERSITAIRE' with a proper Œ, in many frames of the visitor match (for example f-337, f-379, f-460 in /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/visit/)."
+  },
+  {
+   "id": "page-3",
+   "verdict": "fix holds",
+   "evidence": "Real page at 844x390: the strip 'Aperçu : informations à confirmer par le club' is the first line of the sticky header on the first screen, stays there while scrolling down to the form, covers no button, and is also above the game's waiting panel and menu (/tmp/claude-0/s/147725518373/scratchpad/work/review/finale/visit/z-pages.jpg, 01-first-screen.png). During the match in fullscreen it is not shown, which is right. Markup and applyPreview read; site test section 28 ok. It costs 24 px of a 390 px high screen in the menu; nothing is cut."
+  },
+  {
+   "id": "body-1",
+   "verdict": "fix holds",
+   "evidence": "assets/athletes/manifest-f.json and manifest-m.json read: tiers ultra and high [0,1,1], medium [0,2,2], low [2,3,3]. Network log in the browser (team.mjs): medium asks for l2 and l0 only, high for l1 and l0 only, no l3 file on either; low (visitor run) asks for l2 and l3 only. /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/game/team.log."
+  },
+  {
+   "id": "body-2",
+   "verdict": "fix holds",
+   "evidence": "team.mjs on medium with m-l0.bin (2,341,829 B, the close-up level) held back 25 s like a slow line: the men's match starts 0.6 s after the tap on 'Jouer' with real athletes (216,152 triangles), the close-up file arrives later in the background, console empty. Before the match only manifest-m.json, rig, m-l2.bin, two skins, hair, scalp and the motion files were needed (976,658 B). On high the match starts 1.1 s after the tap. In the 2 x 60 s medium match the 6 replays ran with close-ups and no error."
+  },
+  {
+   "id": "body-3",
+   "verdict": "fix holds",
+   "evidence": "degrade.mjs, dev/game.html on medium with skin-f-dark-1024.jpg at 404 and hair.webp never answering: the match is ready with real athletes, two console warnings naming each file ('... HTTP 404', '... nothing received for 30 s, given up'), no uncaught error; picture /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/game/degrade-skin.png shows normal-looking players (plain skin tone, hair present). Cost for the visitor: the stalled file holds the start for its full 30 s (ready after 39.1 s instead of about 9 s). With a body level missing on low the match still starts (warning 'the close-up level could not be loaded'). The loader and render tests pass in the suite."
+  },
+  {
+   "id": "body-4",
+   "verdict": "fix holds",
+   "evidence": "Network log, medium, menu then 'Masculine' then 'Jouer' (team.log): manifest.json is never asked for, only manifest-f.json (101,043 B) then manifest-m.json (93,362 B). What remains, as the answer says, is the game's guess: behind the menu the women's team is preloaded, 3,031,482 B on medium when the connection is fast enough for the close-up level to finish (f-l0.bin 2,048,605 B of it), all of it for nothing if the visitor picks the men; I did not test the cancelled-download case on a slow line. On my test server (no-store) the motion files and hair atlas were fetched a second time at the team change; with a normal cache they would not be."
+  },
+  {
+   "id": "poster-1",
+   "verdict": "fix holds",
+   "evidence": "assets/site/poster.jpg is 1600 x 900, 182,421 B, markers APP0, DQT, SOF2, DHT, SOS only. First screen of the real page at 844x390: the photograph is shown, the title and both buttons are readable and stop before the players (/tmp/claude-0/s/147725518373/scratchpad/work/review/finale/visit/01-first-screen.png). Site test section 29 (19 window sizes) ok. I looked at one size myself."
+  },
+  {
+   "id": "poster-2",
+   "verdict": "fix holds",
+   "evidence": "assets/site/partage.jpg is 1200 x 630, 93,787 B, no metadata markers; looked at: a tight jump shot that reads well small. It will not be shown by any network until the site's address is written in index.html: og:image and twitter:image still hold a placeholder (the site test's only NOTE). See new problems."
+  }
+ ],
+ "suite": "Whole suite (node --test tests/*.test.mjs in the site folder, current code, last file change under the site at 09:38 UTC, run started 09:48): 221 tests, 221 pass, 0 fail, 0 cancelled, 0 skipped, 371 s. Log: /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/suite1.log.\n\nSite test script (a copy of work/site/test.mjs with only its output folder changed): ALL OK, exit 0, 413 ok lines, 0 FAIL, 1 NOTE ('the address of the site is not written yet in index.html (og:image, twitter:image): shared links show no image until it is'), 1348 requests, none to another host, 140 s. Log: /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/site-out/site-test.log.\n\nFull automatic matches, 640x360, software rendering, every console message recorded (logs and pictures in /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/full/):\n- low: casual bot, F, seed 7, 2 x 25 s: 3-1, 5,937 frames, 3 replays, ball out of the picture on 2 of 984 replay frames and 0 of 3,649 play frames, at most 135 draw calls and 125,784 triangles, 76 s.\n- medium (first run): demo, M, seed 11, 2 x 20 s: 0-0, 3,432 frames, no replay, 42 s. Rerun to get replays: demo, M, seed 13, 2 x 60 s: 4-2, 11,967 frames, 6 replays, ball out on 2 of 1,960 replay frames and 11 of 8,437 play frames, at most 187 calls and 546,577 triangles, 257 s.\n- high: casual bot, F, seed 4, 2 x 30 s: 4-2, 7,339 frames, 4 replays, ball out on 1 of 1,327 replay frames and 0 of 4,442 play frames, at most 202 calls and 931,623 triangles, 181 s.\nConsole in each of the four runs: exactly 4 messages, all the GL driver's 'GPU stall due to ReadPixels' warning caused by my screenshots; 0 errors, 0 page errors, 0 failed requests, 0 HTTP status of 400 or more. The previous pass had 0 replay frames with the ball out; now 2, 2 and 1.\n\nNode scan with the real animator, 72 matches (36 of the previous reviewer plus 36 of mine on other seeds; F and M; AI against AI and idle, casual, alwaysShoot, alwaysPass, random; easy, normal, hard): 8,944,699 grounded athlete-frames. Bodies off the floor: 13 frames, no episode of 6 frames or more, worst 0.37 m for 0.07 s, all keepers. Bodies away from the simulated place: worst pelvis offset 0.26 m, worst foot-to-body distance 1.20 m, none dragged. Feet under the floor by more than 5 cm: 0. One-frame steps in my 36 matches (4,490,222 athlete-frames): feet over 0.25 m 435, over 0.5 m 0; hands over 0.25 m 4,417, over 0.5 m 478, worst 1.31 m. Sliding in the simulation: 0 frames in 48 matches.\n\nVisitor run on the real index.html, 844x390 touch, quality picked by the page (low on this machine), 176 s: console 4 driver warnings and 1 'requestfailed mailto:' (expected without a mail program), no error. Bytes, unique files, uncompressed as my test server sends them: 473,182 B in 12 files before the first screen is usable; 3,704,816 B before the menu (the tap on 'Jouer' brings 3,231,634 B in 94 files, three.js being 2,176,029 B of it); 4,920,830 B before the match starts on the low tier (team files and motions 1,216,014 B, preloaded behind the menu). With gzip on the host I estimate about 0.38 MB, 1.2 MB and 2.0 MB. On the medium tier the team needs about 0.98 MB before the match and fetches a further 2.05 MB close-up level in the background.",
+ "opinion": "A first-time visitor on a phone gets a site that works and a game that is honestly pleasant to look at. The first screen is clean: a photograph of a jump shot, a clear title, two buttons, and the strip 'Aperçu : informations à confirmer par le club' on top. 'Jouer' opens a well-made menu in French (Match, Féminine, Découverte, 2 x 2 min by default) with help and rules that read correctly; on my machine that took 11 s for 3.2 MB, so on a phone line the host must compress the files. The match is readable: scoreboard, whistle banners with the reason, position labels in the right gender, half-time card, change of ends, slow-motion replays, a result screen with a winner beside the invitation, then the form, which lands under the header with a note quoting the score and prepares a correct letter. Nothing crashed, no console error in any run.\n\nWhat is less good, in the order a visitor would feel it. The game lets a player pick up a rebound three metres inside the goal area and score from there with no whistle, while its own rules card says nobody walks in the 6 m; it happened to the visitor's own player in my match. The default level is very easy: a bot that plays casually won 13-2. Several replays open on the backs of bystanders before the shooter can be seen. The throw in slow motion is a push from above the head, not a handball throw. The touch stick stays drawn over the intro and the replays where it does nothing. None of these stops the visit or the invitation, and I would deliver, with the goal-area point fixed first if there is time.\n\nWhat I could not check: everything ran in software rendering on one machine, stepped frame by frame. I saw no real phone, no real frame rate, no sound, no real network, and no fullscreen behaviour on an iPhone; the quality governor was checked on simulated timings only. Shared links will show no picture until the site's address is written in index.html. Nothing in this report comes from memory.",
+ "newProblems": [
+  "Goal area not enforced for a court player who is already inside it. Visitor match on the real page (seed 2541, default settings), t=176.5 to 180.5 s: the visitor's n°14 lands in the area after a jump shot, the keeper saves, she picks the rebound up about 3 m inside the area next to the keeper, shoots again and scores 8-1, two defenders also standing in the area, no 'Zone' whistle. The game's own help says 'LA ZONE : On ne marche pas dans les 6 m devant le but'. js/game/sim/rules.js whistles the goal area only for a player who lands with the ball. Frequency: a ball taken by a court player standing inside the area in 3 of 12 default matches (casual bot, easy, 2 x 120 s; 4 pick-ups, 3 by the visitor's player, 2 shots released from inside). Picture: /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/visit/z-268-273.jpg. Scripts: /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/scan/area3.mjs and pen7.mjs.",
+  "Share picture and address not set: og:image and twitter:image in index.html still hold a placeholder address, so a link pasted in WhatsApp or Facebook shows no picture. It is the site test's only NOTE and must be filled in when the address is known, before the club shares the link.",
+  "Hands jump in one frame. In my 36 matches the world position of a hand is more than 0.5 m from where its motion had it going 478 times (about 5 per minute of play over the 14 players), worst 1.31 m (M, AI, easy, seed 335, t=67.25, player 9, left hand, arm state 'catch': the hand goes 0.66 m away and comes back on the next frame, while the player turns fast during a catch). Feet are clean (0 over 0.5 m). The test only caps this at today's level. Not seen in a picture at one frame per second. Log: /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/scan/scan36.log, trace with scan/trace2.mjs.",
+  "Some replays open on bystanders' backs. From the 'behind the goal' and 'corner by the sea' seats the first seconds of the slow motion show defenders' backs filling the foreground and hiding the shooter; the rest of the replay is readable. Frames f-016 to f-018, f-078 to f-080, f-132 to f-135, f-233 to f-235, f-403 to f-405 in /tmp/claude-0/s/147725518373/scratchpad/work/review/finale/visit/ (sheets sheet-012-023.jpg, s4-120.jpg, s4-232.jpg, s4-392.jpg).",
+  "The default level 'Découverte' is very easy: the casual test bot, which plays without much thought, won 13-2 with 13 goals in 18 shots in the one default match I ran. Good for a first smile, but the result text then tells every visitor 'Tu as le bras', and a second match has little suspense.",
+  "The touch stick stays drawn during the intro fly-over, every replay and the fade to the result, over the players, though it does nothing there (f-000 to f-003, f-016, f-200 to f-210, f-489). After a goal and at full time the two action buttons stay as blank blue and yellow discs for a moment (f-346, f-355, f-437).",
+  "Weight before the menu: the tap on 'Jouer' downloads 3.2 MB in 94 separate files (92 JS modules, three.js 2.18 MB unminified) before the menu appears. Fine on wifi and with compression (about 0.8 MB more over the wire by my estimate), slow on a weak mobile line or a host without gzip or brotli. Behind the menu the women's team is preloaded by default; on medium that is 3.0 MB including a 2.05 MB close-up file, lost if the visitor picks the men.",
+  "Quality governor, simulated devices only (scan/gov3.mjs): every search starts with about 1 s at half resolution, a visible blur on a phone that sits near the limit; a device whose replays cost more than play (14 ms in play, 22 ms during replays) searched again at every replay, 90 level changes in 600 s. Worth one look on a real mid-range phone.",
+  "The ball is out of the picture on a few frames: 2 of 984, 2 of 1,960 and 1 of 1,327 replay frames (low, medium, high), and 11 of 8,437 play frames in the 2 x 60 s medium match. The previous pass counted 0 in replays. Small, but it is a step back.",
+  "A texture that never answers holds the start of the match for its full 30 s stall limit (ready after 39 s instead of about 9 s with hair.webp silent), although the match can run without it. The visitor looks at the loading screen all that time.",
+  "Emergency styles (only when css/game.css fails on a page that embeds the game directly, not on the real page): the coaching tip shows a '?' glyph in front of its text (/tmp/claude-0/s/147725518373/scratchpad/work/review/finale/game/css-404-match.png)."
+ ]
+}

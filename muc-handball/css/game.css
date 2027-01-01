@@ -121,6 +121,8 @@
 .mh-card-score b { font-size: 2.3em; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
 .mh-card-team { padding: .12em .5em; background: var(--tm); color: var(--ti); font-weight: 700; letter-spacing: .05em; }
 .mh-card-sep { width: .5em; height: .16em; background: var(--mh-sun); }
+.mh-card-note { margin-top: .5em; font: 700 max(11px, .95em) var(--mh-cond); letter-spacing: .12em; text-transform: uppercase; color: var(--mh-sun); white-space: nowrap; }
+.mh-card-note.is-empty { display: none; }
 
 /* ---------------------------------------------------------------- HUD: the user's situation */
 .mh-user { position: absolute; left: 50%; bottom: var(--mh-sb); display: flex; flex-direction: column; align-items: center; gap: .4em; opacity: 0; transform: translateX(-50%); transition: opacity .2s; }

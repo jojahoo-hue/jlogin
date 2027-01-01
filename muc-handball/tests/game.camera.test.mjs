@@ -3,7 +3,7 @@
 // look into the low sun, the stick basis is a unit frame, the intro ends, replays avoid bad seats.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDirector, chooseReplayCamera, replaySeats, broadcastView, project, sunAngle, INTRO, INTRO_TOTAL } from '../js/game/camera.js';
+import { createDirector, chooseReplayCamera, replaySeats, broadcastView, resultStar, project, sunAngle, INTRO, INTRO_TOTAL } from '../js/game/camera.js';
 import { createReplayClock } from '../js/game/replay.js';
 import { createSession, DT } from '../js/game/session.js';
 import { PHASE, EVT } from '../js/game/sim/contracts.js';
@@ -32,6 +32,8 @@ function fakeCamera() {
     updateProjectionMatrix() { this.updates++; },
   };
 }
+
+const clampTo = (v, a, b) => Math.min(b, Math.max(a, v));
 
 function director(w, h) {
   const camera = fakeCamera();
@@ -100,8 +102,9 @@ for (const [name, w, h, minShare] of [['phone landscape 844x390', 844, 390, 0.17
       const share = (ndc.y - y0) / 2;
       if (inPlay) { shareSum += share; shareMin = Math.min(shareMin, share); }
       sunMin = Math.min(sunMin, sunAngle(d.position, d.target, SUN));
-      if (last) maxJump = Math.max(maxJump, Math.hypot(camera.target.x - last.x, camera.target.z - last.z));
-      last = { x: camera.target.x, z: camera.target.z };
+      // (the change of ends at half-time is a cut by design: see the half-time test)
+      if (last && m.dir[0] === last.dir) maxJump = Math.max(maxJump, Math.hypot(camera.target.x - last.x, camera.target.z - last.z));
+      last = { x: camera.target.x, z: camera.target.z, dir: m.dir[0] };
       // the stick basis is a unit frame on the ground, and screen right is world +X-ish from the stand
       const b = d.basis();
       assert.ok(Math.abs(Math.hypot(b.rx, b.rz) - 1) < 1e-6 && Math.abs(b.rx * b.fx + b.rz * b.fz) < 1e-6);
@@ -211,6 +214,78 @@ test('menu, result and fixed modes give finite, sensible pictures', () => {
   assert.deepEqual([camera.target.x, camera.target.z], [5, -2], 'without a target a fixed camera follows the ball');
 });
 
+test('result scene: once the result screen is up, a winner stands large in the room left of the invitation card', () => {
+  // How the players really stand at the end: automatic matches played to the final signal, then
+  // three seconds of celebration.
+  const endings = [];
+  for (const seed of [2, 3, 5, 8, 11, 14]) {
+    const s = createSession({ mode: 'match', category: seed % 2 ? 'F' : 'M', difficulty: 'easy', halfSeconds: 12, seed, demo: true });
+    for (let i = 0; i < 60 * 90 && !s.finished; i++) s.step(null);
+    assert.ok(s.finished);
+    for (let i = 0; i < 180; i++) s.step(null);
+    endings.push(s.latest);
+  }
+  // The card starts just right of the middle of the picture (51 % of the width on a phone and on a
+  // desktop); main.js aims 7 % of the width left of its edge.
+  const frame = { x: 2 * (0.51 - 0.07) - 1 };
+  for (const [w, h] of [[844, 390], [667, 375], [1280, 720], [1920, 1080]]) {
+    const aspect = w / h;
+    for (const snap of endings) {
+      const m = snap.match;
+      const first = m.score[1] > m.score[0] ? 8 : 1;
+      const star = resultStar(snap.players, first);
+      assert.ok(star >= first && star < first + 6, 'the star is a court player of the winning team');
+      let x = 0;
+      let z = 0;
+      for (let i = first; i < first + 6; i++) { x += snap.players[i].x / 6; z += snap.players[i].z / 6; }
+      const view = { subject: { x, y: 1.2, z }, players: snap.players };
+      const { d, camera } = director(w, h);
+      d.setMode('result');
+      // before the screen shows: the group, in the middle, as wide as before
+      for (let i = 0; i < 156; i++) d.update(1 / 60, view);
+      let c = d.project({ x: clampTo(x, -12, 12), y: 1.25, z: clampTo(z, -4, 3) });
+      assert.ok(Math.abs(c.x) < 0.02 && Math.abs(c.y) < 0.02, 'the group is in the middle until the screen is up');
+      assert.ok(camera.fov >= 30 && camera.fov <= 34);
+      // the screen is up: two seconds to glide, then the whole arc (40 s)
+      const p = snap.players[star];
+      const framed = { ...view, frame, star: p };
+      let worstX = 0;
+      let minShare = 1;
+      let maxShare = 0;
+      let jump = 0;
+      const last = { x: camera.target.x, y: camera.target.y, z: camera.target.z, fov: camera.fov };
+      for (let i = 0; i < 60 * 42; i++) {
+        d.update(1 / 60, framed);
+        jump = Math.max(jump, Math.hypot(camera.target.x - last.x, camera.target.y - last.y, camera.target.z - last.z), Math.abs(camera.fov - last.fov) / 10);
+        last.x = camera.target.x; last.y = camera.target.y; last.z = camera.target.z; last.fov = camera.fov;
+        if (i < 210) continue; // the glide
+        const body = d.project({ x: p.x, y: 0.95, z: p.z });
+        const head = d.project({ x: p.x, y: 1.8, z: p.z });
+        const feet = d.project({ x: p.x, y: 0, z: p.z });
+        const where = `${w}x${h}, seed tick ${snap.tick}, t=${(i / 60).toFixed(1)}`;
+        assert.ok(body.depth > 2, `the star is in front of the camera (${where})`);
+        worstX = Math.max(worstX, Math.abs(body.x - frame.x));
+        // left of the card (its edge is at +0.02), right of the text column (which ends near -0.25 at the latest)
+        assert.ok(body.x < -0.04 && body.x > -0.22, `the star stands beside the card, not behind it (x=${body.x.toFixed(3)}, ${where})`);
+        assert.ok(head.y < 0.86 && feet.y > -0.92, `from head to feet in the picture (${head.y.toFixed(2)} to ${feet.y.toFixed(2)}, ${where})`);
+        const share = (head.y - feet.y) / 2;
+        minShare = Math.min(minShare, share);
+        maxShare = Math.max(maxShare, share);
+        assert.ok(camera.position.y > 2 && Math.hypot(camera.position.x - p.x, camera.position.z - p.z) > 3, `the camera keeps its distance (${where})`);
+      }
+      assert.ok(worstX < 0.05, `held at the chosen place all along the arc (${worstX.toFixed(3)})`);
+      assert.ok(minShare > 0.3 && maxShare < 0.56, `a person, large: ${(minShare * 100).toFixed(0)} to ${(maxShare * 100).toFixed(0)} % of the height (${w}x${h}, aspect ${aspect.toFixed(2)})`);
+      assert.ok(jump < 0.45, `the move from the group to the star is a glide, not a cut (${jump.toFixed(2)} m in a frame)`);
+    }
+  }
+  // no room measured (one-column screen on a narrow window): the group stays in the middle
+  const { d, camera } = director(560, 800);
+  d.setMode('result');
+  for (let i = 0; i < 300; i++) d.update(1 / 60, { subject: { x: 2, y: 1.2, z: 0 }, players: endings[0].players, frame: null, star: endings[0].players[3] });
+  const c = d.project({ x: 2, y: 1.25, z: 0 });
+  assert.ok(Math.abs(c.x) < 0.02 && camera.fov === 34);
+});
+
 test('replay seats: never into the sun, never a player in the lens, some variety', () => {
   const names = new Set();
   for (let i = 0; i < 40; i++) {
@@ -302,40 +377,67 @@ test('goal replays: from every seat the ball is in the picture all the way into 
   assert.ok(chosen.size >= 2, `several seats are used (${[...chosen].join(', ')})`);
 });
 
-test('half-time: the broadcast camera leaves the dead ball for the players, with a wider lens', () => {
-  const s = createSession({ mode: 'match', category: 'F', difficulty: 'normal', halfSeconds: 30, seed: 3, demo: true });
-  const { d, camera } = director(844, 390);
-  d.setMode('broadcast');
-  const ndc = { x: 0, y: 0, depth: 0 };
-  let frames = 0;
-  let seen = 0;
-  let fovPlay = 0;
-  let fovBreak = 0;
-  let jump = 0;
-  let last = null;
-  let guard = 0;
-  while (!s.finished && guard++ < 60 * 200) {
-    s.step(null);
-    const snap = s.latest;
-    const view = broadcastView(snap, -1);
-    d.update(DT, view);
-    if (last) jump = Math.max(jump, Math.hypot(camera.target.x - last.x, camera.target.z - last.z));
-    last = { x: camera.target.x, z: camera.target.z };
-    if (snap.match.phase !== PHASE.HALF_TIME) { if (snap.match.phase === PHASE.PLAY) fovPlay = camera.fov; continue; }
-    assert.notEqual(view.ball, snap.ball, 'the dead ball is not what the camera follows');
-    assert.ok(view.wide > 1.2);
-    frames++;
-    fovBreak = Math.max(fovBreak, camera.fov);
-    if (frames < 60) continue; // the pan from the ball to the players
-    let visible = 0;
-    for (const p of snap.players) {
-      d.project({ x: p.x, y: 0.9, z: p.z }, ndc);
-      if (ndc.depth > 0 && Math.abs(ndc.x) < 1 && Math.abs(ndc.y) < 1) visible++;
+test('half-time: the broadcast camera leaves the dead ball for the players, with a wider lens, and cuts when the teams change ends', () => {
+  let changes = 0;
+  for (const seed of [3, 5, 9]) {
+    const s = createSession({ mode: 'match', category: 'F', difficulty: 'normal', halfSeconds: seed === 3 ? 30 : 20, seed, demo: true });
+    const { d, camera } = director(844, 390);
+    d.setMode('broadcast');
+    const ndc = { x: 0, y: 0, depth: 0 };
+    let frames = 0;
+    let seen = 0;
+    let fovPlay = 0;
+    let fovBreak = 0;
+    let jump = 0;
+    let last = null;
+    let guard = 0;
+    let since = -1; // ticks since the teams changed ends
+    let after = 0; // metres panned in the half second that follows
+    while (!s.finished && guard++ < 60 * 200) {
+      s.step(null);
+      const snap = s.latest;
+      const view = broadcastView(snap, -1);
+      d.update(DT, view);
+      const step = last ? Math.hypot(camera.target.x - last.x, camera.target.z - last.z) : 0;
+      if (last && snap.match.dir[0] !== last.dir) {
+        // Everybody has just been placed at the other end: the picture must already be there.
+        changes++;
+        since = 0;
+        assert.equal(snap.match.phase, PHASE.HALF_TIME, 'ends change during the break');
+        let visible = 0;
+        for (const p of snap.players) {
+          d.project({ x: p.x, y: 0.9, z: p.z }, ndc);
+          if (ndc.depth > 0 && Math.abs(ndc.x) < 1 && Math.abs(ndc.y) < 1) visible++;
+        }
+        assert.ok(visible >= 10, `the cut shows the teams where they now stand (${visible} players in the picture, seed ${seed})`);
+      } else {
+        jump = Math.max(jump, step);
+        if (since >= 0 && since <= 30) {
+          after += step;
+          d.project(snap.ball, ndc);
+          assert.ok(ndc.depth > 0 && Math.abs(ndc.x) < 1 && Math.abs(ndc.y) < 1, `the ball on its spot stays in the picture after the cut (seed ${seed}, +${since} ticks)`);
+        }
+      }
+      if (since >= 0) since++;
+      last = { x: camera.target.x, z: camera.target.z, dir: snap.match.dir[0] };
+      if (snap.match.phase !== PHASE.HALF_TIME) { if (snap.match.phase === PHASE.PLAY) fovPlay = camera.fov; continue; }
+      assert.notEqual(view.ball, snap.ball, 'the dead ball is not what the camera follows');
+      assert.ok(view.wide > 1.2);
+      frames++;
+      fovBreak = Math.max(fovBreak, camera.fov);
+      if (frames < 60) continue; // the pan from the ball to the players
+      let visible = 0;
+      for (const p of snap.players) {
+        d.project({ x: p.x, y: 0.9, z: p.z }, ndc);
+        if (ndc.depth > 0 && Math.abs(ndc.x) < 1 && Math.abs(ndc.y) < 1) visible++;
+      }
+      if (visible >= 4) seen++;
     }
-    if (visible >= 4) seen++; // the teams change ends during the break: the pan that follows them still shows players
+    assert.ok(frames > 60, `the match has a half-time (${frames} frames)`);
+    assert.ok(seen >= (frames - 59) * 0.97, `the break shows the players: at least 4 in the picture on ${seen} of ${frames - 59} frames`);
+    assert.ok(fovBreak > fovPlay * 1.15 && fovBreak <= 60, `the lens opens (${fovPlay.toFixed(1)} -> ${fovBreak.toFixed(1)})`);
+    assert.ok(jump < 0.8, `apart from that cut the camera pans, it does not jump (${jump.toFixed(2)} m in a tick, seed ${seed})`);
+    assert.ok(since > 30 && after < 1.5, `no sweep across the court after the change of ends (${after.toFixed(2)} m in half a second, seed ${seed})`);
   }
-  assert.ok(frames > 60, `the match has a half-time (${frames} frames)`);
-  assert.ok(seen >= (frames - 59) * 0.97, `the break shows the players: at least 4 in the picture on ${seen} of ${frames - 59} frames`);
-  assert.ok(fovBreak > fovPlay * 1.15 && fovBreak <= 60, `the lens opens (${fovPlay.toFixed(1)} -> ${fovBreak.toFixed(1)})`);
-  assert.ok(jump < 0.8, `the camera pans, it does not jump (${jump.toFixed(2)} m in a tick)`);
+  assert.equal(changes, 3, 'one change of ends per match');
 });

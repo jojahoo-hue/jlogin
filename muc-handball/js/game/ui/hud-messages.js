@@ -1,8 +1,8 @@
 // Referee messages, the goal splash and the half-time / full-time card of the HUD.
 // Events of the simulation come in; short broadcast-style captions come out.
 
-import { EVT, RESTART } from '../sim/contracts.js';
-import { STRINGS } from './strings.js';
+import { EVT, PHASE, RESTART } from '../sim/contracts.js';
+import { STRINGS, roleName } from './strings.js';
 import { el, icon } from './dom.js';
 
 // A referee whistle: round body with its hole, mouthpiece to the right, two sound marks.
@@ -16,10 +16,19 @@ const PRIO_RESTART = 1;
 const PRIO_MAJOR = 2; // violation, foul, warning
 
 /**
- * @param {{teams: {name: string, short: string}[]}} opts
+ * How long the half-time card stays (ms). The simulation's half-time pause (RULES.halfPause in
+ * js/game/sim/tuning.js) has the same length, so that the second half is not whistled under the
+ * card: tests/ui.strings.test.mjs holds the two together.
+ */
+export const HALF_CARD_MS = 4200;
+export const FULL_CARD_MS = 6000;
+
+/**
+ * @param {{teams: {name: string, short: string}[], category?: function(): string}} opts
+ *        `category()` gives 'F' or 'M', the team on the court (names of the positions)
  * @returns {{element: HTMLElement, onEvent: function(object, object): void, clear: function(): void, dispose: function(): void}}
  */
-export function createMessages({ teams }) {
+export function createMessages({ teams, category }) {
   const title = el('div', 'mh-msg-title');
   const sub = el('div', 'mh-msg-sub');
   const chips = el('div', 'mh-msg-chips');
@@ -40,7 +49,8 @@ export function createMessages({ teams }) {
 
   const cardTitle = el('div', 'mh-card-title');
   const cardScore = el('div', 'mh-card-score');
-  const card = el('div', 'mh-card', [cardTitle, cardScore]);
+  const cardNote = el('div', 'mh-card-note');
+  const card = el('div', 'mh-card', [cardTitle, cardScore, cardNote]);
 
   const element = el('div', 'mh-msgs', [msg, goal, card]);
 
@@ -48,6 +58,7 @@ export function createMessages({ teams }) {
   let msgTimer = 0;
   let goalTimer = 0;
   let cardTimer = 0;
+  let cardKind = ''; // 'half' | 'full' while a period card is up
   let lastSaveAt = -1e9;
   const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -92,7 +103,7 @@ export function createMessages({ teams }) {
     const ut = s && s.match ? s.match.userTeam : -1;
     goal.className = `mh-goal mh-t${e.team}${ut < 0 || e.team === ut ? ' is-ours' : ' is-theirs'}`;
     goalTeam.textContent = teams[e.team] ? teams[e.team].short : '';
-    goalWho.textContent = p ? `${STRINGS.hud.number(p.number)} · ${STRINGS.roles[p.role] || ''}` : '';
+    goalWho.textContent = p ? `${STRINGS.hud.number(p.number)} · ${roleName(p.role, category ? category() : 'F')}` : '';
     goalSpeed.textContent = e.speedKmh > 0 ? STRINGS.hud.speed(e.speedKmh) : '';
     goalSpeed.classList.toggle('is-empty', !(e.speedKmh > 0));
     goal.classList.remove('is-on', 'is-out');
@@ -101,6 +112,10 @@ export function createMessages({ teams }) {
     clearTimeout(goalTimer);
     goalTimer = setTimeout(() => goal.classList.remove('is-on'), 2900);
     // A goal ends whatever the referee was saying.
+    endMessage();
+  }
+
+  function endMessage() {
     clearTimeout(msgTimer);
     msg.classList.remove('is-on');
     current = null;
@@ -114,7 +129,12 @@ export function createMessages({ teams }) {
     goal.classList.add('is-out');
   }
 
-  function showCard(text, score, ttl) {
+  /** A period card (half-time, full time). It clears what no longer applies: the whistle banner and the goal splash. */
+  function showCard(kind, text, score, ttl, note) {
+    endMessage();
+    clearTimeout(goalTimer);
+    goal.classList.remove('is-on', 'is-out');
+    cardKind = kind;
     cardTitle.textContent = text;
     cardScore.textContent = '';
     if (score) {
@@ -126,10 +146,18 @@ export function createMessages({ teams }) {
         el('span', 'mh-card-team mh-t1', teams[1].short),
       );
     }
+    cardNote.textContent = note || '';
+    cardNote.classList.toggle('is-empty', !note);
     void card.offsetWidth;
     card.classList.add('is-on');
     clearTimeout(cardTimer);
-    cardTimer = setTimeout(() => card.classList.remove('is-on'), ttl);
+    cardTimer = setTimeout(endCard, ttl);
+  }
+
+  function endCard() {
+    clearTimeout(cardTimer);
+    card.classList.remove('is-on');
+    cardKind = '';
   }
 
   /**
@@ -140,6 +168,13 @@ export function createMessages({ teams }) {
     const H = STRINGS.hud;
     const players = (s && s.players) || [];
     const short = (t) => (teams[t] ? teams[t].short : '');
+    const period = e.type === EVT.HALF_TIME || e.type === EVT.FULL_TIME;
+    // During a break nothing is whistled: a caption of the half that just ended (an event of the
+    // very tick of the final signal) must not come up beside the period card.
+    const phase = s && s.match ? s.match.phase : '';
+    if (!period && (phase === PHASE.HALF_TIME || phase === PHASE.FULL_TIME)) return;
+    // The game goes on: the half-time card has had its time, whatever the wall clock says.
+    if (!period && cardKind === 'half' && (phase === PHASE.RESTART || phase === PHASE.PLAY)) endCard();
     switch (e.type) {
       case EVT.RESTART: {
         const name = H.restart[e.kind] || '';
@@ -216,10 +251,10 @@ export function createMessages({ teams }) {
         break;
       }
       case EVT.HALF_TIME:
-        showCard(H.halfTime, e.score, 4200);
+        showCard('half', H.halfTime, e.score, HALF_CARD_MS, H.changeEnds);
         break;
       case EVT.FULL_TIME:
-        showCard(s && s.match && s.match.mode === 'penalties' ? H.shootoutEnd : H.fullTime, e.score, 6000);
+        showCard('full', s && s.match && s.match.mode === 'penalties' ? H.shootoutEnd : H.fullTime, e.score, FULL_CARD_MS);
         break;
       default:
         break;
@@ -229,11 +264,11 @@ export function createMessages({ teams }) {
   function clear() {
     clearTimeout(msgTimer);
     clearTimeout(goalTimer);
-    clearTimeout(cardTimer);
+    endCard();
     msg.classList.remove('is-on');
     goal.classList.remove('is-on', 'is-out');
-    card.classList.remove('is-on');
     current = null;
+    lastSaveAt = -1e9;
   }
 
   return { element, onEvent, clear, dispose: clear };

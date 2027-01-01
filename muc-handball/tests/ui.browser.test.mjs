@@ -215,3 +215,208 @@ test('a coaching line swept away at once does not count as seen and comes back',
     assert.deepEqual(r, { context: 'shooter', first: [true, 1], swept: 0, gone: false, back: [true, 1], after: [false, 1] });
   });
 });
+
+// ---- last pass before delivery ---------------------------------------------------------------
+
+test('a period card clears the whistle banner and the goal splash, and says that the teams change ends', { timeout: TIMEOUT }, async () => {
+  await session(async (page, go) => {
+    await go('screen=hud&scene=attack&touch=1', 844, 390);
+    // A second HUD on its own root, fed by hand with the sequences of the real simulation: a throw-in
+    // whistled a second before the half-time signal, a throw-off a second before the final signal.
+    const r = await page.evaluate(async () => {
+      const { createHud } = await import('../js/game/ui/hud.js');
+      const box = document.createElement('div');
+      box.style.cssText = 'position:fixed;inset:0';
+      document.body.append(box);
+      const hud = createHud(box, {});
+      const base = window.__ui.feed.snapshot;
+      const snap = (phase, score) => ({ ...base, match: { ...base.match, phase, score: score || base.match.score } });
+      const on = (sel) => box.querySelector(sel).classList.contains('is-on');
+      const state = () => ({ banner: on('.mh-msg'), goal: on('.mh-goal'), card: on('.mh-card') });
+      const out = {};
+      const play = snap('play');
+      localStorage.removeItem('muc-hb-tips');
+      hud.update(play);
+      hud.onEvent({ type: 'restart', kind: 'throwIn', team: 1, x: 0, z: 10 }, snap('restart'));
+      out.before = { ...state(), title: box.querySelector('.mh-msg-title').textContent };
+      out.tipBefore = on('.mh-tip');
+      const half = snap('halfTime');
+      hud.onEvent({ type: 'halfTime', score: [2, 0] }, half);
+      out.tipAtHalf = on('.mh-tip'); // gone with the event itself, not a fade later
+      hud.update(half);
+      out.half = { ...state(), title: box.querySelector('.mh-card-title').textContent, note: box.querySelector('.mh-card-note').textContent, noteShown: getComputedStyle(box.querySelector('.mh-card-note')).display !== 'none' };
+      // Nothing is whistled during the break: an event of the tick of the signal stays silent.
+      hud.onEvent({ type: 'save', by: 0, held: true }, half);
+      hud.onEvent({ type: 'restart', kind: 'goalkeeperThrow', team: 0, x: 0, z: 0 }, half);
+      out.during = state();
+      // The second half starts: the card leaves with the pause, whatever its own timer says.
+      hud.onEvent({ type: 'restart', kind: 'throwOff', team: 1, x: 0, z: 0 }, snap('restart'));
+      out.second = { ...state(), title: box.querySelector('.mh-msg-title').textContent };
+      // A goal, then the final signal while the splash is still up.
+      hud.onEvent({ type: 'goal', team: 0, scorer: 3, score: [3, 0], speedKmh: 80 }, snap('goal', [3, 0]));
+      out.goal = state();
+      const full = snap('fullTime', [3, 0]);
+      hud.onEvent({ type: 'fullTime', score: [3, 0], stats: base.stats }, full);
+      hud.update(full);
+      out.full = { ...state(), title: box.querySelector('.mh-card-title').textContent, noteShown: getComputedStyle(box.querySelector('.mh-card-note')).display !== 'none' };
+      // "Recommencer": the integration layer keeps the HUD and wipes it.
+      hud.clear();
+      out.cleared = { ...state(), score: [...box.querySelectorAll('.mh-sb-score')].map((e) => e.textContent), tip: on('.mh-tip') };
+      hud.update(play);
+      out.again = { score: [...box.querySelectorAll('.mh-sb-score')].map((e) => e.textContent).join('-'), layer: box.querySelectorAll('.mh-hud').length };
+      out.expectScore = base.match.score.join('-');
+      hud.dispose(); box.remove();
+      return out;
+    });
+    assert.deepEqual(r.before, { banner: true, goal: false, card: false, title: STRINGS.hud.restart.throwIn });
+    assert.deepEqual(r.half, { banner: false, goal: false, card: true, title: STRINGS.hud.halfTime, note: STRINGS.hud.changeEnds, noteShown: true });
+    assert.deepEqual(r.during, { banner: false, goal: false, card: true });
+    assert.deepEqual([r.tipBefore, r.tipAtHalf], [true, false], 'the coaching line leaves with the half');
+    assert.deepEqual(r.second, { banner: true, goal: false, card: false, title: STRINGS.hud.restart.throwOff });
+    assert.deepEqual(r.goal, { banner: false, goal: true, card: false });
+    assert.deepEqual(r.full, { banner: false, goal: false, card: true, title: STRINGS.hud.fullTime, noteShown: false });
+    assert.deepEqual(r.cleared, { banner: false, goal: false, card: false, score: ['0', '0'], tip: false });
+    assert.deepEqual(r.again, { score: r.expectScore, layer: 1 });
+  });
+});
+
+test('the half-time card fits the screen of every phone, with its three lines', { timeout: TIMEOUT }, async () => {
+  await session(async (page, go) => {
+    for (const [w, h] of [...PHONES, [568, 320], [1280, 720]]) {
+      await go(`screen=hud&scene=half${w < 1000 ? '&touch=1' : ''}`, w, h);
+      const m = await page.evaluate(() => {
+        const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+        const shown = (e) => { const s = getComputedStyle(e); return e.getClientRects().length > 0 && s.visibility !== 'hidden' && Number(s.opacity) > 0.05; };
+        const card = document.querySelector('.mh-card');
+        const note = card.querySelector('.mh-card-note');
+        const others = [...document.querySelectorAll('.mh-msg, .mh-goal, .mh-sb, .mh-pause, .mh-btn, .mh-tip, .mh-prompt')].filter(shown);
+        return { on: card.classList.contains('is-on'), card: box(card), note: note.textContent, noteBox: box(note), noteSize: parseFloat(getComputedStyle(note).fontSize), others: others.map((e) => ({ cls: e.className, ...box(e) })) };
+      });
+      const label = `${w}x${h}`;
+      assert.ok(m.on, `${label}: the card is up`);
+      assert.equal(m.note, STRINGS.hud.changeEnds);
+      assert.ok(m.noteSize >= 10, `${label}: the line is readable (${m.noteSize} px)`);
+      assert.ok(m.card.l >= 0 && m.card.r <= w && m.card.t >= 0 && m.card.b <= h, `${label}: card inside the screen ${JSON.stringify(m.card)}`);
+      assert.ok(m.noteBox.l >= m.card.l && m.noteBox.r <= m.card.r && m.noteBox.b <= m.card.b, `${label}: the line stays inside the card`);
+      for (const o of m.others) {
+        assert.ok(!/mh-msg|mh-goal/.test(o.cls), `${label}: ${o.cls} is still up beside the card`);
+        const apart = o.l >= m.card.r || o.r <= m.card.l || o.t >= m.card.b || o.b <= m.card.t;
+        assert.ok(apart, `${label}: the card covers ${o.cls}`);
+      }
+    }
+  });
+});
+
+test('the position under the number is said for the team on the court', { timeout: TIMEOUT }, async () => {
+  await session(async (page, go) => {
+    const read = () => page.evaluate(() => {
+      const s = window.__ui.feed.snapshot;
+      return { role: s.players[s.user.id].role, label: document.querySelector('.mh-user-role').textContent };
+    });
+    await go('screen=hud&scene=attack&touch=1', 844, 390);
+    const f = await read();
+    assert.equal(f.label, STRINGS.roles.F[f.role], 'women by default');
+    await go('screen=hud&scene=attack&touch=1&cat=M', 844, 390);
+    const m = await read();
+    assert.equal(m.label, STRINGS.roles.M[m.role]);
+    // Every position, both teams, through the goal splash and the label; then the choice of the main
+    // menu of the same root, which a HUD created without a category follows.
+    await go('screen=main', 844, 390);
+    const all = await page.evaluate(async (labelM) => {
+      const { createHud } = await import('../js/game/ui/hud.js');
+      const base = window.__ui.feed.snapshot;
+      const out = { F: [], M: [], menu: [] };
+      for (const cat of ['F', 'M']) {
+        const box = document.createElement('div');
+        document.body.append(box);
+        const hud = createHud(box, { category: cat });
+        for (let id = 0; id < 7; id++) {
+          const s = { ...base, match: { ...base.match, phase: 'play' }, user: { ...base.user, id, context: 'defence' } };
+          hud.update(s);
+          hud.onEvent({ type: 'goal', team: 0, scorer: id, score: [1, 0], speedKmh: 70 }, s);
+          out[cat].push([base.players[id].role, box.querySelector('.mh-user-role').textContent, box.querySelector('.mh-goal-who').textContent.split(' · ')[1]]);
+        }
+        hud.dispose(); box.remove();
+      }
+      const root = document.getElementById('game');
+      const s = { ...base, match: { ...base.match, phase: 'play' }, user: { ...base.user, id: 1, context: 'defence' } };
+      const label = () => { window.__ui.hud.update(s); return root.querySelector('.mh-user-role').textContent; };
+      out.role = base.players[1].role;
+      out.menu.push(label());
+      [...root.querySelectorAll('.mh-seg-b')].find((b) => b.textContent === labelM).click();
+      root.querySelector('.mh-b-xl').click(); // "Jouer"
+      out.menu.push(label());
+      window.__ui.hud.setCategory('F');
+      out.menu.push(label());
+      return out;
+    }, STRINGS.menu.categories.M);
+    assert.equal(new Set(all.F.map((x) => x[0])).size, 7, 'the seven positions');
+    for (const cat of ['F', 'M']) for (const [role, label, splash] of all[cat]) {
+      assert.equal(label, STRINGS.roles[cat][role], `${cat} ${role}: label`);
+      assert.equal(splash, STRINGS.roles[cat][role], `${cat} ${role}: goal splash`);
+    }
+    assert.deepEqual(all.menu, [STRINGS.roles.F[all.role], STRINGS.roles.M[all.role], STRINGS.roles.F[all.role]]);
+  });
+});
+
+test('a missing or late stylesheet never leaves a bare court: emergency styles, then the real ones', { timeout: TIMEOUT }, async () => {
+  const probe = () => ({
+    applied: getComputedStyle(document.documentElement).getPropertyValue('--mh-css').trim() === '1',
+    fallback: !!document.querySelector('style[data-mh-css-fallback]'),
+  });
+  /** The main menu as a visitor meets it: is "Jouer" on top, inside the screen, and does it answer? */
+  const menu = (page) => page.evaluate(() => {
+    const b = document.querySelector('.mh-b-xl');
+    const r = b.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    const layer = getComputedStyle(document.querySelector('.mh-menus'));
+    return { text: b.textContent.trim(), onTop: b.contains(top), inside: r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && r.height >= 44, position: layer.position, z: Number(layer.zIndex) };
+  });
+
+  // 1. The sheet does not exist (a host page other than the landing page, a bad deployment).
+  await withPage({ root, urlPath: '/dev/ui.html', width: 844, height: 390, timeout: TIMEOUT }, async (page, ctx) => {
+    let asked = 0;
+    await page.route('**/css/game.css*', (route) => { asked++; route.abort(); });
+    await page.goto(`${ctx.server.url}/dev/ui.html?screen=main&touch=1`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.__ready === true, null, { timeout: TIMEOUT });
+    assert.deepEqual(await page.evaluate(probe), { applied: false, fallback: true });
+    const m = await menu(page);
+    assert.deepEqual(m, { text: STRINGS.menu.play, onTop: true, inside: true, position: 'absolute', z: 30 });
+    const ready = await page.evaluate(async () => (await import('../js/game/ui/index.js')).stylesReady());
+    assert.equal(ready, false, 'stylesReady() tells the host that the sheet is not there');
+    assert.ok(asked >= 3, `the page's own link, then two attempts of the game (${asked} requests)`);
+    assert.deepEqual(ctx.logs.filter((l) => !/Failed to load resource|ERR_FAILED/.test(l)).map((l) => l.replace(/^\[\w+\] /, '')), ['[game] css/game.css is not applied: the interface keeps its emergency styles']);
+    // The match can be started, paused and left: every layer is usable.
+    await page.click('.mh-b-xl');
+    assert.equal(await page.evaluate(() => window.__ui.menus.isOpen()), false);
+    const hud = await page.evaluate(() => {
+      const box = (sel) => { const e = document.querySelector(sel); const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; };
+      return { score: box('.mh-sb'), pause: box('.mh-pause'), shoot: box('.mh-btn-b'), pass: box('.mh-btn-a') };
+    });
+    assert.deepEqual(hud, { score: true, pause: true, shoot: true, pass: true });
+    await page.click('.mh-pause');
+    assert.equal(await page.evaluate(() => document.querySelector('.mh-menus').dataset.screen), 'pause');
+  });
+
+  // 2. The page links nothing and the sheet is slow: emergency styles meanwhile, the real ones after.
+  await withPage({ root, urlPath: '/dev/ui.html', width: 844, height: 390, timeout: TIMEOUT }, async (page, ctx) => {
+    let release;
+    const gate = new Promise((done) => { release = done; });
+    await page.route('**/dev/ui.html*', async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, body: (await res.text()).replace(/<link rel="stylesheet"[^>]*data-mh-css>/, '') });
+    });
+    await page.route('**/css/game.css*', async (route) => { await gate; await route.continue(); });
+    await page.goto(`${ctx.server.url}/dev/ui.html?screen=main`, { waitUntil: 'commit' });
+    await page.waitForFunction(() => !!document.querySelector('.mh-menus.is-open'), null, { timeout: TIMEOUT });
+    assert.deepEqual(await page.evaluate(probe), { applied: false, fallback: true });
+    assert.equal(await page.evaluate(() => document.querySelectorAll('link[data-mh-css]').length), 1, 'the game asked for the sheet itself');
+    assert.equal((await menu(page)).onTop, true);
+    release();
+    await page.waitForFunction(() => window.__ready === true, null, { timeout: TIMEOUT });
+    await page.waitForFunction(() => !document.querySelector('style[data-mh-css-fallback]'), null, { timeout: TIMEOUT });
+    assert.deepEqual(await page.evaluate(probe), { applied: true, fallback: false });
+    assert.equal(await page.evaluate(async () => (await import('../js/game/ui/index.js')).stylesReady()), true);
+    assert.deepEqual(ctx.logs, []);
+  });
+});

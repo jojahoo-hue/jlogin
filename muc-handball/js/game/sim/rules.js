@@ -60,7 +60,7 @@ function changeEnds(M) {
   M.dir[1] = -M.dir[1];
   for (let i = 0; i < 14; i++) {
     const p = M.players[i];
-    p.y = 0; p.vx = 0; p.vy = 0; p.vz = 0;
+    p.y = 0; p.vx = 0; p.vy = 0; p.vz = 0; p.bvx = 0; p.bvz = 0;
     if (p.hasBall) dropBall(M, p); // (somebody caught the ball after the whistle: it goes back to the centre spot)
     if (p.stance !== STANCE.FREE) setStance(p, STANCE.FREE);
     if (p.arm !== ARM.FREE) setArm(p, ARM.FREE);
@@ -84,6 +84,10 @@ function changeEnds(M) {
       const z = _cutZ[i] + Math.sin(a) * (CUT_MIN + 0.05);
       const own = -M.dir[p.team] * x;
       if (own < 0.6 || own > 12.5 || Math.abs(z) > 9.3) continue;
+      // (not on top of somebody else: two bodies put closer than they can stand push each other away at once)
+      let free = true;
+      for (let j = 0; j < 14 && free; j++) if (j !== i && M.players[j].onCourt && hyp(x - M.players[j].x, z - M.players[j].z) < 0.9) free = false;
+      if (!free) continue;
       const d = hyp(x - tx, z - tz);
       if (d < best) { best = d; p.x = x; p.z = z; }
     }
@@ -191,6 +195,18 @@ function teamInOwnHalf(M, team) {
   return true;
 }
 
+/** True while an opponent of the thrower still stands well inside the 3 m circle of a throw. */
+function circleBusy(M) {
+  const R = M.restart;
+  if (R.kind === RESTART.GOALKEEPER_THROW || R.kind === RESTART.SEVEN_METRE) return false;
+  const lim = RULES.circle - 0.12;
+  for (let i = (1 - R.team) * 7 + 1; i < (1 - R.team) * 7 + 7; i++) {
+    const p = M.players[i];
+    if (p.onCourt && hyp(p.x - R.x, p.z - R.z) < lim) return true;
+  }
+  return false;
+}
+
 function updateRestart(M, dt) {
   const R = M.restart;
   const b = M.ball;
@@ -237,6 +253,8 @@ function updateRestart(M, dt) {
       M.fetcher = -1;
       if (R.kind === RESTART.THROW_OFF) ok = R.prepT > 0.5 && (teamInOwnHalf(M, R.team) || R.prepT > 2.6);
       else if (R.kind === RESTART.SEVEN_METRE) ok = R.prepT > 2.0;
+      // The opponents are 3 m away before the throw is given: the referee waits for them (not for ever).
+      if (ok && R.prepT < RULES.circleWait && circleBusy(M)) ok = false;
       if (atSpot && ok) {
         R.ready = true;
         R.timeLeft = RULES.restartLimit;

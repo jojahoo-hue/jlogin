@@ -93,7 +93,9 @@ export function updateContacts(M, dt) {
     }
   }
   if (c.arm === ARM.DRIBBLE) {
-    if (c.contactT >= 0.1 && who.arm === ARM.FREE && c.stealT === 0) {
+    // (the arm is back from whatever it did before: a second reach in the tick the first one ends would put the
+    // hand back at the hip in no time)
+    if (c.contactT >= 0.1 && who.arm === ARM.FREE && who.armT >= 0.15 && c.stealT === 0) {
       setArm(who, ARM.REACH, 0.2);
       who.armHold = 0.45;
       setAim(who, b.x, Math.max(0.5, b.y), b.z);

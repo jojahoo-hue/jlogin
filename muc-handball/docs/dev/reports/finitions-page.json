@@ -1,0 +1,50 @@
+{
+ "status": "done",
+ "summary": "All three items are real and fixed in my files. The page's own test script ends ALL OK (293 checks, new sections 26, 27, 28), and the automatic match on dev/game.html (low tier, 640 x 360) reaches the result screen with an empty console.\n\nThe whole suite (198 tests) was red on two runs: one failure on the first, two on the second (\"the stick follows the screen\" and \"a download that stalls\", both in tests/game.browser.test.mjs). Those tests load dev/game.html, and js/game/camera.js and js/game/main.js were being edited by others during the runs. Run alone right afterwards, both pass. Of my files only js/config.js reaches that page (town name and the new preview setting).\n\nTwo choices you should know about:\n- **Ribbon placement.** It is the top line of the sticky header on the page, and a strip of its own above the game; the game stage starts below it, so the game loses 24 px of height while preview is on. On phones up to 480 px wide the hero picture gives up those 24 px so both hero buttons stay on the first screen.\n- **Ribbon without script.** The two ribbon lines are written in index.html, so visitors without JavaScript (or with a broken config) still see the warning. The consequence: after `preview: false`, a no-script visitor still sees it until the two `data-preview` lines are deleted from index.html. The README gives this as an optional third step.\n\nI also rewrote a few masculine phrases beyond the three you listed (details under page-1). Nothing from memory was used. No process of mine is left running; a `node match.mjs` with its Chromium belongs to another session.\n\nNotes are current in /tmp/claude-0/s/147725518373/scratchpad/work/site/NOTES.md; screenshots are in /tmp/claude-0/s/147725518373/scratchpad/work/site/p4/ (sheet-b.png shows the page, the game and the form under the ribbon).",
+ "results": [
+  {
+   "id": "page-1",
+   "verdict": "fixed",
+   "evidence": "Confirmed by reading the three places, then the whole page text and every string js/site.js writes. Changes in index.html: \"des partenaires qui comptent sur toi\"; \"puis viens les essayer en vrai, avec quelqu'un dans le but\" (was \"contre un vrai gardien\"); \"Six joueuses ou joueurs de champ, plus la gardienne ou le gardien, dans chaque équipe. Assez peu pour que tout le monde compte\"; title \"Le réflexe dans le but\" and \"la gardienne ou le gardien a moins d'une demi-seconde\"; \"Chez les adultes, en club amateur\" (was \"adultes amateurs\"); the licence sentence, in step 3 and in the FAQ, now reads \"il faut un certificat médical à partir de 18 ans, et un questionnaire de santé à remplir avant 18 ans\" (was \"un adulte fournit / un mineur remplit\", same facts). In js/site.js: \"avec une vraie équipe.\" (was \"de vrais coéquipiers\") and \"ça arrive aux meilleures équipes\" (was \"aux meilleurs\"). New test section 26 scans the visible page and the five lines shown above the form after a match (no result, win, loss, draw, watched) for masculine-only player words: passes."
+  },
+  {
+   "id": "page-2",
+   "verdict": "fixed",
+   "evidence": "Font check first, with fontTools on the eight woff2 files in assets/fonts: every Barlow and Barlow Condensed file holds both U+0153 (œ) and U+0152 (Œ), so nothing keeps \"oe\". Replaced in index.html (13 places: title, description, og:description, hero, sections, FAQ, footer) and in js/config.js (place.venue, place.city, board message \"SCHŒLCHER, CAMPUS UNIVERSITAIRE\"). No address, file name, e-mail or URL contained the word, so none changed. The README and the game's own files do not print it. Screenshots show the ligature in the hero kicker (capitals, Barlow Condensed) and in running text. New test section 27: no \"Schoelcher\" in visible text, title or share texts; config values; addresses and links without ligature; each of the 8 loaded faces draws œ and Œ itself rather than from a fallback. Undoing the city through MUTATE=old-town makes three checks fail. I did not capture the advertising board in the game with the new message; the board code upper-cases the message and uses barlow-condensed-800-italic, which has Œ."
+  },
+  {
+   "id": "page-3",
+   "verdict": "fixed",
+   "evidence": "Added `preview: true` to CLUB in js/config.js with a French comment. index.html carries `<html class=\"is-preview\">` and two lines `<p class=\"preview-note\" data-preview>Aperçu : informations à confirmer par le club</p>` (non-breaking space before the colon): one as the first line of the sticky header, one at the top of the game overlay. css/site.css gives it a 24 px strip (`--note-h`, 0 px without the class); scroll offsets and hero heights use the whole header height; the game stage, waiting panel and quit button start below the strip. js/site.js removes both lines and the class when `CLUB.preview !== true`. README: a row in the settings table and a section \"Le bandeau « Aperçu », et comment l'enlever\" in part 5. Test section 28 at 320x568, 390x844, 844x390 and 1440x900: ribbon whole on the first screen, over no header or play button, no overflow, still the header's top line at six scroll positions, \"Rejoindre\" lands the form title below the header, ribbon above the game with the stage starting exactly under it and the quit button 11 px below; failure panel clear at 320; shown without JavaScript; with preview false, absent or a text value: no element, no word of it, header back to 60 px, game full screen, console empty. Undoing the overlay inset or the removal (MUTATE=note-overlay, preview-stuck) fails 4 checks each. Looked at with the real game at 844x390: the menu and its buttons sit under the strip, nothing hidden."
+  }
+ ],
+ "weaknesses": [
+  "With preview set to false, a visitor without JavaScript still sees the ribbon until the two data-preview lines are deleted from index.html (README step 3, optional). A visitor with JavaScript may see it flash for an instant before js/site.js removes it, until those lines are deleted.",
+  "The page passes under the sticky header as it always did, so the ribbon makes that header 24 px taller; it is never laid over content as a floating element. If you wanted a floating badge instead, this is not it.",
+  "In the game the strip takes 24 px of height from the stage (366 of 390 px on a phone held sideways). I checked the game menu under it, not a whole match played through index.html with the ribbon on.",
+  "On phones up to 480 px wide the hero picture is 24 px shorter while preview is on; the bottom of the goal is slightly cropped at 320 px (hidden by the gradient).",
+  "The SCHŒLCHER board message was not captured in the 3D scene; the evidence is the font's glyph table and the board code, not a picture.",
+  "Wording choices beyond the three quoted lines (licence sentence, \"Le réflexe dans le but\", \"avec quelqu'un dans le but\") are mine; the client may prefer other phrasings. \"des tout-petits aux adultes\" and \"seniors masculins\" were left as they are.",
+  "The whole suite was never green in one run during my pass (1 then 2 failures in game.browser tests, which passed when re-run alone); I attribute them to concurrent edits in js/game, not proven beyond the re-run.",
+  "js/site.js is now about 662 lines (spec aims under 600, already exceeded before this pass).",
+  "I installed fonttools and brotli with pip in the session's Python to read the font files; nothing in the project depends on them.",
+  "pass4-edit.py and pass4-sections.txt in work/site are one-shot scripts that already ran; they must not be re-run."
+ ],
+ "files": [
+  "/home/user/jlogin/muc-handball/index.html",
+  "/home/user/jlogin/muc-handball/css/site.css",
+  "/home/user/jlogin/muc-handball/js/site.js",
+  "/home/user/jlogin/muc-handball/js/config.js",
+  "/home/user/jlogin/muc-handball/README.md",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/test.mjs",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/NOTES.md",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/p4/sheet-a.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/p4/sheet-b.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/p4/sheet-c.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/p4/full-test.log"
+ ],
+ "requests": [
+  "Colleague producing the poster and share image: the hero picture on phones up to 480 px wide is 24 px shorter while CLUB.preview is true (css/site.css, `.hero-scene { height: calc(36vw - var(--note-h)); }`); check the poster crop at 320 and 390 px with the ribbon on.",
+  "Game/UI owner (optional): dev/game.html does not show the preview ribbon, only the landing page's overlay does. If the game is ever hosted elsewhere while preview is on, that host needs its own notice."
+ ]
+}

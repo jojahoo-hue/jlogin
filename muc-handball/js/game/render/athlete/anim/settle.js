@@ -125,11 +125,15 @@ export function createSettle(env) {
       if (unbend(side.TH, side.CA, side.FO, side.BA, side.thighDir, side.calfDir, side.kneeHinge)) { dirty[side.CA] = 1; moved = true; }
     }
     if (moved) fk(rig, Q, hip, P);
-    // Limbs that are not placed by the leg solver (dive, lying) still do not go through the floor.
+    // Limbs that are not placed by the leg solver (dive, lying) still do not go through the floor. That
+    // includes a foot of a posed leg which the layers above had to lift off the floor: its place is not game
+    // truth, it is lifted again from where the filtered leg has it. (Put back where the unfiltered pose had it,
+    // the foot of a diving keeper came down 17 cm in the frame the body met the floor.)
     const floor = -world.y;
     let lifted = 0;
     for (let f = 0; f < 2; f++) {
       const ft = feet[f];
+      if (ft.solve && !ft.hold) ft.solve = false;
       if (ft.solve) continue;
       const side = sides[f], o = f * 11, a = side.FO * 3;
       qrot(Q, side.FO * 4, side.ballFromAnkle[0], side.ballFromAnkle[1], side.ballFromAnkle[2], V, 0);

@@ -362,8 +362,37 @@ export function limbEase(t, dur) {
 }
 
 /**
+ * True when a reach is made with a leg: a goalkeeper's save of a ball below 0.80 m (reference) above the
+ * FLOOR. A court player always reaches with a hand: he or she may not play the ball with the foot, and a
+ * defender who goes for a dribbled ball goes down for it with the arm. The height is the one above the floor,
+ * not above the feet: it does not change while a keeper leaves the floor in a dive, so the limb does not either.
+ */
+export function reachLow(p) {
+  return p.role === 'GK' && p.aimY / (p.height / REF_HEIGHT) < 0.8;
+}
+
+const REACH_MARGIN = 0.03; // reference metres
+
+/**
+ * Keeps a reach on the side it started on. reachInfo() takes the side from the aim as the body sees it in
+ * that tick, and the body moves during a reach (a dive carries a keeper past the ball, a turn swings the aim
+ * across the chest): the collider then jumped from one hand to the other in the middle of the reach. The
+ * simulation calls this in every tick of a reach: the first call notes the side (p.reachSide, 0 = not yet),
+ * the next ones move the aim the little it takes to stay on it (onto that side of the chest, where the trunk
+ * is anyway). The latch lives in the aim, so everybody who reads a snapshot finds the same limb.
+ */
+export function holdReachSide(p) {
+  const a = worldToLocal(p, p.aimX, p.aimY, p.aimZ, reachInfo._a);
+  if (!p.reachSide) { p.reachSide = a[2] >= 0 ? 1 : -1; if (Math.abs(a[2]) >= REACH_MARGIN) return; }
+  if (p.reachSide * a[2] >= REACH_MARGIN) return;
+  localToWorld(p, a[0], a[1], p.reachSide * REACH_MARGIN, holdReachSide._w);
+  p.aimX = holdReachSide._w.x; p.aimZ = holdReachSide._w.z;
+}
+holdReachSide._w = { x: 0, y: 0, z: 0 };
+
+/**
  * Where the reaching limb currently is, for a player whose arm is REACH (goalkeeper save, steal).
- * The limb is chosen from the target: below 0.80 m (reference) a foot goes, otherwise a hand,
+ * The limb is chosen from the target: a hand, or for a goalkeeper's low save a foot (reachLow),
  * on the side of the target. It travels from its rest position to the target (clamped to what
  * the limb can reach from the shoulder or the hip) with an ease-in-out over armDur (limbEase).
  * @returns {{limb: string, side: number, k: number, radius: number, local: number[], x: number, y: number, z: number}}
@@ -371,7 +400,7 @@ export function limbEase(t, dur) {
 export function reachInfo(p, out = { limb: 'handR', side: 1, k: 0, radius: 0.11, local: [0, 0, 0], x: 0, y: 0, z: 0 }) {
   const a = worldToLocal(p, p.aimX, p.aimY, p.aimZ, reachInfo._a);
   const side = a[2] >= 0 ? 1 : -1;
-  const low = a[1] < 0.8;
+  const low = reachLow(p);
   const rest = low ? LIMB.footRest : LIMB.handReady;
   const ox = 0;
   const oy = low ? BODY.hipY : BODY.shoulderY;

@@ -1,16 +1,16 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" class="is-preview">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>MUC Handball, Schoelcher&nbsp;: joue un match, puis rejoins le club</title>
-<meta name="description" content="Le Martinique Université Club Handball t’invite sur le terrain&nbsp;: joue un match de handball en 3D dans ton navigateur, puis viens essayer en vrai à Schoelcher, à quelques minutes de Fort-de-France.">
+<title>MUC Handball, Schœlcher&nbsp;: joue un match, puis rejoins le club</title>
+<meta name="description" content="Le Martinique Université Club Handball t’invite sur le terrain&nbsp;: joue un match de handball en 3D dans ton navigateur, puis viens essayer en vrai à Schœlcher, à quelques minutes de Fort-de-France.">
 <meta name="theme-color" content="#0b5cad">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="fr_FR">
 <meta property="og:site_name" content="MUC Handball">
 <meta property="og:title" content="MUC Handball&nbsp;: joue un match, puis rejoins le club">
-<meta property="og:description" content="Un match de handball en 3D dans ton navigateur, et un vrai club à Schoelcher pour continuer sur le terrain.">
+<meta property="og:description" content="Un match de handball en 3D dans ton navigateur, et un vrai club à Schœlcher pour continuer sur le terrain.">
 <meta name="twitter:card" content="summary_large_image">
 <!-- ADRESSE DU SITE (voir README, partie 4). L'image qui accompagne le lien partagé sur Facebook ou WhatsApp
      doit être donnée avec l'adresse complète du site : remplace https://ADRESSE-DU-SITE/ dans les deux lignes
@@ -54,6 +54,8 @@ FIN -->
 <a class="skip" href="#contenu">Aller au contenu</a>
 
 <header class="top page" id="haut">
+  <!-- APERÇU : bandeau affiché tant que « preview: true » est écrit dans js/config.js (voir README, partie 5). -->
+  <p class="preview-note" data-preview>Aperçu&nbsp;: informations à confirmer par le club</p>
   <div class="wrap top-in">
     <a class="brand" href="#accueil" aria-label="MUC Handball, retour en haut de la page">
       <span class="mono" aria-hidden="true"><span data-club="short">MUC</span></span>
@@ -118,9 +120,9 @@ FIN -->
 <!-- HERO-SCENE:END -->
   </div>
   <div class="wrap hero-in">
-    <p class="kicker kicker-sun"><span data-club="name">Martinique Université Club Handball</span> <span class="dot" aria-hidden="true"></span> <span data-club="place.city">Schoelcher</span></p>
+    <p class="kicker kicker-sun"><span data-club="name">Martinique Université Club Handball</span> <span class="dot" aria-hidden="true"></span> <span data-club="place.city">Schœlcher</span></p>
     <h1 id="hero-title">Prends le ballon. <em>Rejoins l’équipe.</em></h1>
-    <p class="hero-lead">Joue un match de handball tout de suite, sur ton écran. Puis viens le vivre en vrai avec le <span data-club="short">MUC</span>, à <span data-club="place.city">Schoelcher</span><span data-club-if="place.near">, <span data-club="place.near">à quelques minutes de <span class="nw">Fort-de-France</span></span></span>.</p>
+    <p class="hero-lead">Joue un match de handball tout de suite, sur ton écran. Puis viens le vivre en vrai avec le <span data-club="short">MUC</span>, à <span data-club="place.city">Schœlcher</span><span data-club-if="place.near">, <span data-club="place.near">à quelques minutes de <span class="nw">Fort-de-France</span></span></span>.</p>
     <div class="hero-actions">
       <button type="button" class="btn btn-big btn-sun" data-play>
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 4.5v15l13-7.5z" fill="currentColor"/></svg>
@@ -174,8 +176,8 @@ FIN -->
       <article class="who-card reveal">
         <p class="who-tag">Ado, étudiante, étudiant</p>
         <h3>Tu veux une équipe et de l’adrénaline</h3>
-        <p>Du contact, de la vitesse, des buts tout le temps, et des coéquipiers qui comptent sur toi. Le hand se joue à fond, puis on en reparle ensemble après le match.</p>
-        <p>Le club joue sur le campus universitaire de <span data-club="place.city">Schoelcher</span>. Teste d’abord tes tirs dans le jeu, puis viens les essayer contre un vrai gardien.</p>
+        <p>Du contact, de la vitesse, des buts tout le temps, et des partenaires qui comptent sur toi. Le hand se joue à fond, puis on en reparle ensemble après le match.</p>
+        <p>Le club joue sur le campus universitaire de <span data-club="place.city">Schœlcher</span>. Teste d’abord tes tirs dans le jeu, puis viens les essayer en vrai, avec quelqu’un dans le but.</p>
         <button type="button" class="link-arrow" data-play>Lancer un match</button>
         <a class="link-arrow no-js" href="#inscription">Écrire au club</a>
       </article>
@@ -193,7 +195,7 @@ FIN -->
       <li class="stat reveal">
         <p class="stat-num">7</p>
         <h4>Sept sur le terrain</h4>
-        <p>Six joueurs de champ et un gardien par équipe. Assez peu pour que chacun compte, assez pour former une vraie bande.</p>
+        <p>Six joueuses ou joueurs de champ, plus la gardienne ou le gardien, dans chaque équipe. Assez peu pour que tout le monde compte, assez pour former une vraie bande.</p>
       </li>
       <li class="stat reveal">
         <p class="stat-num">3 <small>pas</small></p>
@@ -203,12 +205,12 @@ FIN -->
       <li class="stat reveal">
         <p class="stat-num">60 <small>km/h</small></p>
         <h4>Ça part vite</h4>
-        <p>Chez les adultes amateurs, un tir quitte la main à plus de 60&nbsp;km/h. Tu apprendras à lancer fort, et à viser juste.</p>
+        <p>Chez les adultes, en club amateur, un tir quitte la main à plus de 60&nbsp;km/h. Tu apprendras à lancer fort, et à viser juste.</p>
       </li>
       <li class="stat reveal">
         <p class="stat-num">0,5 <small>s</small></p>
-        <h4>Le réflexe du gardien</h4>
-        <p>Sur un tir puissant à 9&nbsp;mètres, le gardien a moins d’une demi-seconde pour réagir. Un arrêt, et toute l’équipe se lève.</p>
+        <h4>Le réflexe dans le but</h4>
+        <p>Sur un tir puissant à 9&nbsp;mètres, la gardienne ou le gardien a moins d’une demi-seconde pour réagir. Un arrêt, et toute l’équipe se lève.</p>
       </li>
     </ul>
   </div>
@@ -227,12 +229,12 @@ FIN -->
   <div class="wrap club-grid">
     <div class="reveal">
       <p class="kicker kicker-sun">Le club</p>
-      <h2 id="club-title">Un vrai club, à <span data-club="place.city">Schoelcher</span></h2>
+      <h2 id="club-title">Un vrai club, à <span data-club="place.city">Schœlcher</span></h2>
       <p class="lead">Le <strong data-club="name">Martinique Université Club Handball</strong> est un club amateur<span data-club-if="federation">, affilié à la <span data-club="federation">Fédération Française de Handball</span></span>. On s’y entraîne et on y joue <span data-club-if="place.near"><span data-club="place.near">à quelques minutes de <span class="nw">Fort-de-France</span></span>, </span>sur le campus universitaire.</p>
       <dl class="facts">
         <div class="fact" data-club-if="place.venue">
           <dt>Où&nbsp;?</dt>
-          <dd><span data-club="place.venue">Hall des sports du campus universitaire de Schoelcher</span><span data-club-if="place.campus"> (<span data-club="place.campus">Université des Antilles</span>)</span>, <span data-club="place.postcode">97233</span> <span data-club="place.city">Schoelcher</span>.
+          <dd><span data-club="place.venue">Hall des sports du campus universitaire de Schœlcher</span><span data-club-if="place.campus"> (<span data-club="place.campus">Université des Antilles</span>)</span>, <span data-club="place.postcode">97233</span> <span data-club="place.city">Schœlcher</span>.
             <a class="link-arrow link-sun" data-club-if="place.mapUrl" data-club-href="place.mapUrl" href="#club" hidden rel="noopener noreferrer">Voir sur une carte</a></dd>
         </div>
         <div class="fact" data-club-if="teamsSeen">
@@ -255,7 +257,7 @@ FIN -->
       <p class="ticket-top"><span class="mono mono-big" aria-hidden="true"><span data-club="short">MUC</span></span></p>
       <p class="ticket-title">Ta première séance</p>
       <ul class="ticket-list">
-        <li><strong>Lieu</strong> <span data-club="place.venue">Hall des sports du campus universitaire de Schoelcher</span></li>
+        <li><strong>Lieu</strong> <span data-club="place.venue">Hall des sports du campus universitaire de Schœlcher</span></li>
         <li><strong>Tenue</strong> Short, tee-shirt, chaussures propres pour la salle</li>
         <li><strong>À prendre</strong> De l’eau, et l’envie de jouer</li>
         <li><strong>Avant de venir</strong> Un message au club pour convenir du jour</li>
@@ -340,7 +342,7 @@ FIN -->
       <li class="step reveal">
         <span class="step-num" aria-hidden="true">3</span>
         <h3>Prends ta licence</h3>
-        <p>La demande de licence passe par le club, qui t’explique la marche à suivre. Pour une première licence, un adulte fournit un certificat médical&nbsp;; un mineur remplit un questionnaire de santé.<span data-club-if="contact.helloasso"> Le club propose l’adhésion en ligne sur <a data-club-href="contact.helloasso" href="https://www.helloasso.com/associations/martinique-universite-club-handball" rel="noopener noreferrer">sa page HelloAsso</a>.</span></p>
+        <p>La demande de licence passe par le club, qui t’explique la marche à suivre. Pour une première licence, il faut un certificat médical à partir de 18&nbsp;ans, et un questionnaire de santé à remplir avant 18&nbsp;ans.<span data-club-if="contact.helloasso"> Le club propose l’adhésion en ligne sur <a data-club-href="contact.helloasso" href="https://www.helloasso.com/associations/martinique-universite-club-handball" rel="noopener noreferrer">sa page HelloAsso</a>.</span></p>
       </li>
     </ol>
     <p class="tip reveal"><strong>Bon à savoir.</strong> Le Pass’Sport, une aide de l’État, peut réduire le prix de l’inscription pour les jeunes qui y ont droit. Les conditions changent chaque saison&nbsp;: elles sont sur pass.sports.gouv.fr.</p>
@@ -467,11 +469,11 @@ FIN -->
       </details>
       <details class="reveal">
         <summary>Quels papiers faut-il pour la licence&nbsp;?</summary>
-        <p>La demande de licence se fait avec le club. Pour une première licence, un adulte fournit un certificat médical et un mineur remplit un questionnaire de santé. Le club t’indique le reste des pièces à fournir.</p>
+        <p>La demande de licence se fait avec le club. Pour une première licence, il faut un certificat médical à partir de 18&nbsp;ans, et un questionnaire de santé à remplir avant 18&nbsp;ans. Le club t’indique le reste des pièces à fournir.</p>
       </details>
       <details class="reveal">
         <summary>Où et quand ont lieu les entraînements&nbsp;?</summary>
-        <p>Les entraînements ont lieu ici&nbsp;: <span data-club="place.venue">Hall des sports du campus universitaire de Schoelcher</span>. <span data-club-unless="trainings">Pour les jours et les heures, demande au club&nbsp;: ils dépendent du groupe et changent d’une saison à l’autre.</span><span data-club-if="trainings" hidden>Les horaires sont dans la partie «&nbsp;Le club&nbsp;» de cette page.</span></p>
+        <p>Les entraînements ont lieu ici&nbsp;: <span data-club="place.venue">Hall des sports du campus universitaire de Schœlcher</span>. <span data-club-unless="trainings">Pour les jours et les heures, demande au club&nbsp;: ils dépendent du groupe et changent d’une saison à l’autre.</span><span data-club-if="trainings" hidden>Les horaires sont dans la partie «&nbsp;Le club&nbsp;» de cette page.</span></p>
       </details>
       <details class="reveal">
         <summary>Qu’est-ce qu’il faut apporter à la première séance&nbsp;?</summary>
@@ -508,7 +510,7 @@ FIN -->
   <div class="wrap foot-grid">
     <div>
       <p class="foot-brand"><span class="mono" aria-hidden="true"><span data-club="short">MUC</span></span> <strong data-club="name">Martinique Université Club Handball</strong></p>
-      <p><span data-club="place.venue">Hall des sports du campus universitaire de Schoelcher</span><br><span data-club="place.postcode">97233</span> <span data-club="place.city">Schoelcher</span>, Martinique</p>
+      <p><span data-club="place.venue">Hall des sports du campus universitaire de Schœlcher</span><br><span data-club="place.postcode">97233</span> <span data-club="place.city">Schœlcher</span>, Martinique</p>
     </div>
     <div>
       <p class="foot-title">Le club en ligne</p>
@@ -536,6 +538,8 @@ FIN -->
 
 <!-- ===================================================================== GAME OVERLAY -->
 <div class="game" id="game-overlay" role="dialog" aria-modal="true" aria-label="Jeu de handball" hidden>
+  <!-- APERÇU : le même bandeau, au-dessus du jeu. -->
+  <p class="preview-note" data-preview>Aperçu&nbsp;: informations à confirmer par le club</p>
   <div class="game-stage" id="game-stage"></div>
   <div class="game-wait page" id="game-wait">
     <div class="game-wait-box">

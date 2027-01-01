@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeRoster, QUALITY } from '../js/game/sim/contracts.js';
-import { decodePart, morphPositions, morphJoints } from '../js/game/render/athlete/body/assets.js';
+import { decodePart, morphPositions, morphJoints, manifestName, planLevels } from '../js/game/render/athlete/body/assets.js';
 import { describeLook } from '../js/game/render/athlete/body/look.js';
 
 const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../assets/athletes');
@@ -23,6 +23,23 @@ for (const s of ['l', 'r']) {
   GAME_BONES.push(`thigh_${s}`, `calf_${s}`, `foot_${s}`, `ball_${s}`);
 }
 
+test('the manifests the game downloads: one category each, the same content, the true sizes', () => {
+  const files = (entry) => [entry.rig.file, entry.scalpMask, ...entry.levels.map((l) => l.file), ...entry.skin.flatMap((v) => Object.values(v.files))];
+  for (const [cat, entry] of Object.entries(manifest.categories)) {
+    const slim = JSON.parse(fs.readFileSync(path.join(dir, manifestName(cat)), 'utf8'));
+    assert.deepEqual(Object.keys(slim.categories), [cat], 'nothing of the other category');
+    assert.deepEqual(slim.categories[cat], entry);
+    for (const k of Object.keys(manifest)) if (k !== 'categories' && k !== 'bytes') assert.deepEqual(slim[k], manifest[k], k);
+    const own = [manifest.hair.file, ...files(entry)];
+    assert.deepEqual(Object.keys(slim.bytes).sort(), [...own].sort(), 'the sizes of its own files, and of no other');
+    for (const f of own) {
+      assert.equal(slim.bytes[f], size(f), `size of ${f}`);
+      assert.equal(manifest.bytes[f], size(f), `size of ${f}`);
+    }
+    assert.ok(size(manifestName(cat)) < 0.6 * size('manifest.json'), 'about half of the complete manifest');
+  }
+});
+
 test('manifest: 53 game bones, valid hierarchy, tiers', () => {
   assert.equal(manifest.bones.length, 53);
   assert.deepEqual([...manifest.bones].sort(), [...GAME_BONES].sort());
@@ -33,6 +50,9 @@ test('manifest: 53 game bones, valid hierarchy, tiers', () => {
     assert.equal(manifest.tiers[q].length, 3, `tier ${q}`);
     for (const lv of manifest.tiers[q]) assert.ok(lv >= 0 && lv < 4);
     assert.ok(manifest.tiers[q][0] <= manifest.tiers[q][1] && manifest.tiers[q][1] <= manifest.tiers[q][2]);
+    // The game asks for detail 0 (close-ups) and for one other detail (1, or 2 on `low`): a third
+    // level in a tier would be downloaded and built for fourteen athletes, and never drawn.
+    assert.equal(manifest.tiers[q][1], manifest.tiers[q][2], `tier ${q} lists a level that is never shown`);
   }
   assert.deepEqual(Object.keys(manifest.categories).sort(), ['F', 'M']);
 });
@@ -150,7 +170,7 @@ for (const [cat, entry] of Object.entries(manifest.categories)) {
   });
 
   test(`${cat}: triangle budgets of every tier`, () => {
-    const limits = { ultra: [35000, 9000, 4500], high: [35000, 9000, 4500], medium: [35000, 4600, 2700], low: [4600, 2700, 2700] };
+    const limits = { ultra: [35000, 9000, 9000], high: [35000, 9000, 9000], medium: [35000, 4600, 4600], low: [4600, 2700, 2700] };
     for (const q of QUALITY) {
       manifest.tiers[q].forEach((lv, detail) => {
         const n = athleteTriangles(entry.levels[lv].parts, hairNames);
@@ -232,18 +252,23 @@ test('textures and licence are present', () => {
   assert.match(licence, /skins\/textures\/young_darkskinned_female_diffuse\.png/);
 });
 
-test('download budgets', () => {
+test('download budgets: what a match waits for, and what follows in the background', () => {
   const files = fs.readdirSync(dir);
   const total = files.reduce((a, f) => a + size(f), 0);
   assert.ok(total <= 12 * MB, `folder is ${(total / MB).toFixed(2)} MB`);
+  // Before the match can start: manifest, rig, textures and the levels of details 1 and 2.
+  const firstLimit = { low: 0.75, medium: 1, high: 1.6, ultra: 1.6 };
   for (const [cat, entry] of Object.entries(manifest.categories)) {
     for (const q of QUALITY) {
-      let bytes = size('manifest.json') + size(entry.rig.file) + size(manifest.hair.file);
-      for (const lv of new Set(manifest.tiers[q])) bytes += size(entry.levels[lv].file);
+      const { first, later } = planLevels(manifest.tiers[q]);
+      let bytes = size(manifestName(cat)) + size(entry.rig.file) + size(manifest.hair.file) + size(entry.scalpMask);
       for (const v of entry.skin) bytes += size(v.files[String(manifest.skinSize[q])]);
-      bytes += size(entry.scalpMask);
-      const limit = q === 'low' ? 2.5 : 6;
-      assert.ok(bytes <= limit * MB, `${cat} ${q}: ${(bytes / MB).toFixed(2)} MB for one match (limit ${limit})`);
+      for (const lv of first) bytes += size(entry.levels[lv].file);
+      assert.ok(bytes <= firstLimit[q] * MB, `${cat} ${q}: ${(bytes / MB).toFixed(2)} MB before the match can start (limit ${firstLimit[q]})`);
+      assert.ok(later.length <= 1);
+      for (const lv of later) bytes += size(entry.levels[lv].file);
+      const limit = q === 'low' ? 1.5 : 4.5;
+      assert.ok(bytes <= limit * MB, `${cat} ${q}: ${(bytes / MB).toFixed(2)} MB for one match, close-ups included (limit ${limit})`);
     }
   }
 });

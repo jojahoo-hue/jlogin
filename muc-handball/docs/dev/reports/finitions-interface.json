@@ -1,0 +1,70 @@
+{
+ "status": "done",
+ "summary": "All six interface items are fixed inside my files. The UI tests are green (18), and the real game runs clean at the four sizes asked.\n\nThe whole suite gave 197 of 198 on my run. The one failure was `tests/sim.rules.test.mjs` \"throw-off: team 0 starts from the centre\"; it imports no UI file, simulation files were being edited at that minute, and it passed on a re-run two minutes later.\n\nOne gap needs the integration layer: a match started without the menu (`dev/game.html?auto=1&cat=M`) still shows the women's position names, because the HUD has no way to learn the team from a snapshot. Visitors on the site always go through the menu, where it is correct.\n\nBeyond the items:\n- **Coaching line:** it now also leaves at once when a period card comes up; in fast-stepped runs it could sit beside the card for up to 0.7 s.\n- **Missing stylesheet:** the game now carries a small set of emergency styles (system fonts, club colours) so the menus and controls stay usable when `css/game.css` is missing or late. It is a second, minimal copy of the layout to keep in mind if class names change.\n- **Dev page:** `dev/ui.html` takes `&cat=F|M`.\n\nNotes are current in `/tmp/claude-0/s/147725518373/scratchpad/work/ui/NOTES.md`; pictures and scripts are in `/tmp/claude-0/s/147725518373/scratchpad/work/ui/fin/`. Nothing of mine is left running, and nothing came from memory.",
+ "results": [
+  {
+   "id": "ui-1",
+   "verdict": "fixed",
+   "evidence": "Real: the reviewer's sheet-half.png shows it, and in the real game a banner is up in the frame before the signal in every run I made (\"Engagement\", \"Remise en jeu\", \"Renvoi\", \"Faute\"). The simulation emits no restart during the break (fin/seq.mjs, 6 seeds, both modes), so the banners are leftovers whose timers are wall-clock. Fix in js/game/ui/hud-messages.js: a period card clears the whistle banner and the goal splash; captions that arrive while the phase is half-time or full time are dropped; the half-time card leaves at the first event of the second half. The coaching line also leaves at once (hud.js). Checked on dev/game.html at 844x390, 667x375, 568x320 (touch) and 1280x720 (keyboard): banner gone with the card, console clean (fin/game.mjs, fin/g-sheet-match.png). Test 'a period card clears the whistle banner and the goal splash...' in tests/ui.browser.test.mjs; it fails when the clearing line is removed."
+  },
+  {
+   "id": "ui-2",
+   "verdict": "fixed",
+   "evidence": "STRINGS.notice.loadFailed and STRINGS.notice.back added in js/game/ui/strings.js with the same words as options.js; main.js already prefers them. hud.clear() added in js/game/ui/hud.js: captions, splash, card, coaching line, gauges and scores go at once, the HUD element is kept and the next update() redraws it. Tests: 'the notices of the integration layer live here...' (ui.strings) and the clear() part of the period-card browser test (blank after clear, correct score after the next update, still one HUD layer). main.js still recreates the HUD; switching to clear() is its owner's change."
+  },
+  {
+   "id": "ui-3",
+   "verdict": "fixed",
+   "evidence": "The half-time card has a third line, \"On change de côté\" (STRINGS.hud.changeEnds, .mh-card-note in css/game.css); the full-time card does not show it. The card's length is now the exported constant HALF_CARD_MS = 4200, and tests/ui.strings.test.mjs asserts it equals RULES.halfPause x 1000 from the simulation, so a change on either side turns a test red. Test 'the half-time card fits the screen of every phone, with its three lines' checks 844x390, 667x375, 568x320 and 1280x720: card inside the screen, line inside the card, at least 10 px, nothing else covered. Seen on the real game in fin/g-sheet-match.png."
+  },
+  {
+   "id": "ui-4",
+   "verdict": "fixed",
+   "evidence": "ensureStyles in js/game/ui/dom.js now watches the load and the error of the sheet. While the sheet is not applied a short emergency style block keeps every layer positioned and usable; a failed request is tried once more; a 'loaded' sheet that does not carry the game's rules counts as failed; after 15 s without an answer it gives up but still switches if the sheet arrives later. It returns a promise, also exported as stylesReady() from ui/index.js (true = real sheet, false = emergency styles, with one console warning). Test 'a missing or late stylesheet never leaves a bare court': with css/game.css aborted on dev/ui.html, \"Jouer\" is on top and answers, the scoreboard, pause and both touch buttons are on screen, pause opens; with the page's link removed and the sheet delayed, emergency styles first, then the real ones, zero console messages. Picture fin/u-sheet-fb.png. Not tried on dev/game.html with the sheet blocked."
+  },
+  {
+   "id": "ui-5",
+   "verdict": "fixed",
+   "evidence": "Real: 'Arrière droit' and 'Aile gauche / Dans le but' were shown to both teams. STRINGS.roles now has F (Gardienne, Ailière gauche, Arrière gauche, Demi-centre, Arrière droite, Ailière droite, Pivot) and M (Gardien, Ailier gauche, Arrière gauche, Demi-centre, Arrière droit, Ailier droit, Pivot), read through roleName(role, category) by the label under the number and by the goal splash. The HUD takes opts.category or setCategory(); without either it follows the team chosen in the main menu (menus.js writes data-mh-category on the root at \"Jouer\" / \"Regarder un match\"). Real game through the real menu (fin/menuM.mjs): Masculine gives 'Arrière droit', then Féminine gives 'Arrière droite', label and splash. Tests: 'positions are named for the team on the court' (ui.strings) and 'the position under the number is said for the team on the court' (browser, seven positions, both teams, menu path). Rest of the screen: every other string in strings.js is neutral (the existing masculine-wording test still passes). Gap: a match started without the menu keeps the feminine names, see requests."
+  },
+  {
+   "id": "ui-6",
+   "verdict": "fixed",
+   "evidence": "Three texts now say the side can be chosen from the whistle: the prompt's second line ('Dès le coup de sifflet, choisis ton côté'), the first-time coaching line, and rule 8 of the help. Test 'shoot-out, in goal: the hints say that a side may be chosen from the whistle on'. Seen on the real 7 m keeper view at the four sizes (fin/g-sheet-keep.png); the coaching-line placement test still passes with the new text."
+  }
+ ],
+ "files": [
+  "/home/user/jlogin/muc-handball/js/game/ui/strings.js",
+  "/home/user/jlogin/muc-handball/js/game/ui/hud-messages.js",
+  "/home/user/jlogin/muc-handball/js/game/ui/hud.js",
+  "/home/user/jlogin/muc-handball/js/game/ui/menus.js",
+  "/home/user/jlogin/muc-handball/js/game/ui/dom.js",
+  "/home/user/jlogin/muc-handball/js/game/ui/index.js",
+  "/home/user/jlogin/muc-handball/js/game/ui/dev/page.js",
+  "/home/user/jlogin/muc-handball/css/game.css",
+  "/home/user/jlogin/muc-handball/tests/ui.strings.test.mjs",
+  "/home/user/jlogin/muc-handball/tests/ui.browser.test.mjs",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/ui/NOTES.md",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/ui/fin/g-sheet-match.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/ui/fin/g-sheet-keep.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/ui/fin/u-sheet-667.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/ui/fin/u-sheet-568.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/ui/fin/u-sheet-fb.png"
+ ],
+ "requests": [
+  "INTEGRATION (js/game/main.js, startMatch): call hud.setCategory(session.options.category) once the session exists. Without it a match started without the menu (autostart, __game.start, dev/game.html?auto=1&cat=M) shows the women's position names for the men's team. Menu starts are already right.",
+  "INTEGRATION (js/game/main.js, startMatch): hud.clear() exists; it can replace the hud.dispose() + createHud() pair at each restart. Follow it with hud.setCategory(...) as above.",
+  "INTEGRATION (optional): the two fallback strings in js/game/options.js NOTICE are now also STRINGS.notice.loadFailed and STRINGS.notice.back; the fallback can stay or go.",
+  "INTEGRATION (optional): `stylesReady()` is exported from js/game/ui/index.js and resolves to true (real sheet) or false (emergency styles). A host page can await it before launching; nothing requires it.",
+  "SITE or LEAD (your call): the visiting team is named 'Visiteurs' in js/config.js gameTeams for both categories. It is only read as an aria-label in the HUD; 'Visiteuses' would be the form for the women's match if you want it matched."
+ ],
+ "weaknesses": [
+  "The autostart path shows feminine position names for the men's team until main.js calls hud.setCategory (see requests). I saw it at 1280x720 with dev/game.html?auto=1&cat=M.",
+  "The emergency styles were looked at only at 844x390 on dev/ui.html (main menu, HUD with touch, result, help). They are plain and the result screen needs a scroll; I did not try them on dev/game.html over the 3D canvas, nor on a real phone.",
+  "When the page's own stylesheet link is late rather than broken, the game adds a second request for the same file and removes its copy once the page's link has loaded. I tested the broken and the absent cases, not the merely-late page link.",
+  "hud.clear() is covered by a test on a hand-driven HUD, not by the real restart flow, since main.js still recreates the HUD.",
+  "The whole suite was run once after my changes (197 of 198, the failure in the simulation's own test while its files were being edited); I re-ran that test and my own afterwards, not the full suite again.",
+  "Real-game pictures are low tier, software rendering, frames stepped fast: wall-clock captions behave slightly differently from real-time play. A goal splash seen beside the keeper prompt at 1280x720 is such an artefact of the previous throw, as far as I can tell.",
+  "The keeper coaching line no longer tells the visitor to watch the throwing arm; it takes 6 lines at 667x375 and 568x320, as before."
+ ]
+}

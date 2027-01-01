@@ -22,6 +22,9 @@
 // Extras: &quality=low|medium|high|ultra  &seed=N (roster seed)  &yaw=deg &pitch=deg &zoom=k  &ui=0
 //   &region=all|upper|lower|head (framing on the posed bones)  &ball=radius in metres, 0 for none
 //   &assets=url of another athletes folder (to look at a bake before it replaces the live one)
+//   &lazy=1 draws without waiting for the close-up level, as a match that has just started (detail 0
+//   then shows the gameplay level)  &patience=ms (how long a body left at detail 0 keeps that mesh
+//   once the close-up level is there)  &stall=ms (a download is given up after that long without a byte)
 // window.__ready is true once the picture is drawn; window.__stats holds triangles and draw calls.
 import { runStudio } from '../js/game/render/athlete/body/studio.js';
 

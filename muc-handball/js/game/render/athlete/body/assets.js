@@ -99,36 +99,145 @@ export function morphJoints(rigBuf, rig, nBones, weights) {
   return out;
 }
 
-async function fetchBuffer(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`athlete asset ${url}: HTTP ${r.status}`);
-  return r.arrayBuffer();
+/** A download gives up when no byte has arrived for this long (milliseconds). */
+export const STALL_MS = 30000;
+
+/** Name of the manifest the game reads for a category (one category per file, see tools/athlete-bake/manifest.py). */
+export function manifestName(category) {
+  return `manifest-${String(category).toLowerCase()}.json`;
 }
 
 /**
- * Loads the manifest and the level files a quality tier needs.
+ * Which levels of a tier the match waits for, and which arrive afterwards.
+ * @param {number[]} detailLevels level of setDetail(0), (1), (2)
+ * @returns {{first: number[], later: number[]}} `first`: the levels of detail 1 and 2 (what a match
+ *   shows); `later`: the close-up level, when it is not one of those
+ */
+export function planLevels(detailLevels) {
+  const first = [...new Set(detailLevels.slice(1))];
+  const later = first.includes(detailLevels[0]) ? [] : [detailLevels[0]];
+  return { first, later };
+}
+
+function assetError(url, why, cause) {
+  const e = new Error(`athlete asset ${url}: ${why}`);
+  if (cause) e.cause = cause;
+  return e;
+}
+
+/**
+ * Downloads one file, with an end to the wait: the request is aborted when no byte has arrived
+ * for `stallMs` (a slow download that keeps coming is left alone), or when `signal` aborts.
+ * Every failure is an Error whose message names the file.
+ * @param {URL|string} url
+ * @param {object} [o]
+ * @param {number} [o.stallMs]
+ * @param {AbortSignal} [o.signal] the caller gives up (the Error then has name 'AbortError')
+ * @param {function(number): void} [o.onBytes] called with the size of each piece as it arrives
+ * @param {string} [o.priority] fetch priority hint ('low' for what nobody waits for)
+ * @returns {Promise<ArrayBuffer>}
+ */
+export async function fetchBytes(url, { stallMs = STALL_MS, signal, onBytes, priority } = {}) {
+  const ctl = new AbortController();
+  let stalled = false;
+  let timer = 0;
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { stalled = true; ctl.abort(); }, stallMs);
+  };
+  const giveUp = () => ctl.abort();
+  if (signal) {
+    if (signal.aborted) ctl.abort();
+    else signal.addEventListener('abort', giveUp, { once: true });
+  }
+  try {
+    arm();
+    const init = { signal: ctl.signal };
+    if (priority) init.priority = priority;
+    const r = await fetch(url, init);
+    if (!r.ok) throw assetError(url, `HTTP ${r.status}`);
+    if (!r.body || !r.body.getReader) {
+      const whole = await r.arrayBuffer();
+      if (onBytes) onBytes(whole.byteLength);
+      return whole;
+    }
+    const reader = r.body.getReader();
+    const pieces = [];
+    let size = 0;
+    for (;;) {
+      arm();
+      const { done, value } = await reader.read();
+      if (done) break;
+      pieces.push(value);
+      size += value.byteLength;
+      if (onBytes) onBytes(value.byteLength);
+    }
+    const out = new Uint8Array(size);
+    let o = 0;
+    for (const p of pieces) { out.set(p, o); o += p.byteLength; }
+    return out.buffer;
+  } catch (e) {
+    if (stalled) throw assetError(url, `nothing received for ${Math.round(stallMs / 1000)} s, given up`, e);
+    if (ctl.signal.aborted) {
+      const a = assetError(url, 'download cancelled', e);
+      a.name = 'AbortError';
+      throw a;
+    }
+    if (e && typeof e.message === 'string' && e.message.startsWith('athlete asset ')) throw e;
+    throw assetError(url, (e && e.message) || String(e), e);
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', giveUp);
+  }
+}
+
+/**
+ * Loads the manifest of a category and the level files its match needs. The close-up level of
+ * the tier (detail 0) is not waited for: `loadLater()` fetches it when the caller is ready.
  * @param {URL|string} base URL of assets/athletes/
  * @param {'F'|'M'} category
  * @param {string} quality
- * @returns {Promise<{manifest: object, cat: object, levels: Map<number, {parts: Object<string, object>}>, rigBuf: ArrayBuffer, detailLevels: number[]}>}
+ * @param {object} [o]
+ * @param {number} [o.stallMs] see fetchBytes
+ * @param {AbortSignal} [o.signal]
+ * @param {function(number): void} [o.onBytes] bytes as they arrive (manifest, rig, levels of the match)
+ * @param {function(object): void} [o.onManifest] called with { manifest, cat, firstBytes } as soon as the manifest
+ *   is read, before the level files are in (the caller can start its own downloads at once)
+ * @returns {Promise<{manifest: object, cat: object, levels: Map<number, {parts: Object<string, object>}>, rigBuf: ArrayBuffer,
+ *   detailLevels: number[], firstLevels: number[], laterLevels: number[], firstBytes: number, loadLater: function(object=): Promise<void>}>}
+ *   `levels` holds the levels of `firstLevels`; loadLater({ stallMs, signal, onBytes, priority })
+ *   adds those of `laterLevels`. `firstBytes`: size of the rig and of the first levels (0 when the
+ *   manifest does not list sizes).
  */
-export async function loadAthleteData(base, category, quality) {
-  const res = await fetch(new URL('manifest.json', base));
-  if (!res.ok) throw new Error(`athlete manifest: HTTP ${res.status}`);
-  const manifest = await res.json();
-  const cat = manifest.categories[category];
+export async function loadAthleteData(base, category, quality, { stallMs, signal, onBytes, onManifest } = {}) {
+  const net = { stallMs, signal, onBytes };
+  const text = new TextDecoder().decode(await fetchBytes(new URL(manifestName(category), base), net));
+  let manifest;
+  try { manifest = JSON.parse(text); } catch (e) { throw assetError(new URL(manifestName(category), base), 'not a readable manifest', e); }
+  const cat = manifest.categories && manifest.categories[category];
   if (!cat) throw new Error(`athlete assets: unknown category ${category}`);
   const detailLevels = manifest.tiers[quality] || manifest.tiers.medium;
-  const wanted = [...new Set(detailLevels)];
-  const [rigBuf, ...bufs] = await Promise.all([
-    fetchBuffer(new URL(cat.rig.file, base)),
-    ...wanted.map((lv) => fetchBuffer(new URL(cat.levels[lv].file, base))),
-  ]);
+  const { first, later } = planLevels(detailLevels);
+  const sizes = manifest.bytes || {};
+  const firstBytes = [cat.rig.file, ...first.map((lv) => cat.levels[lv].file)].reduce((a, f) => a + (sizes[f] || 0), 0);
+  if (onManifest) onManifest({ manifest, cat, firstBytes });
   const levels = new Map();
-  wanted.forEach((lv, i) => {
+  const decode = (lv, buf) => {
     const parts = {};
-    for (const [name, entry] of Object.entries(cat.levels[lv].parts)) parts[name] = decodePart(bufs[i], entry);
+    for (const [name, entry] of Object.entries(cat.levels[lv].parts)) parts[name] = decodePart(buf, entry);
     levels.set(lv, { parts });
-  });
-  return { manifest, cat, levels, rigBuf, detailLevels };
+  };
+  const [rigBuf, ...bufs] = await Promise.all([
+    fetchBytes(new URL(cat.rig.file, base), net),
+    ...first.map((lv) => fetchBytes(new URL(cat.levels[lv].file, base), net)),
+  ]);
+  first.forEach((lv, i) => decode(lv, bufs[i]));
+  let laterJob = null;
+  const loadLater = (o = {}) => {
+    if (!laterJob) {
+      laterJob = Promise.all(later.map((lv) => fetchBytes(new URL(cat.levels[lv].file, base), o).then((buf) => decode(lv, buf)))).then(() => {});
+    }
+    return laterJob;
+  };
+  return { manifest, cat, levels, rigBuf, detailLevels, firstLevels: first, laterLevels: later, firstBytes, loadLater };
 }

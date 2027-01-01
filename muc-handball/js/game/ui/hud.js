@@ -3,7 +3,7 @@
 // contract's Snapshot and Event objects only.
 
 import { EVT, PHASE } from '../sim/contracts.js';
-import { STRINGS, formatTip } from './strings.js';
+import { STRINGS, formatTip, roleName } from './strings.js';
 import { el, icon, ensureStyles, getInputMode, formatClock, clamp01, loadPrefs, savePrefs } from './dom.js';
 import { createMessages } from './hud-messages.js';
 
@@ -40,9 +40,13 @@ export function luminance(hex) {
 /**
  * Creates the HUD inside `root` (the game container, positioned).
  * @param {HTMLElement} root
- * @param {{teams?: {name: string, short: string}[], kits?: {shirt: string, shirtAccent: string}[]}} [opts]
+ * @param {{teams?: {name: string, short: string}[], kits?: {shirt: string, shirtAccent: string}[], category?: 'F'|'M'}} [opts]
+ *        `category`: the team on the court, for the names of the positions ("Ailière gauche" or
+ *        "Ailier gauche"). Without it, and until setCategory() is called, the HUD follows the team
+ *        chosen in the main menu of the same root (data-mh-category), the women's team by default.
  * @returns {{update: function(object): void, onEvent: function(object, object): void,
- *            setVisible: function(boolean): void, dispose: function(): void, element: HTMLElement}}
+ *            setVisible: function(boolean): void, setCategory: function(string): void,
+ *            clear: function(): void, dispose: function(): void, element: HTMLElement}}
  */
 export function createHud(root, opts = {}) {
   ensureStyles();
@@ -135,7 +139,11 @@ export function createHud(root, opts = {}) {
   const tip = el('div', 'mh-tip', [el('span', 'mh-tip-i', '?'), el('span', 'mh-tip-t', '')]);
   const tipText = tip.lastChild;
 
-  const messages = createMessages({ teams });
+  // 'F' | 'M' once the host said it; until then the choice published by the main menu.
+  let ownCategory = opts.category === 'F' || opts.category === 'M' ? opts.category : '';
+  const category = () => ownCategory || (root.dataset.mhCategory === 'M' ? 'M' : 'F');
+
+  const messages = createMessages({ teams, category });
   layer.append(corner, prompt, messages.element, user, keys, tip);
   root.append(layer);
 
@@ -332,7 +340,7 @@ export function createHud(root, opts = {}) {
     setFlag(user, 'is-on', !!me && context !== 'none');
     if (me) {
       setText(userNum, String(me.number));
-      setText(userRole, STRINGS.roles[me.role] || '');
+      setText(userRole, roleName(me.role, category()));
     }
     if (withBall) {
       for (let i = 0; i < 3; i++) setFlag(stepDots[i], 'is-used', u.stepsUsed > i);
@@ -397,6 +405,13 @@ export function createHud(root, opts = {}) {
   function onEvent(e, s) {
     if (!e) return;
     messages.onEvent(e, s);
+    // A period card takes the screen: the coaching line of the half that ended goes at once.
+    if ((e.type === EVT.HALF_TIME || e.type === EVT.FULL_TIME) && tipQueued) {
+      const name = tipQueued;
+      tipLeaving = false;
+      hideTip(name, 0, true);
+      tip.classList.remove('is-on');
+    }
     if (e.type === EVT.CONTROL && e.id >= 0) {
       userId.classList.remove('is-flash');
       void userId.offsetWidth;
@@ -408,6 +423,49 @@ export function createHud(root, opts = {}) {
     layer.classList.toggle('is-hidden', !b);
   }
 
+  /** The team on the court changed (names of the positions). */
+  function setCategory(c) {
+    ownCategory = c === 'F' || c === 'M' ? c : '';
+  }
+
+  /**
+   * Back to a blank HUD for a new match: captions, goal splash, period card, coaching line and the
+   * user's gauges go at once (their timers are wall-clock and would leak into the next match).
+   * The HUD itself, its visibility and what the visitor has already learnt are kept; the next
+   * update() redraws everything from its snapshot.
+   */
+  function clear() {
+    messages.clear();
+    clearTimeout(tipTimer);
+    if (tipQueued && !tipLeaving && performance.now() - tipShownAt < TIP_MIN_READ_MS) {
+      tipViews[tipQueued] = Math.max(0, (tipViews[tipQueued] || 0) - 1); // taken away unread
+      savePrefs(TIPS_KEY, tipViews);
+    }
+    tip.classList.remove('is-on');
+    tipQueued = '';
+    tipContext = '';
+    tipLeaving = false;
+    for (const k of Object.keys(tipSession)) delete tipSession[k]; // a new match may show a line again (twice in a lifetime at most)
+    hadBall = false;
+    userId.classList.remove('is-flash');
+    for (const te of teamEls) { te.score.classList.remove('is-bump'); te.score.__t = undefined; te.score.textContent = '0'; }
+    prompt.classList.remove('is-on', 'has-how', 'is-keeper');
+    lastPrompt = '';
+    lastHow = '';
+    lastPenKey = '';
+    lastSuspKey = '';
+    susp.textContent = '';
+    for (const row of penRows) row.textContent = '';
+    for (const [node, names] of [[user, ['is-on']], [power, ['is-on', 'is-max']], [status, ['is-on']], [ring, ['is-on', 'is-low']], [passive, ['is-on']], [steps, ['is-full']], [timeBox, ['is-last']]]) {
+      for (const n of names) setFlag(node, n, false);
+    }
+    for (const d of stepDots) setFlag(d, 'is-used', false);
+    lastCharge = -1;
+    lastRing = -1;
+    powerFill.style.setProperty('--mh-f', '0');
+    setText(powerLabel, STRINGS.hud.power);
+  }
+
   function dispose() {
     clearTimeout(tipTimer);
     messages.dispose();
@@ -417,5 +475,5 @@ export function createHud(root, opts = {}) {
     layer.remove();
   }
 
-  return { update, onEvent, setVisible, dispose, element: layer };
+  return { update, onEvent, setVisible, setCategory, clear, dispose, element: layer };
 }

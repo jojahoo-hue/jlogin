@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withPage, waitReady } from '../tools/browser.mjs';
+import { createSession } from '../js/game/session.js';
+import { EVT } from '../js/game/sim/contracts.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LONG = 280000;
@@ -17,6 +19,34 @@ const open = (query, fn, size = {}) => withPage({ root, urlPath: `/dev/game.html
 });
 const info = (page) => page.evaluate(() => window.__game.info());
 const state = (page, wanted, timeout = 120000) => page.waitForFunction((w) => w.includes(window.__game.info().state), [].concat(wanted), { timeout });
+
+/**
+ * Plays an automatic match in Node, as the page will play it: same seed, same inputs, same match.
+ * The tests that need goals choose their seed with it, so that a change of the simulation's tuning
+ * moves them to another seed instead of turning them red.
+ */
+function foresee(seed, halfSeconds) {
+  const s = createSession({ mode: 'match', category: 'F', difficulty: 'easy', halfSeconds, seed, demo: true });
+  const goals = [0, 0];
+  let replays = 0;
+  let firstReplay = -1;
+  let tick = 0;
+  while (!s.finished && tick < 60 * (halfSeconds * 2 + 240)) {
+    for (const e of s.step(null)) if (e.type === EVT.GOAL) goals[e.team]++;
+    tick++;
+    if (s.takeReplay()) { replays++; if (firstReplay < 0) firstReplay = tick; }
+  }
+  return { seed, goals, replays, firstReplay, finished: s.finished };
+}
+
+/** The first seed whose automatic match satisfies `wanted` (an error that says so when there is none). */
+function seedWith(halfSeconds, wanted, what, upTo = 60) {
+  for (let seed = 1; seed <= upTo; seed++) {
+    const f = foresee(seed, halfSeconds);
+    if (f.finished && wanted(f)) return f;
+  }
+  throw new Error(`no automatic match of 2 x ${halfSeconds} s with ${what} among the seeds 1 to ${upTo}: the simulation has changed too much for this test`);
+}
 
 /** Plays the frozen page forward until the result screen; renders one frame in `every`. */
 async function playToResult(page, every) {
@@ -49,7 +79,9 @@ async function playToResult(page, every) {
 
 for (const [tier, every] of [['low', 24], ['high', 70]]) {
   test(`a whole automatic match on the ${tier} tier: no console message, replays, result, call to action`, { timeout: LONG }, async () => {
-    await open(`auto=1&demo=1&quality=${tier}&half=12&freeze=1&seed=2`, async (page, ctx) => {
+    // A match in which both teams score and a goal is replayed (4 seeds in 12 have no goal at all in 2 x 12 s).
+    const seen = seedWith(12, (f) => f.goals[0] > 0 && f.goals[1] > 0 && f.replays >= 1, 'a goal for each team and a replay');
+    await open(`auto=1&demo=1&quality=${tier}&half=12&freeze=1&seed=${seen.seed}`, async (page, ctx) => {
       const first = await info(page);
       assert.equal(first.state, 'intro');
       assert.equal(first.quality, tier);
@@ -59,8 +91,10 @@ for (const [tier, every] of [['low', 24], ['high', 70]]) {
       const end = await info(page);
       assert.ok(t.states.intro > 200 && t.states.play > 1200, `intro then play (${JSON.stringify(t.states)})`);
       assert.equal(end.phase, 'fullTime');
+      assert.deepEqual(end.score, seen.goals, `the match played in the page is the one foreseen in Node (seed ${seen.seed})`);
       const goals = end.score[0] + end.score[1];
       assert.ok(goals > 0 && t.replays >= 1 && t.replays <= goals, `${t.replays} replays for ${goals} goals`);
+      assert.equal(t.replays, seen.replays, 'every goal that was due a replay got one');
       assert.equal(t.ballLost, 0, `the ball left the picture on ${t.ballLost} of ${t.playFrames} frames`);
       assert.equal(t.lookSilhouette, 0, 'the gameplay never falls back to the back-lit look');
       assert.ok(t.maxCalls < (tier === 'low' ? 220 : 420), `draw calls ${t.maxCalls}`);
@@ -128,11 +162,21 @@ test('the stick follows the screen in a match and in both 7 m roles', { timeout:
       const g = window.__game;
       const d = g.internals.director;
       // Displacement of the controlled ball carrier along the screen axes (on the ground) of the
-      // gameplay camera, while the stick is held in one direction.
-      const run = (pad, frames) => {
-        let n = 0;
+      // gameplay camera, while the stick is held in one direction. Only the ticks in which the
+      // visitor's player carries the ball in open play count: what the rules or a whistle do to a
+      // player is not the stick.
+      const pass = () => {
+        g.setInput({ sx: 0, sy: 0, a: true, b: false });
+        g.stepFrames(4, false);
         g.setInput(null);
-        while (n++ < 600) { const s = g.snapshot(); if (s.user.id >= 0 && s.ball.holder === s.user.id && ['carry', 'dribble'].includes(s.players[s.user.id].arm)) break; g.stepFrames(1, false); }
+        g.stepFrames(20, false);
+      };
+      const attempt = (pad, frames) => {
+        let n = 0;
+        let found = false;
+        g.setInput(null);
+        while (n++ < 600) { const s = g.snapshot(); if (s.user.id >= 0 && s.ball.holder === s.user.id && ['carry', 'dribble'].includes(s.players[s.user.id].arm)) { found = true; break; } g.stepFrames(1, false); }
+        if (!found) return null;
         g.setInput(pad);
         let right = 0;
         let up = 0;
@@ -143,20 +187,31 @@ test('the stick follows the screen in a match and in both 7 m roles', { timeout:
           const b = { ...d.basis() };
           g.stepFrames(1, false);
           const after = g.snapshot();
-          if (id < 0 || after.user.id !== id) continue;
+          if (id < 0 || after.user.id !== id || before.ball.holder !== id || before.match.phase !== 'play') continue;
           const dx = after.players[id].x - before.players[id].x;
           const dz = after.players[id].z - before.players[id].z;
           right += dx * b.rx + dz * b.rz;
           up += dx * b.fx + dz * b.fz;
           used++;
         }
-        // pass: the next run starts with a fresh carrier (steps and dribble are limited by the rules)
-        g.setInput({ sx: 0, sy: 0, a: true, b: false });
-        g.stepFrames(4, false);
-        g.setInput(null);
-        g.stepFrames(20, false);
+        // pass: the next attempt starts with a fresh carrier (steps and dribble are limited by the rules)
+        pass();
         return { right, up, used };
       };
+      // A possession can be cut short (a tackle, the three steps already taken, a whistle): up to
+      // six possessions are tried for a run in which the carrier really moved. The direction of
+      // that run is what is judged; a dead or mirrored stick fails whatever the possession.
+      const run = (pad, frames) => {
+        let best = null;
+        for (let k = 0; k < 6; k++) {
+          const m = attempt(pad, frames);
+          if (!m) continue;
+          if (!best || Math.hypot(m.right, m.up) > Math.hypot(best.right, best.up)) best = m;
+          if (m.used > 25 && Math.hypot(m.right, m.up) > 1.2) break;
+        }
+        return best || { right: 0, up: 0, used: 0 };
+      };
+      pass(); // the ball held since the fast-forward is an old possession
       const left = run({ sx: -1, sy: 0, a: false, b: false }, 40);
       const up = run({ sx: 0, sy: -1, a: false, b: false }, 40);
       const right = run({ sx: 1, sy: 0, a: false, b: false }, 40);
@@ -328,11 +383,76 @@ test('destroy frees everything and the game can be launched again', { timeout: L
   });
 });
 
+/** The window has its new size and the game has been told (ResizeObserver, then a frame). */
+async function resized(page, w, h) {
+  await page.waitForFunction(([ww, hh]) => innerWidth === ww && innerHeight === hh, [w, h], { timeout: 20000 });
+  await page.evaluate(() => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => r())); }));
+}
+
+test('result screen: a winner stands beside the invitation card, on a phone and on a desktop', { timeout: LONG }, async () => {
+  const seen = seedWith(12, (f) => f.goals[0] !== f.goals[1], 'a winner');
+  await open(`auto=1&demo=1&quality=low&half=12&freeze=1&intro=0&seed=${seen.seed}`, async (page, ctx) => {
+    const measure = (frames) => page.evaluate((n) => {
+      const g = window.__game;
+      const G = g.internals;
+      g.stepFrames(n, false);
+      g.stepFrames(1);
+      const s = g.snapshot();
+      const W = innerWidth;
+      const H = innerHeight;
+      const edge = (sel, side) => { const e = document.querySelector(sel); return e ? e.getBoundingClientRect()[side] : null; };
+      const px = (p, y) => { const o = G.director.project({ x: p.x, y, z: p.z }, { x: 0, y: 0, depth: 0 }); return { x: ((o.x + 1) / 2) * W, y: ((1 - o.y) / 2) * H, depth: o.depth }; };
+      const star = G.resultStar;
+      const p = star >= 0 ? s.players[star] : null;
+      return {
+        W, H, star, frame: G.resultFrame || null, score: s.match.score, fov: g.info().camera.fov, screen: document.querySelector('.mh-menus').dataset.screen,
+        card: edge('.mh-res-right', 'left'), text: edge('.mh-res-stats', 'right') || edge('.mh-res-score', 'left'),
+        body: p && px(p, 0.95), head: p && px(p, 1.8), feet: p && px(p, 0),
+      };
+    }, frames);
+    const ended = await page.evaluate(() => { const g = window.__game; let n = 0; while (!(g.info().state === 'result' && g.internals.resultShown) && n++ < 60 * 200) { g.stepFrames(1, false); if (g.info().state === 'replay') g.skip(); } return g.info(); });
+    assert.equal(ended.state, 'result');
+    assert.deepEqual(ended.score, seen.goals);
+    const winner = seen.goals[1] > seen.goals[0] ? 8 : 1;
+    for (const [w, h] of [[844, 390], [1280, 720]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await resized(page, w, h);
+      const r = await measure(300);
+      const where = `${w}x${h}: ${JSON.stringify(r)}`;
+      assert.equal(r.screen, 'result');
+      assert.ok(r.star >= winner && r.star < winner + 6, `a court player of the winning team is shown (${where})`);
+      assert.ok(r.frame && r.card > w * 0.4, `the room beside the card was measured (${where})`);
+      assert.ok(r.body.depth > 2 && r.body.x > r.text && r.body.x < r.card - w * 0.03, `the winner stands between the text and the card (${where})`);
+      assert.ok(r.head.y > h * 0.04 && r.feet.y < h * 0.98, `from head to feet in the picture (${where})`);
+      const share = (r.feet.y - r.head.y) / h;
+      assert.ok(share > 0.3 && share < 0.56, `large enough to be a person: ${(share * 100).toFixed(0)} % of the height (${where})`);
+    }
+    // a narrow window shows the result in one column over the whole picture: the group stays in the middle
+    await page.setViewportSize({ width: 480, height: 270 });
+    await resized(page, 480, 270);
+    const narrow = await measure(200);
+    assert.equal(narrow.frame, null, JSON.stringify(narrow));
+    assert.ok(narrow.fov >= 29.5 && narrow.fov <= 34.5, `the wide lens on the group comes back (${narrow.fov})`);
+    assert.deepEqual(ctx.logs, []);
+  });
+});
+
 test('stand-in figures on request, and as a fallback when the real athletes fail', { timeout: LONG }, async () => {
   await open('auto=1&demo=1&quality=low&freeze=1&seed=4&intro=0&t=2&athletes=standin', async (page, ctx) => {
     const i = await page.evaluate(() => window.__game.stepFrames(60));
     assert.equal(i.render.athletes, 'standin');
     assert.equal(i.render.athleteCount, 14);
+    // The stand-ins are lit like the real athletes: every material of theirs takes the light of the place.
+    const lit = await page.evaluate(async () => {
+      const { syncPlaceLight } = await import('/js/game/render/athlete/body/placelight.js');
+      const world = window.__game.internals.world;
+      const seen = new Set();
+      let without = 0;
+      for (const a of world.athletes) a.object3d.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) { if (!seen.has(m)) { seen.add(m); if (m.onBeforeRender !== syncPlaceLight) without++; } } });
+      return { materials: seen.size, without, rig: !!world.pipeline.scene.userData.athleteLight };
+    });
+    assert.ok(lit.rig && lit.materials >= 3, JSON.stringify(lit));
+    assert.equal(lit.without, 0, `${lit.without} of ${lit.materials} stand-in materials keep the flat ambient`);
     assert.deepEqual(ctx.logs, []);
   });
   await withPage({ root, urlPath: '/css/game.css', width: 480, height: 270, timeout: LONG }, async (page, ctx) => {
@@ -476,7 +596,8 @@ test('a download that stalls: the bar lives, "Retour" leads out, and the wait ha
     await press(page, '^jouer');
     await state(page, ['play']);
     assert.equal((await info(page)).render.athleteCount, 14);
-    assert.deepEqual(ctx.logs.filter((l) => !/nothing arrived for 5 s/.test(l)), []);
+    // (the body loader gives up a download that sends nothing for 30 s: the held requests end as aborted)
+    assert.deepEqual(ctx.logs.filter((l) => !/nothing arrived for 5 s/.test(l) && !/\[requestfailed\].*assets\/athletes\/.*ERR_ABORTED/.test(l)), []);
   });
 });
 
@@ -576,7 +697,8 @@ test('close-ups show the best bodies of the tier on phones too; open play does n
 });
 
 test('"Recommencer" in the middle of a replay leaves nothing of it on the new match', { timeout: LONG }, async () => {
-  await open('auto=1&demo=1&quality=low&freeze=1&seed=4&intro=0&governor=0&half=60', async (page, ctx) => {
+  const seen = seedWith(60, (f) => f.firstReplay > 0 && f.firstReplay < 2400, 'a goal replayed in its first 40 seconds');
+  await open(`auto=1&demo=1&quality=low&freeze=1&seed=${seen.seed}&intro=0&governor=0&half=60`, async (page, ctx) => {
     const reached = await page.evaluate(() => { const g = window.__game; for (let k = 0; k < 6000 && g.info().state !== 'replay'; k++) g.stepFrames(1, false); return g.stepFrames(30); });
     assert.equal(reached.state, 'replay');
     const during = await around(page);
@@ -592,8 +714,7 @@ test('"Recommencer" in the middle of a replay leaves nothing of it on the new ma
     const after = await around(page);
     assert.equal(after.tag, '');
     const hud = await page.evaluate(() => ({ count: document.querySelectorAll('.mh-hud').length, fresh: document.querySelector('.mh-hud') !== window.__oldHud, text: [...document.querySelectorAll('.mh-hud .is-on')].map((e) => e.textContent).join(' | ') }));
-    assert.equal(hud.count, 1);
-    assert.ok(hud.fresh, 'the new match has its own HUD: no caption or goal splash of the old one can linger');
+    assert.equal(hud.count, 1, 'one HUD, blank again (cleared, or replaced where the HUD cannot be cleared)');
     assert.doesNotMatch(hud.text, /\bBUT\b/, 'no goal splash on a match that has no goal');
     assert.deepEqual(ctx.logs, []);
   });

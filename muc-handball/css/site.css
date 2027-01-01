@@ -31,14 +31,17 @@
   --radius: 18px;
   --shadow: 0 18px 40px -18px rgba(10, 27, 51, .35);
   --top-h: 60px;
+  --note-h: 0px; /* height of the preview ribbon: see "preview ribbon" below */
+  --head-h: calc(var(--top-h) + var(--note-h)); /* the whole sticky header */
 }
+html.is-preview { --note-h: 1.5rem; }
 
 /* ------------------------------------------------------------------ base */
 *, *::before, *::after { box-sizing: border-box; }
 /* Element-level rules are scoped to the page's own parts (.page) so that nothing leaks into the game,
    which is mounted in .game-stage and brings its own stylesheet. */
 .page [hidden], .page[hidden], .game[hidden], .game-x[hidden] { display: none !important; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-top: calc(var(--top-h) + 12px); }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-top: calc(var(--head-h) + 12px); }
 body {
   margin: 0;
   font-family: var(--text);
@@ -134,6 +137,11 @@ html:not(.js) .hero .btn-glass { background: var(--sun); border-color: transpare
 
 /* ------------------------------------------------------------------ header */
 .top { position: sticky; top: 0; z-index: 50; background: rgba(10, 27, 51, .94); color: #fff; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+/* Preview ribbon (CLUB.preview in js/config.js): one line inside the sticky header and one above the game, each in its
+   own strip of height --note-h, so it never lies over a button, the form or the game. js/site.js takes both lines and
+   the class "is-preview" of <html> away when the setting is not true; without that class the strip has no height. */
+.preview-note { display: none; }
+html.is-preview .preview-note { display: block; height: var(--note-h); margin: 0; padding-inline: .6rem; overflow: hidden; background: #1b3358; color: var(--sun-soft); font-family: var(--text); font-size: .8rem; font-weight: 500; line-height: var(--note-h); letter-spacing: .02em; text-align: center; white-space: nowrap; text-overflow: ellipsis; }
 .top-in { display: flex; align-items: center; gap: 1.2rem; min-height: var(--top-h); }
 .brand { display: inline-flex; align-items: center; gap: .6rem; color: #fff; text-decoration: none; font-family: var(--title); font-size: 1.35rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
 .brand strong { font-weight: 800; }
@@ -171,7 +179,8 @@ html:not(.js) .hero .btn-glass { background: var(--sun); border-color: transpare
 .hero-scene.has-poster .scene { display: none; }
 .hero { display: flex; flex-direction: column; }
 @media (max-width: 30rem) {
-  .hero-scene { height: 36vw; }
+  /* the preview ribbon takes its height from the picture, so the first screen holds what it held without it */
+  .hero-scene { height: calc(36vw - var(--note-h)); }
   .hero-in { padding-top: .8rem; }
   .hero-lead { margin-top: .9rem; }
   .hero-actions { gap: .6rem; margin-top: 1.2rem; }
@@ -179,7 +188,7 @@ html:not(.js) .hero .btn-glass { background: var(--sun); border-color: transpare
 }
 /* Wide screens, and short landscape ones (a phone held sideways): the scene sits behind the text. */
 @media (min-width: 54rem), (orientation: landscape) and (max-height: 35rem) {
-  .hero { display: grid; align-items: center; min-height: clamp(560px, calc(100vh - var(--top-h)), 860px); }
+  .hero { display: grid; align-items: center; min-height: clamp(560px, calc(100vh - var(--head-h)), 860px); }
   .hero-in { padding-block: 4rem; }
   .hero-scene { position: absolute; inset: 0; height: auto; }
   .hero-scene .scene { inset: 0; width: 100%; height: 100%; aspect-ratio: auto; transform: none; }
@@ -190,7 +199,7 @@ html:not(.js) .hero .btn-glass { background: var(--sun); border-color: transpare
    than the screen, the headline follows the height, and the two buttons come before the paragraph. Above 35rem
    (560px) the layout above shows its play button whole (its bottom edge sits near 527px). */
 @media (orientation: landscape) and (max-height: 35rem) {
-  .hero { align-items: start; min-height: calc(100vh - var(--top-h)); }
+  .hero { align-items: start; min-height: calc(100vh - var(--head-h)); }
   .hero-in { display: flex; flex-direction: column; align-items: flex-start; padding-block: .7rem 1.2rem; }
   .hero .kicker { margin-bottom: .35rem; font-size: .95rem; letter-spacing: .07em; }
   .hero h1 { font-size: clamp(2.2rem, 16vh, 5.9rem); }
@@ -200,6 +209,33 @@ html:not(.js) .hero .btn-glass { background: var(--sun); border-color: transpare
   .hero-note { order: 3; margin-top: .6rem; }
   /* the text runs further across a low, wide picture: the shade follows it */
   .hero-scene::before { background: linear-gradient(90deg, rgba(8, 27, 51, .92) 0, rgba(8, 31, 68, .8) 48%, rgba(8, 42, 102, .4) 72%, rgba(8, 42, 102, 0) 90%); }
+}
+/* A photograph of the game in place of the illustration (CLUB.poster, class has-poster set by js/site.js once it has loaded).
+   assets/site/poster.jpg keeps its subject, a jump shot, in the right third: ball at 73% of the width and 28% of the height,
+   feet at 84%, the last player's back at 99%; on the left, sky, palms and the roof; the advertising board at 83 to 88% of the
+   height. The rules below show that part in each layout and keep the text clear of it: a new picture must be composed alike. */
+.hero-scene.has-poster img { object-position: 100% 90%; }
+.hero-scene.has-poster::before { height: 24%; }
+@media (max-width: 30rem) {
+  /* a strip: the picture follows the strip's height, so the same rows show whatever the width (ball to waist, nobody's head at the edge) */
+  .hero-scene.has-poster img { inset: 0 0 auto auto; width: auto; max-width: none; height: 290%; transform: translateY(-24.5%); }
+}
+@media (min-width: 54rem), (orientation: landscape) and (max-height: 35rem) {
+  /* behind the text: the players keep the right 38% of the hero (it is never much taller than 3/4 of its width), the text the rest */
+  .hero:has(.has-poster) { min-height: clamp(560px, calc(100vh - var(--head-h)), min(860px, 76vw)); }
+  .hero-scene.has-poster img { object-position: 100% 60%; }
+  .hero-scene.has-poster::before { height: auto; background: linear-gradient(90deg, rgba(8, 27, 51, .92) 0, rgba(8, 29, 60, .84) 34%, rgba(8, 31, 68, .7) 50%, rgba(8, 36, 84, .3) 59%, rgba(8, 42, 102, 0) 68%); }
+  .hero-scene.has-poster ~ .hero-in h1 { font-size: clamp(2.2rem, 7vw, 5.9rem); }
+  .hero-scene.has-poster ~ .hero-in :is(.kicker, .hero-lead, .hero-note) { max-width: min(33rem, 52vw); }
+  .hero-scene.has-poster ~ .hero-in .hero-actions { max-width: min(100%, 56vw); }
+}
+@media (orientation: landscape) and (max-height: 35rem) {
+  .hero:has(.has-poster) { min-height: calc(100vh - var(--head-h)); }
+  .hero-scene.has-poster ~ .hero-in h1 { font-size: clamp(2.2rem, min(16vh, 7vw), 5.9rem); }
+  .hero-scene.has-poster ~ .hero-in :is(.kicker, .hero-lead, .hero-note) { max-width: min(33rem, 60vw); }
+  .hero-scene.has-poster ~ .hero-in .hero-actions { max-width: none; }
+  .hero-scene.has-poster ~ .hero-in .hero-actions .btn { padding-inline: clamp(.7rem, 2vw, 1.7rem); font-size: clamp(.9rem, 2.6vw, 1.45rem); }
+  .hero-scene.has-poster::before { background: linear-gradient(90deg, rgba(8, 27, 51, .92) 0, rgba(8, 31, 68, .84) 44%, rgba(8, 36, 84, .64) 63%, rgba(8, 42, 102, .14) 73%, rgba(8, 42, 102, 0) 82%); }
 }
 .scene-ball { animation: ball-in 3.6s cubic-bezier(.3, .1, .3, 1) infinite; transform-box: fill-box; }
 .scene-ghosts circle { opacity: var(--o, .3); animation: ghost 3.6s linear infinite backwards; }
@@ -362,7 +398,7 @@ html:not(.js) .hero .btn-glass { background: var(--sun); border-color: transpare
 .channels-missing { max-width: 44rem; padding: 1rem 1.2rem; background: rgba(10, 27, 51, .35); border-radius: var(--radius); }
 @media (min-width: 58rem) {
   .join { grid-template-columns: 1.15fr .85fr; gap: 2rem; }
-  .letter { position: sticky; top: calc(var(--top-h) + 1.2rem); transform: rotate(-1deg); }
+  .letter { position: sticky; top: calc(var(--head-h) + 1.2rem); transform: rotate(-1deg); }
 }
 
 /* faq */
@@ -398,14 +434,15 @@ html:not(.js) .hero .btn-glass { background: var(--sun); border-color: transpare
 
 /* ------------------------------------------------------------------ game overlay */
 .game { position: fixed; inset: 0; z-index: 1000; width: 100%; height: 100vh; height: 100dvh; background: #050d1c; color: #fff; overflow: hidden; overflow: clip; overscroll-behavior: contain; }
-.game-stage { position: absolute; inset: 0; }
-.game-wait { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 1.5rem; background: radial-gradient(120% 90% at 70% 110%, rgba(244, 162, 97, .5) 0, rgba(11, 92, 173, .35) 38%, rgba(5, 13, 28, 0) 70%), linear-gradient(180deg, #06142c, #082a66); overflow: auto; }
+.game .preview-note { position: absolute; inset: 0 0 auto 0; z-index: 4; }
+.game-stage { position: absolute; inset: var(--note-h) 0 0 0; }
+.game-wait { position: absolute; inset: var(--note-h) 0 0 0; z-index: 2; display: grid; place-items: center; padding: 1.5rem; background: radial-gradient(120% 90% at 70% 110%, rgba(244, 162, 97, .5) 0, rgba(11, 92, 173, .35) 38%, rgba(5, 13, 28, 0) 70%), linear-gradient(180deg, #06142c, #082a66); overflow: auto; }
 .game-wait-box { display: grid; justify-items: center; gap: .9rem; max-width: 31rem; text-align: center; }
 .game-wait-title { font-weight: 800; font-style: italic; font-size: clamp(2rem, 7vw, 3rem); line-height: 1; text-transform: uppercase; }
 .game-wait-title:focus { outline: none; }
 .game-wait-text { color: rgba(255, 255, 255, .9); }
 .game-wait-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .7rem; margin-top: .6rem; }
-.game-x { position: absolute; z-index: 3; top: max(.7rem, env(safe-area-inset-top)); right: max(.7rem, env(safe-area-inset-right)); display: grid; place-items: center; width: 44px; height: 44px; border: 2px solid rgba(255, 255, 255, .7); border-radius: 50%; background: rgba(5, 13, 28, .6); color: #fff; }
+.game-x { position: absolute; z-index: 3; top: calc(var(--note-h) + max(.7rem, env(safe-area-inset-top))); right: max(.7rem, env(safe-area-inset-right)); display: grid; place-items: center; width: 44px; height: 44px; border: 2px solid rgba(255, 255, 255, .7); border-radius: 50%; background: rgba(5, 13, 28, .6); color: #fff; }
 .game-x svg { width: 20px; height: 20px; }
 .bounce { position: relative; width: 64px; height: 96px; }
 .bounce span { position: absolute; left: 8px; top: 0; width: 48px; height: 48px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff6cf 0, var(--sun) 50%, #e58a10 100%); animation: bounce 0.62s cubic-bezier(.5, 0, 1, .5) infinite alternate; }

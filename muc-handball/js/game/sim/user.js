@@ -251,7 +251,9 @@ function inDefence(M, p, dt) {
     u.bDownT = 0;
     u.containing = false;
     p.engage = false;
-    if (p.arm === ARM.FREE || p.arm === ARM.BLOCK) { setArm(p, ARM.BLOCK); p.armHold = 0.75; setAim(p, tx, 2.0, tz); }
+    // (arms that are up already stay up: starting the block again would bring them down to rise a second time)
+    if (p.arm === ARM.FREE) setArm(p, ARM.BLOCK);
+    if (p.arm === ARM.BLOCK) { p.armHold = 0.75; setAim(p, tx, 2.0, tz); }
     if (p.stance !== STANCE.DEFEND) setStance(p, STANCE.DEFEND);
     takeOff(M, p, JUMP.blockVy, JUMP.blockDur);
     return;

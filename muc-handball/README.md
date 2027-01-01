@@ -54,6 +54,7 @@ soit corrigé. Reprends la dernière ligne modifiée, enregistre, recharge la pa
 |---|---|---|
 | `name`, `short` | Nom complet et nom court du club | (à ne pas vider) |
 | `federation` | Fédération d'affiliation | La mention disparaît |
+| `preview` | `true` : le bandeau « Aperçu : informations à confirmer par le club » reste affiché. `false` : il disparaît (voir la partie 5) | (écrire `true` ou `false`, sans apostrophes) |
 | `place.venue`, `place.campus`, `place.postcode`, `place.city` | Lieu d'entraînement et de match | La ligne « Où ? » disparaît |
 | `place.near` | Repère géographique (« à quelques minutes de... ») | La mention disparaît |
 | `place.mapUrl` | Lien vers une carte | Pas de lien « Voir sur une carte » |
@@ -209,6 +210,25 @@ Le site a été préparé à partir d'informations publiques. **Avant de le diff
 | Groupes réellement ouverts (BabyHand, école de hand, loisir...) | La page présente ce qui existe au handball en France et renvoie vers le club. Si un groupe n'existe pas au club, la page reste exacte, mais tu peux retirer sa case dans `index.html`. |
 | Séance d'essai | La page dit qu'elle est possible « en accord avec le club ». À retirer de `index.html` si le club n'en propose pas. |
 | Encadré « Ta première séance » | Conseils généraux (short, tee-shirt, chaussures propres pour la salle, de l'eau, prévenir le club avant de venir) : à adapter dans `index.html` si le club a d'autres consignes. |
+
+### Le bandeau « Aperçu », et comment l'enlever
+
+Tant que le bureau du club n'a pas relu la page, un fin bandeau reste affiché tout en haut, sur la page
+comme au-dessus du jeu : « Aperçu : informations à confirmer par le club ». Il prévient les visiteurs que
+les horaires, les tarifs et les contacts ne sont pas encore validés.
+
+Quand le bureau a validé les textes et que les points du tableau ci-dessus sont confirmés ou complétés :
+
+1. Ouvre `js/config.js` et, dans la partie « Aperçu », remplace `preview: true,` par `preview: false,`
+   (sans apostrophes, en gardant la virgule).
+2. Enregistre, remets le fichier en ligne, recharge la page : le bandeau a disparu, sur la page et dans le jeu.
+3. Facultatif, pour les rares visiteurs dont le navigateur bloque JavaScript (eux voient la copie écrite dans
+   `index.html`) : ouvre `index.html`, cherche `data-preview` et supprime les deux lignes qui contiennent ce
+   mot (une vers le haut du fichier, une tout en bas).
+
+Pour remettre le bandeau plus tard (nouvelle saison en cours de mise à jour, par exemple), écris de nouveau
+`preview: true,`. Si tu avais supprimé les deux lignes de l'étape 3, il ne revient pas : laisse-les en place
+si tu penses t'en resservir.
 
 Les informations générales sur la licence (certificat médical pour un adulte, questionnaire de santé pour
 un mineur, aide Pass'Sport) correspondent aux règles en vigueur au moment de la création du site. La page

@@ -185,20 +185,47 @@ export function makeResult(s) {
   };
 }
 
-const _walkIn = { match: null, user: null };
+const _quiet = { snap: {}, match: {}, penalties: {}, user: {} };
 
 /**
- * What the HUD and the buttons are told. In the 7 m shoot-out the thrower first walks to the line:
- * until the ball is in the thrower's hand there is nothing the visitor can do, so nobody is
- * prompted yet ("it is your turn", the shoot button). Everything else is the snapshot itself.
+ * What the HUD and the buttons are told. In the 7 m shoot-out the visitor has something to do only
+ * for a moment of each throw, and is prompted ("it is your turn", the action button) only then:
+ *   - as the thrower: from the ball in the hand at the line until it leaves the hand;
+ *   - as the goalkeeper: from that same moment until the throw is decided (the dive is chosen
+ *     during the wind-up or the flight).
+ * During the walk to the line, and once the ball has gone or the throw is decided, nobody is
+ * prompted: the copy that is returned has no role and the context 'none'. Everything else is the
+ * snapshot itself.
  * @param {object} s Snapshot
- * @returns {object} s, or a shallow copy without the user's role and context
+ * @returns {object} s, or a copy without the user's role and context (reused from call to call:
+ *          read it at once, do not keep it)
  */
 export function promptSnapshot(s) {
   const m = s.match;
   const pen = m.penalties;
-  if (!pen || !pen.userRole || m.phase !== 'restart' || !m.restart || s.ball.holder === m.restart.takerId) return s;
-  _walkIn.match = { ...m, penalties: { ...pen, userRole: '' } };
-  _walkIn.user = { ...s.user, context: 'none' };
-  return { ...s, match: _walkIn.match, user: _walkIn.user };
+  const role = pen ? pen.userRole : '';
+  if (role !== 'shooter' && role !== 'keeper') return s;
+  const ball = s.ball;
+  const inHand = m.phase === 'restart' && !!m.restart && ball.holder === m.restart.takerId;
+  let live = inHand;
+  if (!live && role === 'keeper') {
+    // Team 0 throws first in every round: the current throw is decided when its result is written.
+    const r = pen.results;
+    const decided = pen.shooterTeam === 0 ? r[0].length > r[1].length : r[1].length >= r[0].length;
+    // The ball thrown at the goal is in flight; on its way to the thrower before the whistle it is not.
+    const thrown = m.phase === 'play' || (m.phase === 'restart' && ball.state === 'flight');
+    live = thrown && !decided;
+  }
+  if (live) return s;
+  const q = _quiet;
+  q.penalties = Object.assign(q.penalties, pen);
+  q.penalties.userRole = '';
+  q.match = Object.assign(q.match, m);
+  q.match.penalties = q.penalties;
+  q.user = Object.assign(q.user, s.user);
+  q.user.context = 'none';
+  q.snap = Object.assign(q.snap, s);
+  q.snap.match = q.match;
+  q.snap.user = q.user;
+  return q.snap;
 }

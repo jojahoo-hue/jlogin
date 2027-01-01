@@ -5,7 +5,8 @@
 // Modes: menu (slow drift over the court), intro (three cuts: the bay, the court from the floor, the
 // broadcast platform), broadcast (the gameplay camera: damped follow that looks ahead of the attack),
 // penalty (behind the thrower, for both roles), replay (a position chosen by rules, long lens on
-// the ball), result (slow arc around the home team), fixed (debug and posters).
+// the ball), result (slow arc around the winners, then one of them beside the invitation card), fixed
+// (debug and posters).
 
 const DEG = Math.PI / 180;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -143,7 +144,7 @@ export function chooseReplayCamera({ anchors, sun, side, shooter, players, shoot
 }
 
 const _group = { x: 0, y: 1.1, z: 0, vx: 0, vy: 0, vz: 0, holder: -1 };
-const _view = { ball: null, dir: 0, wide: 1, soft: false, subject: null, players: null };
+const _view = { ball: null, dir: 0, ends: 0, wide: 1, soft: false, subject: null, players: null, frame: null, star: null };
 
 /**
  * What the broadcast camera follows in a snapshot: the ball, except when the ball says nothing.
@@ -152,16 +153,19 @@ const _view = { ball: null, dir: 0, wide: 1, soft: false, subject: null, players
  * the players, seen from further back.
  * @param {object} snap the Snapshot shown
  * @param {number} [scorer] id of the player who has just scored, -1 otherwise
- * @returns {{ball: object, dir: number, wide: number, soft: boolean}} the view for director.update (the same object every time)
+ * @returns {{ball: object, dir: number, ends: number, wide: number, soft: boolean}} the view for director.update (the same object every time)
  */
 export function broadcastView(snap, scorer = -1) {
   const m = snap.match;
   _view.ball = snap.ball;
   _view.dir = m.possession >= 0 ? m.dir[m.possession] : 0;
+  _view.ends = m.mode === 'match' ? m.dir[0] : 0; // which way the home team plays: it changes at half-time
   _view.wide = 1;
   _view.soft = false;
   _view.subject = null; // the caller's own additions (result scene) do not outlive the frame
   _view.players = null;
+  _view.frame = null;
+  _view.star = null;
   if (m.phase === 'goal' && scorer >= 0 && snap.players[scorer]) {
     const p = snap.players[scorer];
     _group.x = p.x; _group.z = p.z; _group.vx = p.vx; _group.vz = p.vz; _group.holder = p.id;
@@ -179,6 +183,42 @@ export function broadcastView(snap, scorer = -1) {
     _view.soft = true;
   }
   return _view;
+}
+
+/**
+ * Who the result scene shows beside the invitation card: the court player of the winning team who
+ * stands at the front of the group on the stand side (where the camera is), with team-mates close
+ * and nobody right in front.
+ * @param {{x: number, z: number}[]} players the 14 players
+ * @param {number} first id of the first court player of the team (1 or 8)
+ * @returns {number} a player id
+ */
+export function resultStar(players, first) {
+  let cx = 0;
+  let cz = 0;
+  for (let i = first; i < first + 6; i++) { cx += players[i].x / 6; cz += players[i].z / 6; }
+  let best = first;
+  let bestScore = -1e9;
+  for (let i = first; i < first + 6; i++) {
+    const p = players[i];
+    let d1 = 99; // the two nearest team-mates
+    let d2 = 99;
+    for (let j = first; j < first + 6; j++) {
+      if (j === i) continue;
+      const d = Math.hypot(players[j].x - p.x, players[j].z - p.z);
+      if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+    }
+    let inFront = 0; // bodies between this player and the stand
+    for (let j = 0; j < players.length; j++) {
+      const q = players[j];
+      if (j !== i && q.z > p.z + 0.3 && q.z < p.z + 6 && Math.abs(q.x - p.x) < 1.1) inFront++;
+    }
+    // about 2 m in front of the middle of the group, not alone, not hidden, and on the court
+    const score = -Math.hypot(p.x - cx, p.z - (cz + 2)) - 0.35 * (Math.min(d1, 6) + Math.min(d2, 6)) - 3 * inFront
+      - 2 * Math.max(0, Math.abs(p.x) - 17) - 2 * Math.max(0, p.z - 7.5);
+    if (score > bestScore) { bestScore = score; best = i; }
+  }
+  return best;
 }
 
 /**
@@ -205,6 +245,7 @@ export function createDirector({ camera, anchors, sun }) {
   let lookName = 'court';
   let focusDistance = 20;
   let wideNow = 1; // damped opening of the broadcast lens asked by the view (breaks in play)
+  let ends = 0; // the way the home team was playing in the last broadcast picture
 
   /** Share of the picture height taken by a player standing at the point of interest. */
   function playerShare() {
@@ -224,6 +265,10 @@ export function createDirector({ camera, anchors, sun }) {
   function broadcast(dt, view) {
     const b = view.ball;
     const dir = view.dir || 0;
+    // The teams change ends during the break: everybody is somewhere else from one tick to the
+    // next. That is a cut, not a pan across half the court.
+    if (view.ends && ends && view.ends !== ends) cut = true;
+    if (view.ends) ends = view.ends;
     const free = b.holder === undefined || b.holder < 0;
     let tx = b.x + dir * 2.4 + (free ? clamp(b.vx * 0.22, -3, 3) : 0);
     let tz = b.z * 0.82 + (free ? clamp(b.vz * 0.15, -1.5, 1.5) : 0);
@@ -379,11 +424,36 @@ export function createDirector({ camera, anchors, sun }) {
     if (view.players) for (const p of view.players) nearest = Math.min(nearest, Math.hypot(p.x - pos.x, p.z - pos.z));
     const height = A.result.y + clamp((4.5 - nearest) * 0.55, 0, 1.7);
     pos.y = cut ? height : pos.y + (height - pos.y) * damp(dt, 0.7);
+    // Once the result screen is up, its text and its invitation card cover the picture except for
+    // a band left of the card (view.frame.x, in -1..1 across the picture). The camera then shows
+    // one of the winners there, large, instead of the whole group behind the card.
+    const frame = view.frame && view.star ? view.frame : null;
+    let tx = centre.x;
+    let ty = 1.25;
+    let tz = centre.z;
+    let want = aspect > 2 ? 30 : 34;
+    if (frame) {
+      const s = view.star;
+      const fx = s.x - pos.x;
+      const fz = s.z - pos.z;
+      const dist = Math.hypot(fx, fz) || 1;
+      // A standing player takes this share of the picture height: what the band is wide enough for.
+      const share = clamp(0.215 * aspect, 0.34, 0.48);
+      want = clamp(2 * Math.atan(1.8 / (2 * share * Math.hypot(dist, pos.y - 1))) / DEG, 12, 50);
+      fov = cut ? want : fov + (want - fov) * damp(dt, 0.9);
+      // Looking past the player, to the right, puts the player left of the middle.
+      const tan = clamp(-frame.x, -0.6, 0.6) * Math.tan(fov * DEG / 2) * aspect;
+      const cos = 1 / Math.hypot(1, tan);
+      const sin = tan * cos;
+      tx = pos.x + (fx * cos - fz * sin);
+      tz = pos.z + (fz * cos + fx * sin);
+      ty = 0.98;
+    }
     const k = cut ? 1 : damp(dt, 0.8);
-    look.x += (centre.x - look.x) * k;
-    look.y += (1.25 - look.y) * k;
-    look.z += (centre.z - look.z) * k;
-    fov = aspect > 2 ? 30 : 34;
+    look.x += (tx - look.x) * k;
+    look.y += (ty - look.y) * k;
+    look.z += (tz - look.z) * k;
+    if (!frame) fov = cut ? want : fov + (want - fov) * damp(dt, 0.9);
     focusDistance = Math.hypot(look.x - pos.x, look.z - pos.z);
   }
 
@@ -459,9 +529,12 @@ export function createDirector({ camera, anchors, sun }) {
      * @param {{ball?: object, dir?: number, subject?: {x: number, y: number, z: number}, wide?: number}} [view]
      *        ball: the BallSnap shown (or whatever the broadcast camera must follow instead);
      *        dir: attack direction (+1, -1, 0) of the team in possession;
+     *        ends: attack direction of the home team (a change of it is a change of ends: the camera cuts);
      *        subject: what a replay or the result orbit looks at;
      *        wide: opens the broadcast lens by this factor (1 to 1.5), for the breaks in play;
-     *        soft: what is followed is not the ball (a group of players): pan to it, never jump
+     *        soft: what is followed is not the ball (a group of players): pan to it, never jump;
+     *        frame: { x } where the result scene has room for a player, -1 (left edge) to 1 (right edge);
+     *        star: { x, z } the player shown there
      */
     update(dt, view = {}) {
       clock += Math.max(0, dt);

@@ -5,6 +5,7 @@
 //   &t=<seconds>        time inside the scene           &run=1                 keep animating after the jump
 //   &result=win|lose|draw|pens|watched                  &tab=rules             help tab
 //   &step=venue|lights|teams|warmup|ready               label of the loading screen (&p=0..1 its progress)
+//   &cat=F|M            the team on the court (names of the positions); without it the HUD follows the main menu
 //   &sim=1              the REAL simulation instead of the script (with screen=hud): played with the
 //                       controls of this page, or by a test bot with &bot=casual|alwaysShoot|random|idle
 //                       (7 m: reader|sensible|mash|idle); &difficulty= &cat= &seed= &half=<seconds>;
@@ -166,7 +167,8 @@ async function main() {
   const audio = createAudio();
   const controls = createControls(root, { forceTouch });
   const feed = useSim ? await createSimFeed(mode, controls) : createFeed({ mode });
-  const hud = createHud(root, { teams: feed.snapshot.match.teams });
+  const cat = q.get('cat');
+  const hud = createHud(root, { teams: feed.snapshot.match.teams, category: cat === 'M' || cat === 'F' ? cat : undefined });
   let paused = false;
   let resultTimer = 0;
   const menus = createMenus(root, {

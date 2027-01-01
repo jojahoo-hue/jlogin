@@ -16,6 +16,8 @@ const RI = { limb: 'handR', side: 1, k: 0, radius: 0.11, local: [0, 0, 0], x: 0,
 const BH = { x: 0, y: 0, z: 0 };
 // The reach of a catch, reference metres: above the shoulders (the simulation's own limit, handling.js
 // checkCatches), in front of the body axis at least, and away from it at most (high ball, ball on the floor).
+// Seconds a foot takes to leave its stride for the collider of a leg save.
+const FOOT_GO = 0.1;
 // Seconds a limb takes to come onto its collider when the simulation changes the limb in the middle of a reach.
 const REACH_SWAP = 0.12;
 const CATCH_UP = 0.62;
@@ -480,7 +482,8 @@ export function createUpper(ctx) {
       if (reachT < REACH_SWAP) { reachT += ctx.dt; gw *= smooth(reachT / REACH_SWAP); }
       if (isFoot) {
         // Low save with the leg: the body sinks on the other leg, hands stay ready.
-        ctx.footGoal(sd === rig.L ? 0 : 1, m[0], m[1], m[2], gw);
+        // (the foot leaves the place its stride has it at, which is not the place the collider starts from)
+        ctx.footGoal(sd === rig.L ? 0 : 1, m[0], m[1], m[2], gw * smooth(clamp01(p.armT / FOOT_GO)));
         const lat = clamp01(Math.abs(m[0]) / (0.9 * k));
         if (!posed) {
           addTrunk(Q, 0, 0, 0.1 * kk, sd.sx * 0.22 * kk * lat, 0.5);

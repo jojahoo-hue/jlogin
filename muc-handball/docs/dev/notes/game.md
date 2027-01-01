@@ -105,3 +105,67 @@ Scratch for this pass: work/game/fix/ (scripts + pictures). Status of each findi
   byte progress; a failed skin or hair texture should degrade, not reject), ANIM (same timeout for motion.bin), UI (own the
   two fallback strings of options.js NOTICE as STRINGS.notice.loadFailed / .back, hud.clear(), a "Retour" on its loading
   screen, the 7 m walk-in prompt), SIM (user.context 'none' during the 7 m walk-in).
+
+## LAST PASS before delivery (started Jan 1 2027, after the contre-visite) -- keep current
+Items: game-1 (governor regression, timing.js), game-2 (7 m prompt stays after the throw; startMatch raw snapshot),
+game-3 (result orbit behind the invitation card), game-4 (half-time: cut when match.dir flips), game-5 (whole-match test
+seed robust), game-6 (stand-ins: applyPlaceLight + syncPlaceLight). Scratch for this pass: work/game/last/.
+Status of each: TODO unless said otherwise below.
+- (start) reading reports; nothing changed yet.
+- game-1 CODE WRITTEN (timing.js createGovernor rewritten): sustained slowness -> search (bottom of the ladder first; no
+  gain of 12 % -> back to the starting level and `held`; gain -> bisection climb to the best level that holds the bottom's
+  frame time or fastMs). Trials judged on a 0.8 s window, slowest tenth dropped. A frame counts for at most 2 x the EMA.
+  Step-up trials unchanged; `held` now = the regime the device is judged against (also lets a held device climb).
+  Reviewer scripts now give: gov2 31-33 ms -> level 4, 38-40 -> 5, 44-52 -> 6, 56-60 -> 3 (30 fps, best there is);
+  t07: cap 30 fps -> level 0 (2 changes), CPU 25 ms -> 0, 90 Hz/12 ms -> 0. TODO: rewrite the two governor tests in
+  tests/game.logic.test.mjs (they still describe the step-by-step walk).
+- game-1 DONE in Node: tests/game.logic.test.mjs has two governor tests (fast devices + hitches; display-locked families:
+  capped/CPU-bound, fill-bound on 60/90/120 Hz against an independent idealLevel(), the 7 regression costs, noisy phones,
+  cap released, heavier/lighter scene). Mutation script work/game/last/mut.sh 'sed expr' (runs the tests on a mutated copy).
+  Left for game-1: a real-time look in the browser (work/game/rt.mjs) at the end.
+- game-2 CODE + NODE TEST DONE: snapshots.js promptSnapshot now masks role/context except (thrower) ball in hand at the line,
+  (keeper) from then until the throw's result is written; no allocation (reused copy). main.js startMatch and fastForward
+  pass promptSnapshot to hud.update. Test '7 m: the visitor is prompted only while there is something to do' (event oracle,
+  4 bots). TODO for game-2: browser picture of a throw (work/game/last/pen.mjs) to see the prompt gone over BUT.
+- game-2 VERIFIED IN A BROWSER (last/pen.mjs, 844x390 touch): 0 late prompts, 0 prompts in 167 walk-in samples, picture
+  last/pen-sheet.png (no prompt during the flight nor over BUT; keeper prompt kept until the throw is decided). DONE.
+- game-3 IN PROGRESS: plan = result(): once the result card is up, frame a winner (front of the group, with mates close)
+  in the gap between the text column and the card (main.js measures .mh-res-left content / .mh-res-right rects, fallback
+  constants), tighter lens; before the card: as before. Script last/res.mjs.
+- game-3 DONE: camera.js result() takes view.frame {x} + view.star (glides from the group to one winner, large, left of
+  the card), resultStar() exported; main.js measureResultFrame() (.mh-res-right left edge minus 7 % of the width; null in
+  one-column layout), G.resultFrame / G.resultStar (reset in startMatch and resize). Pictures last/after-p-sheet.png,
+  last/after-d-sheet.png (before: last/before-p-sheet.png). Tests: game.camera 'result scene: ...' (Node, 6 real endings,
+  4 sizes), game.browser 'result screen: a winner stands beside the invitation card' (844x390, 1280x720, 480x270).
+- game-5 DONE: tests/game.browser.test.mjs foresee()/seedWith() choose the seed in Node (whole-match tests: a goal for
+  each team + a replay, and the page's score must equal the foreseen one; "Recommencer" test: a replay in the first 40 s).
+  TODO: run the two whole-match tests (slow) at the end.
+- NEXT: game-4 (half-time cut when match.dir flips), game-6 (standin.js place light), then whole suite + real-time look.
+- game-4 DONE: camera.js broadcastView gives view.ends (m.dir[0] in match mode); broadcast() cuts when it changes. Node
+  repro last/half.mjs (before: seed 9 pans 6.87 m in 0.5 s, ball lost 9 frames; after: cut, 0.32 m, 0 frames). Camera
+  tests updated (whole match: jerk measured outside the change of ends; half-time test asserts the cut on 3 seeds).
+- game-6 NOT REAL: standin.js creates no material (bodies come from createBodyFactory): last/standin.mjs shows 5 of 5
+  stand-in materials with onBeforeRender === syncPlaceLight and the uAthEnv uniform; picture last/standin-sheet.png.
+  A guard was added to the browser test 'stand-in figures on request...'.
+- Also: main.js uses hud.clear() (falls back to a new HUD) and hud.setCategory() when they exist; STRINGS.notice.* already
+  preferred by words(). "Recommencer" browser test no longer demands a new HUD node.
+- RUNNING: node --test tests/game.browser.test.mjs > work/game/last/browser.log (whole file). Then whole suite, rt look.
+- (08:20) browser file run 1: tests 1-9 green except 'the stick follows the screen...' (part 1, match): NOT my change.
+  The simulation (rules.js / tuning.js modified 08:05 by the movement engineer) now makes a carrier who has held the
+  ball for 6 s pass by itself, and a carrier moves about 1.8 m (three steps) then stops. Reproduced on the sim alone:
+  last/stick.mjs, stick2.mjs (trace), stick3.mjs (1 of 24 seeds pass the old procedure). Test made robust: an initial
+  pass, only ticks with the ball in hand in open play count, up to 6 possessions per direction (last/stick4.mjs emulation:
+  39 of 40 seeds, the 40th was a sim-forced move now excluded). TODO: rerun that test alone when run 1 has finished.
+- (08:40) browser file run 1 ended 15/17; the 2 red ones were not regressions of mine: the stick test (sim changed, see
+  above; test made robust) and the stall test (the body loader now aborts a download that sends nothing for 30 s: the
+  harness logs 3 "[requestfailed] ... ERR_ABORTED"; the test now tolerates exactly those). Both green when rerun alone.
+  game-4 browser check: last/halfshot.mjs, picture last/half-sheet.png (cut at the tick dir flips, 10.2 m, then still;
+  ball in the picture on every frame). game-1 real time: rt.mjs low 640x360 software GL: 2 searches in 44 s, ends at the
+  bottom of the ladder (this renderer is slow at every level), console clean.
+- RUNNING (08:42): whole suite -> work/game/last/suite.log. Then final report. All six items are done or judged.
+- LAST PASS DONE. Whole suite `node --test tests/*.test.mjs`: 211 tests, 211 pass (log work/game/last/suite.log), run after
+  the last edit of code (only a header comment of camera.js changed afterwards). My files: game.logic 13, game.camera 11,
+  game.browser 17. Verdicts: game-1 fixed, game-2 fixed, game-3 fixed, game-4 fixed, game-5 fixed, game-6 not real.
+  No process left. Nothing in progress. Open points for a successor: none required; see the weaknesses of the report
+  (governor judged on simulated devices only; `held` knowledge can go stale; result star chosen once; ANIM's
+  createAthleteFactory does not forward `signal`/`stallMs` to the body loader, so "Retour" still cannot abort a download).

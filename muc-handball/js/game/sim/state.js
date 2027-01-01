@@ -21,6 +21,11 @@ function makePlayer(e, category) {
     // --- snapshot fields ---
     id: e.id, team: e.team, role: e.role, number: e.number, height: e.height, hand: e.hand,
     x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, facing: e.team === 0 ? 0 : Math.PI,
+    // Velocity of the BODY over the last tick: what it really moved by, divided by the tick. This is what the
+    // snapshot gives as vx, vz and what the gait clock runs on. (vx, vz above are the velocity the legs drive
+    // at, the state of the integrator in motion.js: a body that is held up or pushed by another one, or
+    // stopped by a line, does not move the way it drives.)
+    bvx: 0, bvz: 0, px: 0, pz: 0, reachSide: 0,
     stance: STANCE.FREE, stanceT: 0, stanceDur: 0,
     arm: ARM.FREE, armT: 0, armDur: 0, throwKind: THROW.OVER,
     aimX: 0, aimY: 1.4, aimZ: 0, dribblePhase: 0, gaitPhase: 0,
@@ -164,6 +169,7 @@ export function setArm(p, arm, dur = 0, kind) {
   p.arm = arm;
   p.armT = 0;
   p.armDur = dur;
+  p.reachSide = 0; // (a reach notes its side in its first tick, see body.js holdReachSide)
   if (kind) p.throwKind = kind;
 }
 

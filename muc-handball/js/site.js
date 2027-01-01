@@ -117,6 +117,13 @@ function applyConfig() {
   }
 }
 
+/** The preview ribbon stays only while CLUB.preview is true: otherwise its lines and its reserved height go. */
+function applyPreview() {
+  if (CLUB.preview === true) return;
+  for (const node of $$('[data-preview]')) node.remove();
+  document.documentElement.classList.remove('is-preview');
+}
+
 function applyPoster() {
   const scene = $('#hero-scene');
   const src = typeof CLUB.poster === 'string' ? CLUB.poster.trim() : '';
@@ -404,14 +411,14 @@ function readResult(result) {
 
 /** The friendly line shown above the form after a match. */
 function resultLine(r) {
-  if (!r) return 'Bien joué. Maintenant, le vrai terrain t’attend, avec de vrais coéquipiers.';
+  if (!r) return 'Bien joué. Maintenant, le vrai terrain t’attend, avec une vraie équipe.';
   if (r.outcome === 'watched') return 'Tu as vu le jeu. Sur un vrai terrain, c’est toi qui tiens le ballon, avec une équipe autour de toi.';
   const what = r.penalties ? 'Séance de 7 mètres' : 'Match';
   if (r.outcome === 'win') {
     return `${r.penalties ? 'Séance de 7 mètres gagnée' : 'Victoire'} ${r.us} à ${r.them}${NBSP}! Tu as le bras. Viens marquer les mêmes buts sur un vrai terrain, avec une équipe autour de toi.`;
   }
   if (r.outcome === 'loss') {
-    return `${what} perdu${r.penalties ? 'e' : ''} ${r.us} à ${r.them}, ça arrive aux meilleurs. La revanche se prépare à l’entraînement, et à plusieurs c’est plus facile.`;
+    return `${what} perdu${r.penalties ? 'e' : ''} ${r.us} à ${r.them}, ça arrive aux meilleures équipes. La revanche se prépare à l’entraînement, et à plusieurs c’est plus facile.`;
   }
   return `${r.us} partout, personne ne lâche. Pour faire la différence, il te manque une équipe${NBSP}: elle t’attend au club.`;
 }
@@ -646,7 +653,7 @@ function goJoin(result, fromGame) {
 
 // ------------------------------------------------------------------ start
 
-const features = { config: applyConfig, poster: applyPoster, game: initGame, age: initAgeFinder, form: initForm, channels: initChannels, reveal: initReveal };
+const features = { config: applyConfig, preview: applyPreview, poster: applyPoster, game: initGame, age: initAgeFinder, form: initForm, channels: initChannels, reveal: initReveal };
 const ran = {};
 for (const [name, fn] of Object.entries(features)) ran[name] = feature(name, fn);
 // The page shows its play buttons and its form only under html.js (css/site.css), and index.html drops that class

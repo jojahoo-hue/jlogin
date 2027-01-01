@@ -46,7 +46,7 @@ la liste de provenance.
 Puis vérifier :
 
 ```sh
-node --test tests/body.assets.test.mjs tests/body.render.test.mjs
+node --test tests/body.assets.test.mjs tests/body.loader.test.mjs tests/body.render.test.mjs
 ```
 
 et regarder le résultat dans `dev/body.html` (par exemple `?cat=F&lineup=1`,
@@ -56,7 +56,8 @@ et regarder le résultat dans `dev/body.html` (par exemple `?cat=F&lineup=1`,
 
 | Fichier | Contenu |
 |---|---|
-| `manifest.json` | os, hiérarchie, os auxiliaires (`helpers`), niveaux, axes de morphologie, tables des coiffures, repères de la tenue |
+| `manifest.json` | os, hiérarchie, os auxiliaires (`helpers`), niveaux, axes de morphologie, tables des coiffures, repères de la tenue, taille de chaque fichier (`bytes`). Manifeste complet (deux catégories) : il sert aux outils et aux tests, le jeu ne le télécharge pas |
+| `manifest-f.json`, `manifest-m.json` | le même contenu pour une seule catégorie : c'est le manifeste que le jeu télécharge (moitié moins lourd, rien de l'autre équipe) |
 | `f-l0.bin` … `f-l3.bin`, `m-l0.bin` … | un fichier par catégorie et par niveau de détail : positions, UV, poids de skinning (4 influences), écarts de morphologie quantifiés |
 | `f-rig.bin`, `m-rig.bin` | articulations du squelette de jeu (53 os) et leurs écarts par axe |
 | `skin-<f|m>-<dark|light>-<2048|1024>.jpg` | peau (deux textures de base par catégorie, teintées par joueur) avec les yeux |
@@ -64,8 +65,37 @@ et regarder le résultat dans `dev/body.html` (par exemple `?cat=F&lineup=1`,
 | `hair.webp` | atlas des sourcils (six formes) et des cils (niveaux de gris et transparence, teintés par joueur) |
 | `LICENSE-MakeHuman-CC0.md` | licence et provenance exacte |
 
-Budgets vérifiés par les tests : 12 Mo au plus pour le dossier, 6 Mo au plus téléchargés pour un
-match (une catégorie), 2,5 Mo au plus pour le niveau de qualité `low`.
+Budgets vérifiés par les tests : 12 Mo au plus pour le dossier ; avant que le match puisse commencer,
+0,75 Mo au plus en qualité `low`, 1 Mo en `medium`, 1,6 Mo en `high` et `ultra` ; gros plans compris,
+1,5 Mo au plus en `low` et 4,5 Mo ailleurs.
+
+## Ce que le jeu télécharge, et quand
+
+`manifest.py` (dernière étape de `bake.py`) fixe les niveaux de chaque qualité (`TIERS`), mesure les
+fichiers et écrit les trois manifestes. Sans rien refabriquer, `python3 manifest.py <dossier>` récrit
+les niveaux, les tailles et les manifestes d'un dossier existant.
+
+`TIERS` donne, pour chaque qualité, le niveau montré par `setDetail(0)` (gros plan), `setDetail(1)`
+(jeu) et `setDetail(2)` (loin). Le jeu ne demande que le gros plan et un seul autre détail : une qualité
+ne cite donc que deux niveaux différents, car tout niveau cité est téléchargé (un test le vérifie).
+
+| Qualité | Gros plan | Jeu | Avant le match (équipe féminine) | Ensuite, en arrière-plan |
+|---|---|---|---|---|
+| `low` | niveau 2 | niveau 3 | 0,55 Mo | 0,37 Mo |
+| `medium` | niveau 0 | niveau 2 | 0,69 Mo | 2,05 Mo |
+| `high`, `ultra` | niveau 0 | niveau 1 | 1,28 Mo | 2,05 Mo |
+
+Le moteur (`js/game/render/athlete/body/assets.js`, `index.js`) attend le manifeste de la catégorie, le
+squelette, le niveau du jeu et les textures, puis rend la main : le match peut commencer. Le niveau des
+gros plans arrive ensuite, sans que personne l'attende. Tant qu'il n'est pas là, `setDetail(0)` montre
+le niveau du jeu ; une fois arrivé, chaque joueur le prend à son prochain gros plan (jamais au milieu
+d'un plan, sauf après 8 secondes pour un gros plan qui ne finit pas, comme le duel à 7 m).
+
+Pannes : chaque téléchargement est abandonné si plus rien n'arrive pendant 30 secondes (`STALL_MS`).
+Un fichier de géométrie ou un manifeste qui échoue fait échouer le chargement, avec une erreur qui
+nomme le fichier. Une texture qui échoue est remplacée par une texture unie (`plain.js` : peau de la
+teinte moyenne avec des yeux simples, sourcils simples, masque du crâne tiré de la géométrie), avec un
+avertissement dans la console. Le niveau des gros plans qui échoue laisse le niveau du jeu en gros plan.
 
 ## Organisation du code
 
@@ -82,6 +112,7 @@ match (une catégorie), 2,5 Mo au plus pour le niveau de qualité `low`.
 | `decimate.py` | niveaux de détail par effondrement d'arêtes |
 | `textures.py` | textures de peau, yeux, masque du cuir chevelu, atlas des sourcils et des cils |
 | `pack.py` | écriture binaire et quantification |
+| `manifest.py` | niveaux de chaque qualité (`TIERS`), tailles des fichiers, écriture de `manifest.json` et des manifestes par catégorie |
 | `provenance.py` | fichier de licence et de provenance |
 | `bake.py` | point d'entrée |
 
@@ -111,9 +142,10 @@ dessin (`index.js`), sinon la page se voit à travers chaque bord de mèche.
 
 ## Visages des niveaux réduits
 
-Le jeu ne montre le niveau 0 qu'en gros plan et sur les qualités `high` et `ultra`. La qualité `medium`
-joue tout le match, gros plans compris, avec le niveau 2, et la qualité `low` avec le niveau 3 (voir
-`TIERS`). Un visage doit donc rester un visage sur ces niveaux :
+La qualité `medium` joue le match avec le niveau 2 et la qualité `low` avec le niveau 3 (voir `TIERS`
+dans `manifest.py`). En gros plan, le jeu montre le niveau 0 aux joueurs les plus proches (quatre au
+plus en `medium`), le niveau 2 en `low` ; les autres gardent le niveau du jeu, et tous le gardent tant
+que le niveau des gros plans n'est pas arrivé. Un visage doit donc rester un visage sur ces niveaux :
 
 - les sourcils existent à tous les niveaux (`BUDGET['brows']` : 192, 96, 48 puis 24 triangles) ;
 - `FACE_FEATURES` rend les sommets des paupières et des lèvres plus chers pour le décimateur. Ils sont
@@ -123,7 +155,8 @@ joue tout le match, gros plans compris, avec le niveau 2, et la qualité `low` a
 - la peau du niveau 2 a 250 triangles de plus (1950) pour payer ces détails sans appauvrir le corps.
 
 Pour juger un réglage : `dev/body.html?view=face&quality=medium&detail=1` (niveau 2) et
-`quality=low&detail=2` (niveau 3), sur un homme et sur une femme.
+`quality=low&detail=2` (niveau 3), sur un homme et sur une femme. Avec `&lazy=1`, la page se dessine
+sans attendre le niveau des gros plans, comme un match qui vient de commencer.
 
 ## Tenue : col, ourlets
 
@@ -160,7 +193,7 @@ qu'elle ne traverse pas le tissu quand il remonte.
 
 Pour changer une silhouette ou un visage : `shapes.py` (`REF_DETAILS`, `FACE_CONTROLS`,
 `BODY_CONTROLS`). Pour la coupe des tenues : `regions.py` (hauteurs des ourlets) et `garments.py`
-(`Outfit`). Pour le nombre de triangles : `BUDGET` et `TIERS` dans `bake.py`. Pour les yeux et les
+(`Outfit`). Pour le nombre de triangles : `BUDGET` dans `bake.py` et `TIERS` dans `manifest.py`. Pour les yeux et les
 sourcils (`BROW_GROW`) : `textures.py`. Le choix des sourcils par catégorie (`BROWS_F`, `BROWS_M`),
 la teinte du blanc de l'œil et celle du crâne sous les cheveux : `look.js` côté moteur.
 

@@ -13,14 +13,27 @@ export const STRINGS = Object.freeze({
     tagline: 'Entre sur le terrain.',
   }),
 
+  // Names of the positions, as a French club says them for each team: the women's team is the
+  // default. Read them through roleName(role, category).
   roles: Object.freeze({
-    GK: 'Dans le but',
-    LW: 'Aile gauche',
-    LB: 'Arrière gauche',
-    CB: 'Demi-centre',
-    RB: 'Arrière droit',
-    RW: 'Aile droite',
-    PV: 'Pivot',
+    F: Object.freeze({
+      GK: 'Gardienne',
+      LW: 'Ailière gauche',
+      LB: 'Arrière gauche',
+      CB: 'Demi-centre',
+      RB: 'Arrière droite',
+      RW: 'Ailière droite',
+      PV: 'Pivot',
+    }),
+    M: Object.freeze({
+      GK: 'Gardien',
+      LW: 'Ailier gauche',
+      LB: 'Arrière gauche',
+      CB: 'Demi-centre',
+      RB: 'Arrière droit',
+      RW: 'Ailier droit',
+      PV: 'Pivot',
+    }),
   }),
 
   hud: Object.freeze({
@@ -44,7 +57,8 @@ export const STRINGS = Object.freeze({
     yourTurnKeep: 'À toi d’arrêter',
     // Second line of the 7 m prompt: what to do, said once and left on screen.
     shootHow: 'Vise un coin, dose ta force, relâche',
-    keepHow: 'Dès que le tir s’arme, choisis ton côté',
+    // An early press is kept by the simulation (1.5 s): the side may be chosen from the whistle on.
+    keepHow: 'Dès le coup de sifflet, choisis ton côté',
     watch: 'Match de démonstration',
     skip: 'Passer',
     replay: 'Ralenti',
@@ -79,6 +93,8 @@ export const STRINGS = Object.freeze({
     out: 'Sortie',
     passiveWarning: Object.freeze(['Avertissement', 'Jeu passif' + NB + ': il faut tirer vite']),
     halfTime: 'Mi-temps',
+    // Second line of the half-time card: the teams come back on the other side.
+    changeEnds: 'On change de côté',
     fullTime: 'Fin du match',
     shootoutEnd: 'Fin de la séance',
     kickoff: 'C’est parti' + NB + '!',
@@ -121,7 +137,7 @@ export const STRINGS = Object.freeze({
     defence: 'Maintiens {b} pour défendre face au ballon. Un appui bref' + NB + ': tu sautes au contre.',
     restart: 'À toi de relancer' + NB + ': {a} pour passer, {b} pour tirer.',
     shooter: 'Vise avec {move}, maintiens {b} pour doser, relâche pour tirer.',
-    keeper: 'Regarde le bras qui tire. Dès qu’il s’arme, indique ton côté avec {move} et appuie sur {b}' + NB + ': tu plonges quand le ballon part.',
+    keeper: 'Choisis ton côté avec {move} et appuie sur {b}. Tu peux le faire dès le coup de sifflet' + NB + ': tu plonges quand le ballon part.',
     steps: '3 pas maximum' + NB + ': tire ou passe maintenant' + NB + '!',
   }),
   moveNames: Object.freeze({ touch: 'le stick', kbd: 'les flèches', pad: 'le stick' }),
@@ -132,6 +148,12 @@ export const STRINGS = Object.freeze({
     locked: 'L’écran ne tourne pas' + NB + '? Désactive le verrouillage de la rotation dans les réglages rapides de ton téléphone.',
     menu: 'Pause',
     short: 'Tourne ton téléphone pour jouer',
+  }),
+
+  // Notices of the integration layer (js/game/main.js shows them outside the menus).
+  notice: Object.freeze({
+    loadFailed: 'Le chargement a échoué. Vérifie ta connexion, puis réessaie.',
+    back: 'Retour',
   }),
 
   menu: Object.freeze({
@@ -260,7 +282,7 @@ export const STRINGS = Object.freeze({
       Object.freeze(['Le dribble', 'Une fois le ballon repris en main, tu ne peux plus redribbler.']),
       Object.freeze(['Jeu passif', 'Une attaque qui ne tente rien finit par rendre le ballon.']),
       Object.freeze(['Les fautes', 'Jet franc à l’endroit de la faute. Sur une occasion nette' + NB + ': jet de 7 mètres.']),
-      Object.freeze(['Aux 7 mètres', 'Au tir, tu as 3 secondes. Dans le but, choisis ton côté dès que le tir s’arme.']),
+      Object.freeze(['Aux 7 mètres', 'Au tir, tu as 3 secondes. Dans le but, choisis ton côté dès le coup de sifflet.']),
     ]),
   }),
 
@@ -310,6 +332,17 @@ export const STRINGS = Object.freeze({
     menu: 'Menu',
   }),
 });
+
+/**
+ * Name of a position for the team on the court.
+ * @param {string} role one of ROLE (GK, LW, LB, CB, RB, RW, PV)
+ * @param {'F'|'M'} [category] the women's team when absent or unknown
+ * @returns {string} '' for an unknown role
+ */
+export function roleName(role, category) {
+  const names = category === 'M' ? STRINGS.roles.M : STRINGS.roles.F;
+  return names[role] || '';
+}
 
 /**
  * Replaces {b}, {a} and {move} in a coaching line by the names used on the current device.

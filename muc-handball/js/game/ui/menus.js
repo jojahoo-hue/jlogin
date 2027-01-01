@@ -162,7 +162,11 @@ export function createMenus(root, handlers = {}) {
   function showMain(defaults) {
     if (defaults) Object.assign(choice, sanitizeChoice({ ...choice, ...defaults }));
     show(buildMain(choice, {
-      start: (demo) => call('onStart', { mode: demo ? 'match' : choice.mode, category: choice.category, difficulty: choice.difficulty, halfSeconds: choice.halfSeconds, demo: !!demo }),
+      start: (demo) => {
+        // The HUD of this root names the positions for the team that takes the court.
+        root.dataset.mhCategory = choice.category;
+        call('onStart', { mode: demo ? 'match' : choice.mode, category: choice.category, difficulty: choice.difficulty, halfSeconds: choice.halfSeconds, demo: !!demo });
+      },
       help: openHelp,
       settings: openSettings,
       quit: () => call('onQuit'),

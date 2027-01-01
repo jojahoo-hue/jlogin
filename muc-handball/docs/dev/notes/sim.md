@@ -241,3 +241,59 @@ Added after the first status list above:
     few frames, in phase halfTime, under the card). A camera cut when `match.dir` flips would be cleaner (game owner).
   * UI: the half-time card could say "On change de cote".
   * Pre-existing, rare: the held ball moves 0.76 m in one tick when a dribble starts (1 or 2 in 50 000 held ticks, same before).
+
+## LAST PASS before delivery (1 Jan 2027, started 07:47 UTC) [IN PROGRESS]
+Same engineer owns sim/** (incl. body.js) and anim/** for this pass. The status list per item (move-1 .. move-6) is kept in
+`work/anim/NOTES.md` (last section); sim-specific facts are added here below. Backup of the sim as found: `work/sim/last/before/`.
+
+### move-1, sim side (done about 08:10 UTC; sim tests 47/47 incl. soak)
+Root cause family: the sim moved bodies by writing positions (restartCircle at 4.5 m/s, separate(), clamps of constrain()) while
+the snapshot reported the velocity of the integrator. Measured before (`last/slip.mjs`, `last/slip2.mjs` with the instrumented
+copy `last/inst/`): unexplained displacement summed over 0.25 s up to 1.2 m; circle 25 000 player-ticks over 27 cm per 0.25 s,
+separation up to 0.7 m per 0.25 s, constrain up to 1.0 m.
+What changed:
+- `state.js`: players have `bvx, bvz` (velocity of the BODY over the last tick = displacement / dt) and `px, pz` (position a tick
+  ago). `index.js stepMatch` fills them after constrain(); the SNAPSHOT reports `vx: p.bvx, vz: p.bvz`; the gait clock
+  (`motion.js advanceSteps`) runs on them; `actions.js updateHeldBall` gives them to body.js (carry point, dribble).
+  `p.vx, p.vz` stay the state of the integrator (what the legs drive at) and what the AI reads: the match logic is unchanged by this.
+- `restartCircle` is gone. `motion.js movePlayer`: steering rule for the 3 m circle (brake before it, go round it, step out of it
+  facing the thrower, the user's player included). `rules.js updateRestart`: the referee waits for the circle to be clear
+  (`circleBusy`, `RULES.circle` 3.0, `RULES.circleWait` 2.4 s). Opponent within 2.7 m at the throw: 25 of 420 before, 1 of 400 now
+  (`last/circ.mjs`); restart durations unchanged (2.2 s throw-off).
+- Walls that stopped a running body dead or snapped it (found with `last/jerk.mjs` = largest one-tick changes of the reported
+  velocity): `movePlayer emergencyBrake` (nobody reaches a wall, a carrier's line, the goal-area hold line or the keeper's range
+  faster than a 20 m/s2 stop allows; `CARRY_SOFT` 0.28 m of run-out for a carrier), keeper range as a steering brake too,
+  `constrain`: corner rule and goal-mouth rule decided from the previous position (were snaps of 18 cm and 6 cm), landing in the
+  12 cm band between the area line and the hold line counts as landed inside (was a snap), leaving the area at HOLD_RADIUS,
+  landing-momentum rule kept alive, in-area wall at 0.7 s with the inward drive removed, `separate`: at most `SEP_MAX` 0.1 m per
+  pair and tick. `actions.js cannotStop`: a runner who lets the ball go too close to the line to stop jumps after all.
+  `rules.js changeEnds`: nobody is put within 0.9 m of somebody else at the cut.
+- `testkit.js` checker: `MAX_SLIP` 1 mm (displacement not explained by the reported velocity; exception: the half-time cut) and
+  `MAX_DV` 4.5 m/s (change of the reported velocity in one tick on the floor; exception: the push-off of a dive), stats
+  `maxSlip`, `maxDv`, `maxDvAt`. `last/chk.mjs [n] [SITE]`: 36 matches of the current sim 0 errors (maxDv 3.15, two runners
+  head-on); the sim as found (`last/old`): 12 of 12 matches fail.
+- Soak table after: `last/simtests_1.txt` (easy 19.2 goals save 21 %, normal 16.6 / 35 %, hard 14.1 / 42 %).
+
+### move-2 and move-4, sim side (about 08:40 UTC)
+- `body.js`: `reachLow(p)` = goalkeeper and aim below 0.80 m (reference) above the FLOOR: court players never reach with a
+  leg (a steal went to a foot whenever the dribbled ball was low at that moment); `holdReachSide(p)` + `p.reachSide`
+  (state.js, reset in setArm): the aim is kept on the side of the chest the reach started on, so reachInfo (pure, also
+  used by the animation on snapshots) never changes limb in the middle of a reach. `keeper.js commitSave` uses reachLow.
+- `team.js raiseCatch`: the catch aim moves at most (ball speed + 6 m/s) per tick (it jumped up to 2.7 m in a tick when
+  the predicted catch point changed; `last/aimjump.mjs`).
+- `user.js`: tap B with arms already up keeps armT (the block colliders fell to the ready position and rose again).
+- `motion.js land()`: gait phase set to the strike of the landing foot.
+- `rules.js` + `tuning.js RULES.circle / circleWait`: the referee waits up to 2.4 s for the 3 m circle to be clear.
+TO DO at the end: sim tests + soak again (the course of matches changed), determinism, dev/sim2d.html, whole suite.
+
+### END OF THE LAST PASS (09:02 UTC)
+- `fouls.js`: a second steal reach needs the arm back for 0.15 s (a reach started in the tick the previous one ended).
+- `tests/sim.rules.test.mjs`: two new tests (the checker reports a slid or over-reported body; 8 matches of every kind: no
+  slip, velocity change under 4.5 m/s per tick, a reach keeps its limb, court players reach with a hand, a landing sets
+  the step clock, nobody within 2.5 m of a throw at its whistle). Both fail on the sim as found.
+- Sim tests + foundation: 91 pass. Soak table of the end: `last/simtests_2.txt` (easy 19.3 goals / 18 % saves, normal
+  17.4 / 30 %, hard 13.5 / 43 %; before this pass 19.2 / 21 %, 16.6 / 35 %, 14.1 / 42 %).
+- What the snapshot velocity means now: `vx, vz` of a player = what the BODY did in the last tick (displacement / dt),
+  not what the legs were driving at. Anybody who integrates a player's position from it gets the position. contracts.js
+  still says nothing against it, but its text (frozen in this pass) does not say it either: worth one line there.
+- Not done: the over-arm release (move-6), see `work/anim/NOTES.md`.

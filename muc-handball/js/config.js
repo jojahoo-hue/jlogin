@@ -22,13 +22,21 @@ export const CLUB = {
   federation: 'Fédération Française de Handball',
 
   // ---------------------------------------------------------------------------------
+  // Aperçu
+  // ---------------------------------------------------------------------------------
+  // true = un bandeau « Aperçu : informations à confirmer par le club » reste affiché en haut de la page
+  // et au-dessus du jeu. Quand le bureau du club a relu et validé les textes, les horaires, les tarifs et
+  // les contacts, écris false (sans apostrophes) : le bandeau disparaît.
+  preview: true,
+
+  // ---------------------------------------------------------------------------------
   // Lieu d'entraînement et de match
   // ---------------------------------------------------------------------------------
   place: {
-    venue: 'Hall des sports du campus universitaire de Schoelcher',
+    venue: 'Hall des sports du campus universitaire de Schœlcher',
     campus: 'Université des Antilles',
     postcode: '97233',
-    city: 'Schoelcher',
+    city: 'Schœlcher',
     near: 'à quelques minutes de Fort-de-France',
     // Lien vers une carte (OpenStreetMap, Google Maps...). Vide = pas de bouton « Voir sur une carte ».
     mapUrl: '',
@@ -109,7 +117,7 @@ export const CLUB = {
     'VIENS JOUER AU HANDBALL',
     'REJOINS LE CLUB',
     'SÉANCE D\'ESSAI : DEMANDE AU CLUB',
-    'SCHOELCHER, CAMPUS UNIVERSITAIRE',
+    'SCHŒLCHER, CAMPUS UNIVERSITAIRE',
   ],
 
   // ---------------------------------------------------------------------------------
@@ -117,5 +125,5 @@ export const CLUB = {
   // ---------------------------------------------------------------------------------
   // Laisse vide tant que le fichier n'existe pas : la page affiche alors son illustration.
   // Quand l'image est en place, écris : 'assets/site/poster.jpg'
-  poster: '',
+  poster: 'assets/site/poster.jpg',
 };

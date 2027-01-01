@@ -20,6 +20,7 @@ import decimate  # noqa: E402
 import garments  # noqa: E402
 import hairstyles  # noqa: E402
 import helpers  # noqa: E402
+import manifest as manifestmod  # noqa: E402
 import meshops  # noqa: E402
 import mh  # noqa: E402
 import pack  # noqa: E402
@@ -47,9 +48,9 @@ PRECISION = {'skin': (1.0e-4, 2.5e-4), 'eyes': (1.0e-4, 2.0e-4), 'kit': (2.0e-4,
 # to the decimator (added to the importance of the skin). Level 2 is what the medium tier shows all match long: without this its lids open
 # wide (the face stares) and its mouth gapes.
 FACE_FEATURES = {'orbicularis': 8.0, 'oris': 24.0}
-# Which level each quality tier uses for body.setDetail(0 | 1 | 2).
-TIERS = {'ultra': [0, 1, 3], 'high': [0, 1, 3], 'medium': [0, 2, 3], 'low': [2, 3, 3]}
-SKIN_SIZE = {'ultra': 2048, 'high': 2048, 'medium': 1024, 'low': 1024}
+# Which level each quality tier shows, and the size of its skin textures: see manifest.py.
+TIERS = manifestmod.TIERS
+SKIN_SIZE = manifestmod.SKIN_SIZE
 BROWS = ['eyebrow001', 'eyebrow004', 'eyebrow009', 'eyebrow010', 'eyebrow012', 'eyebrow003']
 LASHES = 'eyelashes01'
 SHOES = 'shoes02'
@@ -429,8 +430,8 @@ def main():
         manifest['hair'] = {'file': 'hair.webp', 'size': list(textures.HAIR_ATLAS), 'meanLinear': 0.2}
         log('hair atlas written')
     manifest['hair']['huvRange'] = hairstyles.HUV_RANGE
-    with open(manifest_path, 'w', encoding='utf-8') as f:
-        json.dump(manifest, f, separators=(',', ':'))
+    # manifest.json (both categories: tools and tests) and one manifest per category (the game).
+    manifestmod.write_manifests(args.out, manifest)
     licence_path = os.path.join(args.out, 'LICENSE-MakeHuman-CC0.md')
     if args.only or args.no_textures:
         # A partial bake has not read every source file: the list of the last complete bake stays.

@@ -9,13 +9,15 @@ const BACK0 = 7;
 const MISC_FIELD = 14;
 const MISC_GK = 15;
 const FONT_FAMILY = 'MUC Kit Numbers';
+/** What the numbers are drawn with when the number font is not there (yet). */
+export const KIT_FONT_FALLBACK = '"Arial Narrow", "Helvetica Neue", Arial, sans-serif';
 let fontPromise = null;
 
 /** Loads the self-hosted number font once; resolves to the CSS font-family list to use. */
 export function loadKitFont() {
   if (!fontPromise) {
     fontPromise = (async () => {
-      const fallback = '"Arial Narrow", "Helvetica Neue", Arial, sans-serif';
+      const fallback = KIT_FONT_FALLBACK;
       try {
         if (typeof FontFace === 'undefined' || typeof document === 'undefined') return fallback;
         const url = new URL('../../../../../assets/fonts/barlow-condensed-latin-800-normal.woff2', import.meta.url);

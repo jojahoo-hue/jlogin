@@ -37,20 +37,102 @@
 
 const SQRT1_2 = Math.SQRT1_2;
 
+/** Milliseconds without a single byte after which a download of the library is given up. */
+export const MOTION_STALL_MS = 20000;
+
 /**
- * Fetches and parses the library.
+ * Downloads one file of the library, with an end to the wait: the request is aborted when no byte has
+ * arrived for `stallMs` (a slow download that keeps coming is left alone), or when `signal` aborts.
+ * Every failure is an Error whose message names the file.
+ */
+async function fetchFile(url, stallMs, signal) {
+  const name = String(url).replace(/[?#].*$/, '').split('/').pop();
+  const ctl = new AbortController();
+  let stalled = false;
+  let timer = 0;
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { stalled = true; ctl.abort(); }, stallMs);
+  };
+  const giveUp = () => ctl.abort();
+  if (signal) {
+    if (signal.aborted) ctl.abort();
+    else signal.addEventListener('abort', giveUp, { once: true });
+  }
+  try {
+    arm();
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    if (!r.body || !r.body.getReader) return new Uint8Array(await r.arrayBuffer());
+    const reader = r.body.getReader();
+    const pieces = [];
+    let size = 0;
+    for (;;) {
+      arm();
+      const { done, value } = await reader.read();
+      if (done) break;
+      pieces.push(value);
+      size += value.byteLength;
+    }
+    const out = new Uint8Array(size);
+    let o = 0;
+    for (const piece of pieces) { out.set(piece, o); o += piece.byteLength; }
+    return out;
+  } catch (e) {
+    const why = stalled ? `no data for ${Math.round(stallMs / 100) / 10} s` : e && e.name === 'AbortError' ? 'the download was cancelled' : (e && e.message) || String(e);
+    const err = new Error(`Motion library: ${name} could not be loaded (${why}) from ${url}`);
+    err.name = !stalled && e && e.name === 'AbortError' ? 'AbortError' : 'MotionLibraryError';
+    err.file = name;
+    err.stalled = stalled;
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', giveUp);
+  }
+}
+
+/**
+ * Fetches and parses the library. A download that stalls does not hold the caller for ever: it is
+ * aborted after `stallMs` without a byte, and the promise rejects with an Error that names the file
+ * (motion.json or motion.bin), so that the game can go on with what it has.
  * @param {string|URL} [baseUrl] URL of the assets/motion/ folder (default: resolved from this module;
  *   a relative string is resolved against the document, like fetch)
+ * @param {object} [o]
+ * @param {number} [o.stallMs] milliseconds without a byte before a file is given up (MOTION_STALL_MS)
+ * @param {AbortSignal} [o.signal] the caller gives up (the Error then has name 'AbortError')
  * @returns {Promise<object>} library, see parseMotionLibrary
  */
-export async function loadMotionLibrary(baseUrl) {
+export async function loadMotionLibrary(baseUrl, { stallMs = MOTION_STALL_MS, signal } = {}) {
   // A relative baseUrl is resolved like fetch() would (against the document), not against this module.
   const doc = typeof document !== 'undefined' && document.baseURI ? document.baseURI : import.meta.url;
   const base = baseUrl ? new URL(String(baseUrl).replace(/\/?$/, '/'), doc) : new URL('../../../../../assets/motion/', import.meta.url);
-  const [jr, br] = await Promise.all([fetch(new URL('motion.json', base)), fetch(new URL('motion.bin', base))]);
-  if (!jr.ok || !br.ok) throw new Error(`Motion library not found at ${base}`);
-  const [json, bin] = await Promise.all([jr.json(), br.arrayBuffer()]);
-  return parseMotionLibrary(json, bin);
+  // (when one of the two fails the other is not left running)
+  const both = new AbortController();
+  const giveUp = () => both.abort();
+  if (signal) {
+    if (signal.aborted) both.abort();
+    else signal.addEventListener('abort', giveUp, { once: true });
+  }
+  try {
+    const files = [fetchFile(new URL('motion.json', base), stallMs, both.signal), fetchFile(new URL('motion.bin', base), stallMs, both.signal)];
+    let jsonBytes, bin;
+    try {
+      [jsonBytes, bin] = await Promise.all(files);
+    } catch (e) {
+      both.abort();
+      for (const f of files) f.catch(() => {});
+      throw e;
+    }
+    let json;
+    try {
+      json = JSON.parse(new TextDecoder().decode(jsonBytes));
+    } catch (e) {
+      throw new Error(`Motion library: motion.json is not valid JSON (${e.message}) from ${new URL('motion.json', base)}`);
+    }
+    return parseMotionLibrary(json, bin);
+  } finally {
+    if (signal) signal.removeEventListener('abort', giveUp);
+  }
 }
 
 /**

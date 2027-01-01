@@ -281,3 +281,81 @@ Status per finding (update as you go):
   sim holds the ball nearly still above the head for 0.1 s before a release at 80 km/h (request to sim: hand path).
 - FINAL STATE (this pass): node --test tests/anim.*.test.mjs 18/18; whole suite 191/191; dev/game.html automatic matches
   (fx/game.mjs) 0 console errors, 0 three.js warnings. Nothing left running.
+
+## LAST PASS before delivery (1 Jan 2027, started 07:47 UTC) [IN PROGRESS: keep this list current]
+
+One engineer owns sim/** (incl. body.js) AND anim/** for this pass. Items move-1 .. move-6 (see the lead's task: flying
+user player after "3 secondes", leg reach of court defenders, tests with user bots, dive end / landing phase, motion.bin
+timeout, release of the over-arm throw). Backup of anim as found: `work/anim/last/before/`; of sim: `work/sim/last/before/`.
+Scratch of this pass: `work/anim/last/`, `work/sim/last/`. Status per item (newest state wins):
+- move-1: DONE both sides (about 08:40 UTC). Sim: see `work/sim/NOTES.md`, last section. Anim (`anim/animator.js plantFeet`):
+  the free-foot guard judges a foot against the body as it REALLY moved (`realVx, realVz` = displacement of the root
+  over the frame / dt, not the reported velocity) and only works when that real speed is under 2.5 m/s too.
+  Proof: the sim AS FOUND (`work/sim/last/old`) with the new animation: 0 flying episodes in 36 matches (39 before,
+  `last/scan_before.txt`, `last/scan_oldsim_newanim.txt`); new sim + old animation: 0 too (`last/scan_newsim_oldanim.txt`).
+  Tried and REMOVED: dragging every foot the leg cannot reach along the floor (one-frame flicker of 20 cm when a hand
+  constraint moves the hips), and exempting a foot on a forced step from the swing-speed rule (set shot stride 6.8 -> 11.4 m/s).
+- move-2: DONE (sim + anim), see below "What the last pass changed".
+- move-3: DONE. `tests/anim.ground.test.mjs`: test 6 (10 matches of the user bots, 2 x 30 s, both categories) and test 7
+  (synthetic slides: a body moved at 1.5 to 6 m/s without it showing in the velocity). `tests/anim.steps.test.mjs`: test 3
+  (11 matches, AI + user bots: second difference of ankles and hands in world space) and a limit on the leg joints in the
+  frames a diving body meets the floor. All of them FAIL on the code as found (tree `work/anim/last/asfound/`, run
+  `cd work/anim/last/asfound && node --test tests/anim.ground.test.mjs tests/anim.steps.test.mjs`) and pass now.
+  Run time of the two files together: about 40 s.
+- move-4: DONE. Findings: the "4.6 m/s to 0 in one tick" is the scripted demo gkDive only (sim/demo.js, frozen:
+  `P.vz = 0` when the keeper goes DOWN); the real simulation slides to a stop (2.5 then 9 m/s2; `work/sim/last/dive.mjs`:
+  largest change of velocity in a tick around dives 0.75 m/s). Landing: `sim/motion.js land()` sets the gait phase to the
+  strike of the landing foot (0 for a right-hander, 0.5 for a left-hander); the animator does the same with its own clock
+  when the snapshot has none (demos). The step where a dive meets the floor: `anim/settle.js` (a posed leg that the floor
+  clamp had to lift is lifted from where the FILTERED leg is, `ft.hold` says which feet are game truth): 11.6 -> 1.8 m/s.
+- move-5: DONE. `motion/library.js`: `loadMotionLibrary(baseUrl, { stallMs = MOTION_STALL_MS (20 s), signal })`, each
+  file through `fetchFile` (AbortController, given up after stallMs without a byte, error names motion.json / motion.bin,
+  `err.file`, `err.stalled`). Test: `tests/anim.library.test.mjs` (4 tests, fetch replaced).
+- move-6: NOT DONE, deferred on purpose (see the end of this file). Nothing of it is in the code.
+
+### What the last pass changed in the animation layer (state about 08:40 UTC)
+- `animator.js`: real velocity of the root for the foot guard (move-1); `plantFeet(dt, speed, restyle)`: a change between
+  running and side steps (`ctx.shuffle` flips) gives both feet new places at once, so it is treated like a landing (feet
+  blend from where they are). This was THE source of one-frame foot jumps in matches: ankles moved by more than 0.5 m in a
+  frame 938 -> 0 in 8 matches, more than 0.25 m 5165 -> 80 (`last/steps_world.mjs`, outputs `last/sw_*.txt`).
+  `back` (foot returning from a leg save): the guard no longer undoes the return blend (that was the 1.28 m in one frame).
+- `upper.js`: the foot of a leg save leaves its stride over `FOOT_GO` 0.1 s.
+- `settle.js`: see move-4.
+- Sim side of move-2 (`sim/body.js`): `reachLow(p)` (a leg only for a goalkeeper, and from the height above the FLOOR),
+  `holdReachSide(p)` (the sim keeps the aim on the side the reach started on; called from `sim/index.js stepMatch`),
+  `sim/team.js raiseCatch` (the aim of raised arms travels at hand speed when the predicted catch point jumps),
+  `sim/user.js` (a jump block does not restart arms that are already up).
+- NOT clean, measured, left: hands in matches (one in 7 500 athlete-frames moves more than 0.5 m in a frame, as before):
+  arms raised at a ball passing overhead flip between two IK solutions while the body turns (F alwaysShoot seed 9,
+  half 30, t=8.95, player 2: `last/htrace.mjs`), a low catch that becomes a carry lifts the hips 19 cm in one frame
+  (same match t=23.97), a keeper's hand sent to a dead ball on the floor oscillates for 4 frames (M ai seed 7 t=79.2).
+- Scripts in `work/anim/last/`: `scan.mjs` (flying), `steps_world.mjs`, `steps_match.mjs`, `ftrace.mjs` / `ftrace2.mjs`
+  (feet and gait inputs of one player), `htrace.mjs` (hands), `demojolt.mjs` (per-frame jolts of a demo), all with
+  `SIM_DIR=` / `ANIM_DIR=` to point at another tree (`work/sim/last/old`, `work/anim/last/asfound`).
+
+### State at 08:55 UTC (all five items done, move-6 not started)
+- Whole suite `node --test tests/*.test.mjs`: 221 tests, 220 pass, 1 failed and fixed since (anim.demos 'blocking and saving
+  limbs': the foot of a leg save now takes 0.1 s to get onto its collider, the test allows 0.3 m during those 0.1 s).
+  Output `last/suite_1.txt` (5 min 57 s). TO DO: run it once more at the very end.
+- Browser: `last/hover/hover.mjs` (the reviewer's flying case, picture `last/hover-after-sheet.png`: the visitor's player
+  walks out of the circle on her feet), `last/auto/auto.mjs bot cat seed tier half` (whole automatic matches stepped
+  frame by frame: casual F low and idle M medium, both to the result screen with 0 console errors or warnings;
+  stills `last/auto-casual-sheet.png`).
+- `final-*.png` re-rendered at 08:53 from the code of that moment (`node scripts/batch.mjs last/fin fin2/list.txt 3`, then
+  copied here; the previous ones are in `last/final-before/`). RE-RENDER if body.js or the anim layer change again.
+- `tests/anim.demos.test.mjs` was touched (see above). `dev/athlete.html`, `dev/sim2d.html`, `athlete/index.js`: not touched.
+
+### END OF THE LAST PASS (09:02 UTC)
+- Whole suite at the end: 221 tests, 221 pass (`last/suite_2.txt`, 5 min 43 s). `dev/sim2d.html` opens without a console
+  message (`work/sim/last/sim2d.png`). No process left running. No file outside the list was touched; sim/contracts.js
+  and sim/demo.js are as they were.
+- move-6 (the release of the over-arm throw) was NOT attempted: the five items took the session, and the change is a
+  geometric one in `sim/body.js` (HOLD.cocked / HOLD.release / the `arc3(..., u * u)` of `heldBallTarget`) that moves the
+  point the ball leaves from, so it has to be judged on before/after contact sheets and re-checked against the soak. What I
+  can say from the final sheets (`final-jumpShot.png`, 1.31 to 1.50 s): the ball goes from beside the head to above it, about
+  half a metre, and leaves at 80 km/h: the path is too short for the speed, the hand never gets behind the head.
+  How to start: the before pictures are `final-*.png` of this pass; `scripts/batch.mjs` with `sheet=jumpShot&view=side|front|three`
+  and `cat=F` / `cat=M&hand=L`; tests that pin the numbers: tests/foundation.test.mjs (body.js), tests/sim.soak.test.mjs (feel).
+- Known and left (none of them new): hands in matches (see "NOT clean" above); a planted foot of a running blocker is
+  dragged 18 cm in a frame when the arms go up (`ctx.rise`, F random seed 33 t=3.27 p10); the scripted dive demo still
+  stops its body dead (demo.js is frozen), which is the 18.4 m/s of the arm joints in the demo test.

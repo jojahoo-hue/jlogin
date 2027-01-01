@@ -99,3 +99,33 @@ New tests live in SITE/tests/ui.strings.test.mjs (Node) and SITE/tests/ui.browse
   'muc-hb-choice' (options.js rememberedCategory); result camera could frame the players in the right half, around the card.
 - Known leftovers: roles "Arrière droit" stays the position name (masculine form) for both teams; nobody has heard the audio;
   the audio suspend while blocked was only checked in headless Chromium (iOS unlock path untested).
+
+## LAST PASS before delivery (fourth engineer) -- items ui-1..ui-6, status kept current
+Scratch: work/ui/fin/. Items: ui-1 stale whistle banner beside period cards, ui-2 STRINGS.notice + hud.clear(), ui-3 "On change de côté"
+on the half-time card (4200 ms = sim RULES.halfPause), ui-4 ensureStyles load/error guard, ui-5 feminine role names, ui-6 keeper hint.
+- (start) read everything, reproduced ui-1 from the reviewer's picture + fin/seq.mjs (event order of the real sim: only STALE banners,
+  no restart event arrives during the half-time / full-time phases). No code changed yet.
+- (code written, NOT yet verified in a browser, tests not yet written) strings.js: roles.{F,M} + roleName(), notice.{loadFailed,back},
+  hud.changeEnds, keeper wording (keepHow, tips.keeper, help rule 8). hud-messages.js: showCard clears banner + goal splash, third line
+  (mh-card-note), captions dropped while phase is halfTime/fullTime, the half card ends at the first event of the second half,
+  HALF_CARD_MS exported. hud.js: clear(), setCategory(), opts.category, falls back on root.dataset.mhCategory which menus.js sets
+  when the visitor starts a match. dom.js: ensureStyles watches load/error (one retry, 15 s stall), emergency <style> while the sheet
+  is not applied, returns a promise (also exported as stylesReady from ui/index.js). css: .mh-card-note.
+  TODO: dev page scene for the cards, tests (ui.strings + ui.browser), shots at the 4 sizes on dev/ui.html and dev/game.html, suite, report.
+- (tests written and green) tests/ui.strings.test.mjs 7 tests (3 new), tests/ui.browser.test.mjs 11 tests (4 new: period card + clear(),
+  half card fits 4 sizes, roles F/M + menu dataset, missing/late stylesheet). dev/ui.html takes &cat=F|M.
+  TODO: look at pictures (dev/ui.html 4 sizes: half, full, pen-keep tip, fallback look), real game dev/game.html (half-time, roles, 7 m keeper),
+  whole suite, short auto match console clean, report.
+- (verified) pictures in work/ui/fin: u-sheet-{844,667,568,1280}.png (dev/ui.html), u-sheet-fb.png (emergency styles),
+  g-sheet-match.png + g-sheet-keep.png (real game, fin/game.mjs, fin/pen.mjs, fin/menuM.mjs). Real game: banner up in the frame before
+  the signal ("Engagement", "Remise en jeu", "Renvoi", "Faute"), gone with the card at all 4 sizes, console clean.
+  Also: the coaching line now leaves at once with a period card (hud.onEvent). Mutation check: without endMessage() in showCard the
+  'period card' test fails.
+  KNOWN: dev/game.html?auto=1&cat=M bypasses the menu, so the HUD says the feminine names -> request to INTEGRATION: hud.setCategory(session.options.category).
+  TODO: whole suite, short auto match console clean (done in game.mjs runs), dash check, report.
+- [FINAL, last pass done] ui-1..ui-6 fixed. tests/ui.*.test.mjs: 18 green. Whole suite: 198 tests, 197 pass; the one failure
+  (tests/sim.rules.test.mjs "throw-off: team 0 starts from the centre") imports no UI file, the sim engineer was editing js/game/sim
+  at that minute (rules.js, actions.js, motion.js), and it passed on a re-run two minutes later. Real game auto match at 844x390,
+  667x375, 568x320 (touch) and 1280x720 (keyboard): console clean.
+  Requests left: INTEGRATION hud.setCategory(session.options.category) in startMatch (autostart path), hud.clear() instead of recreating,
+  optional await stylesReady(). Nothing left running.

@@ -9,7 +9,8 @@ import { startRestart, freeThrowSpot, suspend } from '../js/game/sim/rules.js';
 import { orderPass } from '../js/game/sim/actions.js';
 import { CATCH_TOP } from '../js/game/sim/handling.js';
 import { RULES } from '../js/game/sim/tuning.js';
-import { BOTS, IDLE, runMatch, stepUntil, freeBall, clearFloor, giveBall, inPlay as inPlayOf } from '../js/game/sim/testkit.js';
+import { BOTS, IDLE, runMatch, makeChecker, stepUntil, freeBall, clearFloor, giveBall, inPlay as inPlayOf } from '../js/game/sim/testkit.js';
+import { reachInfo } from '../js/game/sim/body.js';
 
 const inPlay = (opts) => inPlayOf(createMatch, opts);
 
@@ -525,4 +526,80 @@ test('after a goal the keeper walks out of the net: nobody is moved by more than
     assert.ok(r.stats.maxStep < 0.25, `largest move in one tick ${r.stats.maxStep.toFixed(2)} m`);
     assert.equal(r.stats.cuts, 1, 'one cut, at half-time');
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// A body is never moved in a way its reported velocity does not explain (the visitor's player was slid out
+// of the 3 m circle of a throw at 4.5 m/s with a velocity that said 0.8 m/s, and was drawn flying).
+
+test('checker: a body moved without it showing in its velocity, or stopped dead, is reported', () => {
+  const real = createMatch({ seed: 4, userTeam: -1, halfSeconds: 60 });
+  for (let i = 0; i < 200; i++) real.step();
+  const fake = (change) => {
+    let n = 0;
+    const m = { tick: 0, step() { real.step(); n++; }, snapshot() { const sn = real.snapshot(); change(sn, n); return sn; } };
+    const checker = makeChecker(m);
+    for (let i = 0; i < 12; i++) { m.step(); checker.check(); }
+    return checker.errors.join(' | ');
+  };
+  assert.equal(fake(() => {}), '', 'the match itself is clean');
+  // Slid 4.5 m/s sideways, velocity untouched (what restartCircle did).
+  assert.match(fake((sn, n) => { if (n >= 5) sn.players[4].z += (n - 4) * 4.5 * DT; }), /player 4 .* was moved 7\.5 cm that the velocity it reports does not explain/);
+  // The velocity says more than the body does (a wall that stops the body and not the velocity).
+  assert.match(fake((sn, n) => { if (n >= 5) sn.players[9].vx += 1; }), /player 9 .* was moved 1\.7 cm that the velocity it reports does not explain/);
+});
+
+test('in matches of every kind no body is moved without velocity, none is stopped dead, a reach keeps its limb', () => {
+  let maxSlip = 0, maxDv = 0, at = '', reaches = 0, courtReaches = 0, lands = 0, restarts = 0, inside = 0;
+  const cases = [['F', 'idle', 85, 'normal'], ['M', 'idle', 4, 'hard'], ['F', 'alwaysPass', 21, 'hard'], ['M', 'random', 64, 'easy'],
+    ['F', 'casual', 11, 'easy'], ['M', 'alwaysShoot', 2, 'normal'], ['F', 'ai', 3, 'hard'], ['M', 'ai', 8, 'normal']];
+  for (const [category, botName, seed, difficulty] of cases) {
+    const m = createMatch({ seed, userTeam: botName === 'ai' ? -1 : 0, halfSeconds: 45, category, difficulty });
+    const bot = botName === 'ai' ? null : botName === 'casual' || botName === 'random' ? BOTS[botName](seed) : BOTS[botName]();
+    const limb = new Array(14).fill('');
+    const armT = new Array(14).fill(0);
+    const air = new Array(14).fill(false);
+    let prevPhase = '';
+    const r = runMatch(m, bot, {
+      onTick(sn) {
+        const here = `${category} ${botName} seed ${seed} t=${sn.time.toFixed(2)}`;
+        for (const p of sn.players) {
+          if (p.arm === 'reach') {
+            const now = reachInfo(p).limb;
+            // (a goalkeeper may start a second save in the middle of the first: a rebound. A court player does
+            // not reach twice without taking the arm back.)
+            if (limb[p.id] !== '' && p.armT < armT[p.id]) { assert.equal(p.role, 'GK', `${here}: court player ${p.id} starts a reach in the middle of another`); limb[p.id] = ''; }
+            armT[p.id] = p.armT;
+            if (limb[p.id] === '') { limb[p.id] = now; reaches++; if (p.role !== 'GK') courtReaches++; }
+            assert.equal(now, limb[p.id], `${here}: player ${p.id} (${p.role}) changes the limb of a reach after ${p.armT.toFixed(2)} s`);
+            if (p.role !== 'GK') assert.ok(now.startsWith('hand'), `${here}: court player ${p.id} reaches with a ${now}`);
+          } else limb[p.id] = '';
+          // A landing is a foot strike: the step clock starts again on the foot a jumper comes down on.
+          const up = p.y > 0;
+          if (air[p.id] && !up && p.stance !== 'dive' && p.stance !== 'down') {
+            lands++;
+            const d = Math.abs(p.gaitPhase - (p.hand === 'L' ? 0.5 : 0));
+            assert.ok(d < 0.06, `${here}: player ${p.id} lands with the step clock at ${p.gaitPhase.toFixed(2)}`);
+          }
+          air[p.id] = up;
+        }
+        // The whistle of a throw: the opponents are out of its 3 m circle, on their own legs.
+        if (prevPhase === PHASE.RESTART && sn.match.phase === PHASE.PLAY) restarts++;
+        if (sn.match.phase === PHASE.RESTART && sn.match.restart.timeLeft < RULES.restartLimit - 0.05 && sn.match.restart.timeLeft > RULES.restartLimit - 0.09
+          && sn.match.restart.kind !== RESTART.SEVEN_METRE && sn.match.restart.kind !== RESTART.GOALKEEPER_THROW) {
+          const R = sn.match.restart;
+          for (const p of sn.players) if (p.team !== R.team && p.role !== 'GK' && p.onCourt && Math.hypot(p.x - R.x, p.z - R.z) < 2.5) inside++;
+        }
+        prevPhase = sn.match.phase;
+      },
+    });
+    assert.deepEqual(r.errors, [], `${category} ${botName} seed ${seed}`);
+    if (r.stats.maxSlip > maxSlip) maxSlip = r.stats.maxSlip;
+    if (r.stats.maxDv > maxDv) { maxDv = r.stats.maxDv; at = `${category} ${botName} seed ${seed} ${r.stats.maxDvAt}`; }
+  }
+  console.log(`bodies and velocities in ${cases.length} matches: at most ${(maxSlip * 1000).toExponential(1)} mm of a tick not explained by the reported velocity, velocity changed by at most ${maxDv.toFixed(2)} m/s in a tick (${at}); ${reaches} reaches (${courtReaches} by court players), ${lands} landings, ${restarts} throws, ${inside} opponents within 2.5 m at the whistle`);
+  assert.ok(maxSlip < 1e-6);
+  assert.ok(maxDv < 4.5);
+  assert.ok(reaches > 20 && courtReaches > 3 && lands > 60 && restarts > 40, 'the matches had reaches, landings and throws');
+  assert.ok(inside <= 2, `${inside} opponents stand within 2.5 m of a throw when it is whistled`);
 });

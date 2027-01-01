@@ -3,7 +3,7 @@
 // - createStepper(): fixed-step accumulator. The simulation never waits for the renderer and never
 //   runs more than a few steps per frame after a stall.
 // - createGovernor(): watches the frame time measured on the visitor's device and walks a ladder of
-//   cheaper and cheaper settings (render scale, then the floor reflection), with hysteresis.
+//   cheaper and cheaper settings (render scale, then the floor reflection) for the best one that holds.
 
 /**
  * Fixed-step accumulator.
@@ -47,38 +47,53 @@ export const GOVERNOR_LADDER = Object.freeze([
 /**
  * Frame-time governor.
  *
- * Going down is quick (the picture stutters: act within about a second). Going up is slow and
- * careful: the frame time of a display locked to its refresh rate says nothing about the headroom,
- * so a step up is a trial; when it fails the governor comes back down and waits twice as long before
- * trying again (up to `maxCalm`).
+ * Frame intervals are locked to the display: a frame that costs 18 ms is shown after 33 ms on a
+ * 60 Hz screen, and so is one that costs 31 ms. One step down the ladder therefore often buys
+ * nothing that can be seen, and a ladder walked one step at a time cannot tell a phone that needs
+ * four steps from one that no step will ever help (a browser capped at 30 frames per second, as in
+ * iOS Low Power Mode, or a phone limited by its processor).
  *
- * Going down is a trial too. A browser that caps frames at 30 per second (iOS Low Power Mode) and a
- * phone whose processor, not its graphics chip, is the limit show slow frames that no resolution
- * can cure. So a descent is watched: if `probeDepth` steps have not bought `gainMs` milliseconds,
- * the governor gives the picture back (the level the descent started from) and holds it for as long
- * as the frame time stays where it was.
+ * So sustained slowness is answered by a search, not by a step:
+ *   1. the bottom of the ladder is tried first. The frame rate is at its best at once, and the
+ *      question "does the resolution matter at all here?" is answered in about a second;
+ *   2. if the bottom is not clearly faster (`gain`), the picture is given back: the level the
+ *      search started from, held for as long as the frame time stays in that regime;
+ *   3. otherwise the governor climbs, by bisection (three trials at most), to the best level that
+ *      still holds the frame time of the bottom (or a comfortable one, on a fast display).
+ * Each trial is judged on the frames of `probeTime` seconds with its slowest tenth left out.
+ *
+ * Going up afterwards is slow and careful: a locked frame time says nothing about the headroom, so
+ * a step up is a trial; when it fails the governor comes back down and waits twice as long before
+ * trying again (up to `maxCalm`). A hitch (one long frame) is not a slow second: a frame counts for
+ * at most twice the smoothed frame time.
  *
  * @param {object} [options]
  * @param {object[]} [options.ladder] settings, best first
  * @param {number} [options.slowMs] a smoothed frame time above this is too slow (default 21.5: under 47 fps)
  * @param {number} [options.fastMs] a smoothed frame time under this is comfortable (default 18.2: 55 fps and more)
- * @param {number} [options.downAfter] seconds of slow frames before a step down (default 1.2)
+ * @param {number} [options.downAfter] seconds of slow frames before a search (default 1.2)
  * @param {number} [options.calm] seconds of comfortable frames before trying a step up (default 6)
  * @param {number} [options.maxCalm] upper bound of the growing calm period (default 90)
- * @param {number} [options.probeDepth] steps down tried before judging that they do not help (default 3: the reflection is off by then)
- * @param {number} [options.gainMs] what a descent must gain on the smoothed frame time to be worth it (default 1.5)
+ * @param {number} [options.gain] the share of the frame time that the bottom of the ladder must save for the resolution to be the cause (default 0.12)
+ * @param {number} [options.probeTime] seconds of frames on which a level is judged during a search (default 0.8)
  * @param {function(object, number): void} [options.apply] called with the new setting and its index
  * @returns {{sample: function(number): boolean, level: function(): number, setting: function(): object,
  *            reset: function(): void, state: function(): object}}
  */
 export function createGovernor(options = {}) {
   const ladder = options.ladder || GOVERNOR_LADDER;
+  const bottom = ladder.length - 1;
   const slowMs = options.slowMs || 21.5;
   const fastMs = options.fastMs || 18.2;
   const downAfter = options.downAfter || 1.2;
   const baseCalm = options.calm || 6;
   const maxCalm = options.maxCalm || 90;
+  const gain = options.gain || 0.12;
+  const probeTime = options.probeTime || 0.8;
   const apply = options.apply || (() => {});
+  const SETTLE = 0.35;
+  const MAX_PATIENCE = 20;
+  const win = new Float32Array(256); // the frames of one trial of a search
   let level = 0;
   let ema = 0;
   let slowT = 0;
@@ -87,19 +102,70 @@ export function createGovernor(options = {}) {
   let trial = 0; // seconds left during which a drop counts as a failed step up
   let settle = 0; // seconds to ignore after a change (buffers are reallocated)
   let changes = 0;
-  const probeDepth = options.probeDepth || 3;
-  const gainMs = options.gainMs || 1.5;
-  let probe = null; // { from, ms }: a descent in progress, the level and the frame time it started from
-  let held = 0; // frame time (ms) at which cheaper settings were found useless; 0: free to step down
+  let searches = 0;
+  let search = null; // { from, fromMs, lo, hi, hiMs, pass, n, t }: a search in progress
+  let held = 0; // the frame time (ms) that no cheaper setting improves; 0: free to search
+  let patience = downAfter; // seconds of slow frames before the next search (grows when searches follow each other)
 
   function set(next) {
     level = next;
     slowT = 0;
     fastT = 0;
-    settle = 0.35;
+    settle = SETTLE;
     ema = 0;
     changes++;
     apply(ladder[level], level);
+  }
+
+  /** Mean of the frames of the trial without its slowest tenth (hitches, the odd missed frame). */
+  function windowMs(n) {
+    const a = win.subarray(0, n);
+    a.sort();
+    const keep = Math.max(1, n - Math.ceil(n * 0.1));
+    let sum = 0;
+    for (let i = 0; i < keep; i++) sum += a[i];
+    return sum / keep;
+  }
+
+  function startSearch() {
+    search = { from: level, fromMs: ema, lo: level, hi: bottom, hiMs: 0, pass: 0, n: 0, t: 0 };
+    searches++;
+    held = 0;
+    trial = 0;
+    set(bottom);
+  }
+
+  function endSearch(at, ms, climbed) {
+    search = null;
+    // Still slow at the best level found: this is what the device can do, and it is not asked for more.
+    held = ms > fastMs ? ms : 0;
+    patience = Math.min(MAX_PATIENCE, patience * 2);
+    if (climbed) calm = Math.min(maxCalm, Math.max(calm, baseCalm * 2)); // the level above has just been seen to fail
+    if (at !== level) set(at);
+  }
+
+  /** One frame of a search. Returns true when the level changed. */
+  function searchSample(dt, ms) {
+    const s = search;
+    if (s.n < win.length) win[s.n++] = ms;
+    s.t += dt;
+    if ((s.t < probeTime || s.n < 8) && s.n < win.length) return false;
+    const m = windowMs(s.n);
+    s.n = 0;
+    s.t = 0;
+    if (s.pass === 0) {
+      // The bottom of the ladder: does the resolution matter at all?
+      if (m > s.fromMs * (1 - gain)) { endSearch(s.from, s.fromMs, false); return true; }
+      s.hiMs = m;
+      s.pass = Math.max(fastMs, m * (1 + gain / 2));
+    } else if (m <= s.pass) { s.hi = level; s.hiMs = m; } else s.lo = level;
+    if (s.hi - s.lo <= 1) {
+      const before = level;
+      endSearch(s.hi, s.hiMs, true);
+      return level !== before;
+    }
+    set((s.lo + s.hi) >> 1);
+    return true;
   }
 
   return {
@@ -112,44 +178,39 @@ export function createGovernor(options = {}) {
     sample(dt) {
       if (!(dt > 0) || dt > 0.25) return false;
       if (settle > 0) { settle -= dt; return false; }
-      const ms = dt * 1000;
-      ema = ema === 0 ? ms : ema + (ms - ema) * Math.min(1, dt * 4); // time constant 0.25 s
+      const raw = dt * 1000;
+      if (search) return searchSample(dt, raw);
+      const ms = ema === 0 ? raw : Math.min(raw, ema * 2); // a hitch is one slow frame, not a slow second
+      const step = ms / 1000;
+      ema = ema === 0 ? ms : ema + (ms - ema) * Math.min(1, step * 4); // time constant 0.25 s
       if (trial > 0) trial -= dt;
-      if (ema > slowMs) {
-        slowT += dt;
+      if (held && ema < fastMs) held = 0; // whatever capped the frame rate is gone
+      const tooSlow = held ? Math.max(slowMs, held * 1.25) : slowMs; // held: only a clear worsening asks for another search
+      if (ema > tooSlow) {
+        slowT += step;
         fastT = 0;
-        if (slowT >= downAfter) {
-          if (probe && ema <= probe.ms - gainMs) probe = null; // the cheaper settings help: carry on
-          if (probe && (level - probe.from >= probeDepth || level === ladder.length - 1)) {
-            // Nothing gained: the frame time is not bound by the resolution. Give the picture back.
-            const back = probe.from;
-            held = probe.ms;
-            probe = null;
-            trial = 0;
-            set(back);
-            return true;
-          }
-          if (held && ema > held * 1.25) held = 0; // it got clearly worse since: worth another try
-          if (held || level >= ladder.length - 1) { slowT = 0; return false; }
-          if (trial > 0) calm = Math.min(maxCalm, calm * 2); // the last step up was too much
+        if (trial > 0 && slowT >= downAfter && level < bottom) {
+          calm = Math.min(maxCalm, calm * 2); // the last step up was too much
           trial = 0;
-          if (!probe) probe = { from: level, ms: ema };
           set(level + 1);
           return true;
         }
+        if (slowT >= patience) {
+          if (level >= bottom) { slowT = 0; return false; }
+          startSearch();
+          return true;
+        }
       } else if (ema < fastMs) {
-        probe = null;
-        held = 0;
-        fastT += dt;
+        fastT += step;
         slowT = 0;
+        if (fastT >= baseCalm) patience = downAfter;
         if (fastT >= calm && level > 0) {
           set(level - 1);
           trial = 4;
           return true;
         }
       } else {
-        probe = null; // out of the slow zone: the descent did its job
-        slowT = Math.max(0, slowT - dt);
+        slowT = Math.max(0, slowT - step);
         fastT = 0;
       }
       return false;
@@ -157,7 +218,14 @@ export function createGovernor(options = {}) {
     level: () => level,
     setting: () => ladder[level],
     /** Back to the best setting (new pipeline). */
-    reset() { level = 0; ema = 0; slowT = 0; fastT = 0; calm = baseCalm; trial = 0; settle = 0; probe = null; held = 0; apply(ladder[0], 0); },
-    state: () => ({ level, frameMs: Math.round(ema * 10) / 10, calm, changes, held: held > 0, scale: ladder[level].scale, reflection: ladder[level].reflection }),
+    reset() {
+      level = 0; ema = 0; slowT = 0; fastT = 0; calm = baseCalm; trial = 0; settle = 0;
+      search = null; held = 0; patience = downAfter;
+      apply(ladder[0], 0);
+    },
+    state: () => ({
+      level, frameMs: Math.round(ema * 10) / 10, calm, changes, searches, searching: !!search, held: held > 0,
+      scale: ladder[level].scale, reflection: ladder[level].reflection,
+    }),
   };
 }

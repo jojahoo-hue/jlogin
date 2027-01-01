@@ -3,7 +3,10 @@
 // labels the integration layer relies on, and the typographic rules of SPEC 1.5.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STRINGS, formatTip } from '../js/game/ui/strings.js';
+import { STRINGS, formatTip, roleName } from '../js/game/ui/strings.js';
+import { HALF_CARD_MS } from '../js/game/ui/hud-messages.js';
+import { RULES } from '../js/game/sim/tuning.js';
+import { ROLES } from '../js/game/sim/contracts.js';
 
 /** Every string reachable from STRINGS, with its path; functions are called with sample counts. */
 function allStrings() {
@@ -54,5 +57,33 @@ test('typography: no long dash, a non-breaking space before high punctuation, ti
         assert.ok(!/[{}]/.test(text), `${name}/${mode}/${context}: "${text}"`);
       }
     }
+  }
+});
+
+test('positions are named for the team on the court: feminine forms for the women, the default', () => {
+  assert.deepEqual({ ...STRINGS.roles.F }, { GK: 'Gardienne', LW: 'Ailière gauche', LB: 'Arrière gauche', CB: 'Demi-centre', RB: 'Arrière droite', RW: 'Ailière droite', PV: 'Pivot' });
+  assert.deepEqual({ ...STRINGS.roles.M }, { GK: 'Gardien', LW: 'Ailier gauche', LB: 'Arrière gauche', CB: 'Demi-centre', RB: 'Arrière droit', RW: 'Ailier droit', PV: 'Pivot' });
+  for (const role of ROLES) {
+    assert.ok(STRINGS.roles.F[role] && STRINGS.roles.M[role], `role ${role} has a name for both teams`);
+    assert.equal(roleName(role, 'F'), STRINGS.roles.F[role]);
+    assert.equal(roleName(role, 'M'), STRINGS.roles.M[role]);
+    assert.equal(roleName(role), STRINGS.roles.F[role], 'the women\'s team is the default');
+    assert.ok(!/(ailier|gardien|droit)(\s|$)/i.test(STRINGS.roles.F[role]), `masculine form for the women: ${STRINGS.roles.F[role]}`);
+  }
+  assert.equal(roleName('XX', 'F'), '');
+});
+
+test('the notices of the integration layer live here, and the half-time card lasts as long as the pause', () => {
+  assert.equal(STRINGS.notice.loadFailed, 'Le chargement a échoué. Vérifie ta connexion, puis réessaie.');
+  assert.equal(STRINGS.notice.back, 'Retour');
+  assert.ok(STRINGS.hud.changeEnds.length > 5 && STRINGS.hud.changeEnds.length <= 24, 'a short line for the half-time card');
+  // The second half must not be whistled under the card, and the card must not leave long before it.
+  assert.equal(HALF_CARD_MS, Math.round(RULES.halfPause * 1000));
+});
+
+test('shoot-out, in goal: the hints say that a side may be chosen from the whistle on', () => {
+  for (const text of [STRINGS.hud.keepHow, STRINGS.tips.keeper, STRINGS.help.rules[7][1]]) {
+    assert.match(text, /dès le coup de sifflet/i, text);
+    assert.ok(!/s’arme/.test(text), `still asks to wait for the wind-up: ${text}`);
   }
 });

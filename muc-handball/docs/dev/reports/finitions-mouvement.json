@@ -1,0 +1,87 @@
+{
+ "status": "partial",
+ "summary": "Five of the six items are fixed and green; move-6 (the over-arm release) was not attempted and is deferred. Whole suite at the end: 221 tests, 221 pass (5 min 43 s). Two whole automatic matches in dev/game.html (casual F low tier, idle M medium tier) ran to the result screen with 0 console errors and 0 warnings. No git, no process left running, contracts.js and demo.js untouched, no long dash in any file I touched.\n\nWhat changed at the root:\n- SIM: the snapshot now reports the velocity of the BODY (displacement of the tick / dt), so nothing can move a player without it showing. The 3 m circle is no longer a positional push: opponents brake before it, go round it and step out on their own legs, and the referee waits up to 2.4 s for it to be clear. Every other place that moved or stopped a body silently (separation, side and end lines, goal-area hold line, keeper range and goal mouth, corner rule, carrier limits, half-time placement) was converted to braking envelopes or made consistent. The checker in sim/testkit.js has two new invariants: displacement not explained by the reported velocity under 1 mm per tick (exception: half-time cut) and velocity change under 4.5 m/s per tick on the floor (exception: push-off of a dive).\n- ANIM: the free-foot guard judges a foot against the body as it really moved; a change between running and side steps blends both feet (this alone was the source of almost all one-frame foot jumps in matches); a foot back from a leg save is no longer snapped; the floor clamp of posed legs works on the filtered pose.\n- Notes are current in /tmp/claude-0/s/147725518373/scratchpad/work/anim/NOTES.md and /tmp/claude-0/s/147725518373/scratchpad/work/sim/NOTES.md (per item status, scripts, how to continue). final-*.png in /tmp/claude-0/s/147725518373/scratchpad/work/anim/ were re-rendered from the final code (previous ones kept in work/anim/last/final-before/).\n- Nothing from memory was used, and nothing new is worth saving there.",
+ "results": [
+  {
+   "id": "move-1",
+   "verdict": "fixed",
+   "evidence": "Reproduced first: reviewer's sim_slide.mjs on the sim as found gave 53 slide episodes with the idle bot (worst 5.7 m/s), anim_scan.mjs gave 39 flying episodes / 1218 frames in 36 matches (work/anim/last/scan_before.txt). SIM root fix: sim/index.js restartCircle deleted; players carry bvx,bvz = displacement/dt after separate+constrain and the snapshot reports that; the gait clock and the held ball use it; the circle is a steering rule in sim/motion.js movePlayer plus circleBusy in sim/rules.js (RULES.circle, RULES.circleWait in tuning.js). Other silent moves found with work/sim/last/slip.mjs, slip2.mjs, jerk.mjs (separation up to 0.7 m per 0.25 s, constrain clamps up to 1.0 m, an 18 cm corner snap, keeper range and goal mouth, in-area wall, carrier lines, half-time placement) and fixed: emergencyBrake envelopes, SEP_MAX, previous-position rules, cannotStop jump fallback. Checker invariants MAX_SLIP 1 mm and MAX_DV 4.5 m/s in sim/testkit.js: the sim as found fails in 12 of 12 matches (480 slip errors), the new sim passes 36 matches with max slip 2.8e-17 m and max velocity change 3.15 m/s (two runners head-on). Opponents within 2.7 m of a throw at its whistle: 25 of 420 before, 1 of 400 now; throw-off duration unchanged (2.2 s). ANIM root fix in anim/animator.js plantFeet (realVx/realVz). Cross-checks: sim as found + final animation 0 episodes (3 floating frames); new sim + animation as found 0 episodes; final code 0 episodes, 9 floating frames of 4.48 M (keepers, 4 frames at most). Tests: tests/sim.rules.test.mjs (2 new), tests/anim.ground.test.mjs tests 6 and 7; on the code as found they fail with 'F idle seed 85 t=7.12 player 4 (the visitor) free/free: both feet more than 0.25 m up for 0.1 s'. Browser: the reviewer's own case re-rendered, picture /tmp/claude-0/s/147725518373/scratchpad/work/anim/last/hover-after-sheet.png: after the '3 SECONDES' whistle the visitor's player runs out of the circle with her feet on the floor, console empty."
+  },
+  {
+   "id": "move-2",
+   "verdict": "fixed",
+   "evidence": "Cause of the 1.28 m: the free-foot guard compared the returning foot with the place the gait had kept for it under the body and restarted the step from there, cancelling the existing return blend (traced with work/anim/last/ftrace.mjs on M ai seed 5 p9: 0.77 m horizontally in one frame). Fixed in animator.js (the guard is skipped for a foot that comes back from a goal, and has no memory while a goal is active); the foot of a leg save also leaves its stride over 0.1 s (upper.js FOOT_GO). Decision: a court player never reaches with a leg (foot play is not allowed and a steal went to a foot whenever the dribbled ball happened to be low): sim/body.js reachLow(p) = goalkeeper only, and from the height above the FLOOR so a keeper who leaves the floor in a dive keeps his limb. Side latch: body.js holdReachSide + p.reachSide, called from sim/index.js after the motion and at the end of the tick; the latch lives in the aim, so reachInfo stays a pure function and the game's snapshot interpolation needs no new field. Related sources of limb jumps found on the way and fixed in the sim: a jump block restarted arms already up (user.js, hands fell 0.7 m and rose again), the catch aim jumped up to 2.7 m in a tick (team.js raiseCatch, now at hand speed), a second steal reach started in the tick the first ended (fouls.js). Measured on the reviewer's 8 matches (work/anim/last/steps_world.mjs): ankles moved more than 0.5 m in a frame 938 -> 0, more than 0.25 m 5165 -> 80. Test in tests/sim.rules.test.mjs: 55 reaches in 8 matches, none changes limb, the 10 by court players are hands; on the sim as found it fails with 'player 0 (GK) changes the limb of a reach after 0.20 s'."
+  },
+  {
+   "id": "move-3",
+   "verdict": "fixed",
+   "evidence": "tests/anim.ground.test.mjs: test 6 runs 10 matches of idle, casual, random, alwaysPass, alwaysShoot in F and M (2 x 30 s) with the assertions of the AI test, test 7 slides a standing or walking player at 1.5 to 6 m/s without it showing in the velocity. tests/anim.steps.test.mjs: test 3 runs 11 matches (one AI, ten user bots) and measures the world-space second difference of ankles and hands; the demo test also limits the leg joints in the frames a diving body meets the floor. On the code as found (tree /tmp/claude-0/s/147725518373/scratchpad/work/anim/last/asfound) they fail: ground 6 and 7 (flying visitor, 'both feet more than 0.2 m up for 5 frames'), steps 1 ('gkDive F/R t=1.62: joint 15 changes its velocity by 5.4 m/s as the diving body meets the floor') and steps 3 ('an ankle is put 1.44 m from where its motion had it going', 3851 ankles over 0.25 m against 71 now). All pass on the final code. Run time: the two files about 20 s each in parallel, whole suite 5 min 43 s (5 min 57 s in the run before)."
+  },
+  {
+   "id": "move-4",
+   "verdict": "fixed",
+   "evidence": "Part of the claim is not real for the match: the stop from 4.6 m/s to 0 in one tick exists only in the scripted demo gkDive (sim/demo.js sets P.vz = 0 when the keeper goes down; the file is frozen). In the simulation a dive slides to a stop at 2.5 then 9 m/s2: largest velocity change in a tick around dives 0.15 m/s as found, 0.75 m/s now (work/sim/last/dive.mjs, 24 matches). Landing: the gait phase at a landing was uniformly spread (371 landings, all ten bins filled), so the foot that had just landed could be told to swing; sim/motion.js land() now sets the clock to the strike of the landing foot (0 right-hander, 0.5 left-hander), the animator does the same with its own clock when the snapshot has none; tested on 77 landings in tests/sim.rules.test.mjs. The step where a dive meets the floor: the lower foot was put 17 cm down in the frame y reached 0 because the floor clamp re-solved the leg to the unfiltered pose; anim/settle.js now lifts from the filtered leg (ft.hold marks feet that are game truth): leg joints 11.6 m/s -> 1.8 m/s in those frames, asserted under 5 m/s in tests/anim.steps.test.mjs. Contact sheet /tmp/claude-0/s/147725518373/scratchpad/work/anim/final-gkDive.png looked at."
+  },
+  {
+   "id": "move-5",
+   "verdict": "fixed",
+   "evidence": "js/game/render/athlete/motion/library.js: loadMotionLibrary(baseUrl, { stallMs = MOTION_STALL_MS (20 s), signal }); each of the two files goes through fetchFile with an AbortController, is given up after stallMs without a single byte (a slow download that keeps coming is left alone), the other request is aborted too, and the Error names the file: 'Motion library: motion.bin could not be loaded (no data for 20 s) from <url>', with err.file and err.stalled. createAthleteFactory then rejects and world.js falls back as it already does. New tests/anim.library.test.mjs (4 tests with fetch replaced: never answers, stops in the middle, slow but alive, HTTP 404, broken JSON, caller abort); tests/motion.library.test.mjs still passes."
+  },
+  {
+   "id": "move-6",
+   "verdict": "deferred",
+   "evidence": "Not attempted, nothing of it is in the code. The five items took the session, and this one is a geometric change in sim/body.js (HOLD.cocked, HOLD.release, the arc3(..., u*u) of heldBallTarget) that moves the point the ball leaves from: it needs before/after sheets in three views for two bodies and a fresh soak, and I preferred not to start it without room to judge and, if needed, put it back. What the final sheet shows (work/anim/final-jumpShot.png, 1.31 to 1.50 s): the ball travels about half a metre from beside the head to above it and leaves at 80 km/h, the hand never gets behind the head. The 7 m wind-up and the floor pick-up were not looked at either. Starting points for whoever takes it are at the end of work/anim/NOTES.md. Deferred to the lead's decision."
+  }
+ ],
+ "files": [
+  "/home/user/jlogin/muc-handball/js/game/sim/index.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/motion.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/actions.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/rules.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/state.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/tuning.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/testkit.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/body.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/keeper.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/team.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/user.js",
+  "/home/user/jlogin/muc-handball/js/game/sim/fouls.js",
+  "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/animator.js",
+  "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/settle.js",
+  "/home/user/jlogin/muc-handball/js/game/render/athlete/anim/upper.js",
+  "/home/user/jlogin/muc-handball/js/game/render/athlete/motion/library.js",
+  "/home/user/jlogin/muc-handball/tests/sim.rules.test.mjs",
+  "/home/user/jlogin/muc-handball/tests/anim.ground.test.mjs",
+  "/home/user/jlogin/muc-handball/tests/anim.steps.test.mjs",
+  "/home/user/jlogin/muc-handball/tests/anim.demos.test.mjs",
+  "/home/user/jlogin/muc-handball/tests/anim.library.test.mjs",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/anim/NOTES.md",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/sim/NOTES.md",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-run.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-jumpShot.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-jumpShot-three.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-pass.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-catch.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-gkDive.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/anim/final-jumpShot-release.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/anim/last/hover-after-sheet.png",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/anim/last/auto-casual-sheet.png"
+ ],
+ "requests": [
+  "Owner of js/game/sim/contracts.js (frozen in this pass): the PlayerSnap text should say that vx, vz are the velocity of the body over the last tick (displacement / dt, whoever moved it), that gaitPhase starts again at a landing (0 for a right-hander, 0.5 for a left-hander), and that a reach uses a leg only for a goalkeeper and a ball below 0.80 m above the floor (body.js reachLow). The code already behaves that way; only the written contract is behind.",
+  "Owner of js/game/sim/demo.js (frozen): the gkDive demo stops its body dead when the keeper goes down (P.vz = 0 from 4.6 m/s). The simulation does not do that (2.5 then 9 m/s2). If the demo slid to a stop the same way, the arm limit of tests/anim.steps.test.mjs (23 m/s, 18.4 today, all of it from that stop) could come down.",
+  "Game owner, for information only, no change needed: player velocities in snapshots are now body velocities (they include a push by another body, at most 0.1 m per tick). tests/game.*.test.mjs all pass with it, including the camera jerk test and the seeded goal in game.browser. The motion library now gives up after 20 s without a byte (the body assets use 30 s)."
+ ],
+ "weaknesses": [
+  "move-6 and its two optional follow-ups were not attempted at all.",
+  "Hands in matches are not clean and no better than they were: about one hand in 7 500 athlete-frames moves more than 0.5 m in a frame (104 in 11 test matches, worst 1.24 m). Causes seen and left: arms raised at a ball passing overhead flip between two arm solutions while the body turns, a low catch that becomes a carry lifts the hips 19 cm in one frame, a keeper's hand sent to a dead ball on the floor oscillates for 4 frames. The hand limits of the new match test only keep this from growing; the test says so in its comments.",
+  "The course of matches changed (circle, braking before lines, landing clock, reach limb). The feel targets of the soak hold by assertion, but the balance moved and I did not re-tune: goalkeeper save rate on easy 21 % -> 18 %, normal 35 % -> 30 %, hard 42 % -> 43 %; goals per match 19.2 / 16.6 / 14.1 -> 19.3 / 17.4 / 13.5.",
+  "The velocity bound of the checker (4.5 m/s per tick on the floor) is loose: it is set above two runners meeting head-on (3.2 m/s measured). A wall that stops a slow body dead would pass it; only the slip invariant is tight.",
+  "I relaxed one existing assertion: tests/anim.demos.test.mjs allowed 0.1 m between a saving foot and its collider from the first frame; it now allows 0.3 m during the first 0.1 s of a leg save, because the foot leaves its stride instead of jumping. 0.1 s is the shortest reach the keeper code produces, so the foot is on its collider when a ball can arrive, but this is my reading, not a measured guarantee for every save.",
+  "The flying fix was judged on Node measurements over 36 matches and on one browser contact sheet at 640x360, plus two stepped automatic matches. I did not watch a match in real time.",
+  "9 frames of 4.48 million still have both feet more than 0.25 m up: goalkeepers, for 4 frames at most. I did not trace them.",
+  "A planted foot of a blocker who runs is still dragged 18 cm in one frame when the arms go up (ankle worst case 0.40 to 0.50 m in the match test, limit 0.7 m).",
+  "After a '3 secondes' whistle the visitor's own player now runs out of the circle by himself at up to 3.6 m/s without any input. It replaces a silent push, but whether a visitor finds it natural is a matter of taste I could not test.",
+  "I did not read THREE_R188_NOTES.md: no three.js code was touched (the animation files I changed are pure math, athlete/index.js and dev/athlete.html are unchanged)."
+ ]
+}

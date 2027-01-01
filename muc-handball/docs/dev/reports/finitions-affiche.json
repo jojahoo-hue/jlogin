@@ -1,0 +1,42 @@
+{
+ "status": "done",
+ "summary": "Both pictures are now real frames of the game and the landing page shows the photograph in its hero (poster set in js/config.js). The page test ends ALL OK (413 checks), the whole suite passes (221 of 221), and a short automatic match on dev/game.html reaches full time with an empty console.\n\nOne frame, two framings: women's match (seed 13), replay of the 2-0 goal, MUC right back number 9 in blue in a jump shot, ball in hand above her head, two defenders in white and red with arms raised, sea, palms and roof behind. Captured on the high tier at pixel ratio 2, without the interface.\n\n- Hero (/home/user/jlogin/muc-handball/assets/site/poster.jpg): the players sit in the right third, sky, palms and roof on the left, the advertising board low under the text. To show it well I added one block of rules to css/site.css that only apply when the photograph is loaded (class has-poster); index.html is untouched. On wide screens and on a phone held sideways the text keeps the left and the players the right; on a phone held upright the strip above the text shows ball, face and the blockers' arms.\n- Share image (/home/user/jlogin/muc-handball/assets/site/partage.jpg): the shooter, the ball and the two blockers fill the frame, no readable small text; checked as a 300 px thumbnail and as 192 and 96 px squares.\n\nI changed /tmp/claude-0/s/147725518373/scratchpad/work/site/test.mjs: section 13 assumed the config file said poster: '' and failed once the poster was set, so each case now sets the line it needs. A new section 29 guards the two files and the hero at 19 window sizes.\n\nTo re-create the pictures: /tmp/claude-0/s/147725518373/scratchpad/work/site/poster/final.sh then make.sh with QH=91 QS=92. Backups of every file as found are in the same folder. Nothing from memory was used. No process is left running.",
+ "results": [
+  {
+   "id": "poster-1",
+   "verdict": "fixed",
+   "evidence": "Reproduced: CLUB.poster was '' and the first screen showed the illustration at 360x720, 768x1024, 1440x900 and 844x390. Now assets/site/poster.jpg is 1600 x 900, progressive, 182,421 bytes, and holds only picture data (JPEG markers APP0, DQT, SOF2, DHT, SOS: no EXIF, profile or comment). js/config.js line is poster: 'assets/site/poster.jpg'. css/site.css gained one block of has-poster rules; index.html unchanged. Real page at the four sizes: photograph shown, zero console messages, screenshots looked at (poster/final-sheetA.png, final-sheetB.png) plus 15 other sizes during tuning. New section 29 of test.mjs checks at 19 window sizes (320x640 up to 2560x1200, five landscape phone sizes): photograph shown and covering its frame, ball and shooter's face inside the picture on the first screen, no head cut by an edge (5 heads tracked), text and buttons ending before the players begin in the behind-the-text layouts, no horizontal overflow, and every hero line readable against the pixels really behind it (worst measured 6.69:1 where 4.5 is needed; headline above 3:1 everywhere). Also: ribbon off at 360x720, and a slow picture on a phone (illustration waits, nothing moves when the photograph arrives). Undoing any of five rules (MUTATE=poster-headline, poster-shade, poster-strip, poster-tall, poster-buttons) makes section 29 fail. Full node test.mjs: 413 ok, ALL OK. node --test tests/*.test.mjs: 221 pass, 0 fail. Smoke match: full time, logs []."
+  },
+  {
+   "id": "poster-2",
+   "verdict": "fixed",
+   "evidence": "Looked at the previous partage.jpg (kept as poster/out/partage.before.jpg): a wide view of the court with small players and a readable advertising board, weak as a thumbnail. Replaced by a tighter framing of the same jump shot: 1200 x 630, progressive, 93,787 bytes, no metadata. Viewed at 300 px wide and as centre squares of 192 and 96 px (poster/thumbs.png): shooter in blue, ball and the two blockers stay readable, no small text. The existing og:image:alt text in index.html still describes it exactly. test.mjs section 21 (share tags, size, weight) and the new file check in section 29 pass."
+  }
+ ],
+ "files": [
+  "/home/user/jlogin/muc-handball/assets/site/poster.jpg",
+  "/home/user/jlogin/muc-handball/assets/site/partage.jpg",
+  "/home/user/jlogin/muc-handball/js/config.js",
+  "/home/user/jlogin/muc-handball/css/site.css",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/test.mjs",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/NOTES.md",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/poster/final.sh",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/poster/make.sh",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/poster/hero-poster.css",
+  "/tmp/claude-0/s/147725518373/scratchpad/work/site/poster/section29.js"
+ ],
+ "requests": [
+  "Owner of README.md and of the comment above poster: in js/config.js (optional wording): both still say to leave poster empty until the file exists; the site now ships with the photograph. The instructions remain correct as written. Worth adding one sentence: a replacement picture must keep its subject in the right third (see the comment in css/site.css), and the PIC and HEADS numbers of section 29 in test.mjs must be re-measured for it.",
+  "Whoever owns /tmp/claude-0/s/147725518373/scratchpad/work/site/test.mjs should know I edited it outside my listed files: section 13 (it assumed poster: '' in config.js and failed once the poster was set), a new section 29, and five MUTATE names. The file as found is /tmp/claude-0/s/147725518373/scratchpad/work/site/poster/test.before.mjs."
+ ],
+ "weaknesses": [
+  "The picture is a judgment call: I find it good enough to ship, but the middle defender's face is partly hidden behind the shooter's forearm, and teammate number 10 stands idle in the middle distance.",
+  "On a phone held sideways (844x390) the last words of the lead paragraph, below the first screen, come within a few pixels of that small blurred teammate; contrast there still measures above 4.5:1.",
+  "On very wide or low heroes (2560x1200, 1280x600) the bottom edge cuts the players at the ankles or shins; no head is cut at any tested size.",
+  "On an upright phone the strip is only about 106 px tall at 360 wide: it shows ball, face, torso and the blockers' arms, with the shooter's head about 20 px high (17.6 px at 320 wide).",
+  "The hero height cap for tall windows of medium width uses the CSS :has() selector; browsers older than about 2023 ignore it and get a taller hero, where the text could come closer to the players. Not tested in such a browser.",
+  "Contrast and layout were measured in headless Chromium only, with software rendering; no Safari or Firefox check.",
+  "The frame was taken by showing a tape time directly in the replay, so a replayed goal in a real match will not show this exact camera angle.",
+  "I did not read THREE_R188_NOTES.md because I touched no three.js code."
+ ]
+}

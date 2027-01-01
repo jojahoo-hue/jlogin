@@ -103,43 +103,6 @@ test('the fixed-step clock never runs away after a stall', () => {
   assert.equal(st.alpha(), 0);
 });
 
-test('the governor steps down fast, climbs back carefully and ignores stalls', () => {
-  const applied = [];
-  const g = createGovernor({ apply: (s) => applied.push(s) });
-  assert.equal(g.level(), 0);
-  for (let i = 0; i < 600; i++) g.sample(1 / 60);
-  assert.equal(g.level(), 0, 'a smooth 60 Hz changes nothing');
-  g.sample(2.5); // tab switch
-  assert.equal(g.level(), 0, 'one stall is not a slow machine');
-  let t = 0;
-  while (g.level() === 0 && t < 10) { g.sample(1 / 35); t += 1 / 35; }
-  assert.equal(g.level(), 1);
-  assert.ok(t > 0.6 && t < 3.5, `steps down after about a second of slow frames (${t.toFixed(2)} s)`);
-  assert.deepEqual(applied[applied.length - 1], g.setting());
-  // a machine that every step makes faster, but never fast enough, ends at the bottom of the ladder
-  const cost = [60, 52, 46, 40, 36, 32, 29];
-  for (let i = 0; i < 40 * 60; i++) g.sample(cost[g.level()] / 1000);
-  assert.equal(g.level(), GOVERNOR_LADDER.length - 1, 'a slow machine ends at the bottom of the ladder');
-  assert.equal(g.setting().reflection, 0);
-  assert.ok(g.setting().scale >= 0.5);
-  // 20 ms frames sit in the hysteresis band: no change either way
-  const g2 = createGovernor({});
-  while (g2.level() < 2) g2.sample(1 / 30);
-  for (let i = 0; i < 50 * 40; i++) g2.sample(0.020);
-  assert.equal(g2.level(), 2);
-  // fast again: one level back after the calm period, not at once
-  let n = 0;
-  while (g2.level() === 2 && n < 60 * 60) { g2.sample(1 / 60); n++; }
-  assert.equal(g2.level(), 1);
-  assert.ok(n / 60 > 4, `waits before trying a better level (${(n / 60).toFixed(1)} s)`);
-  // if the better level is too slow, it comes back down and waits longer before the next try
-  const calmBefore = g2.state().calm;
-  while (g2.level() === 1) g2.sample(1 / 30);
-  assert.ok(g2.state().calm > calmBefore);
-  g2.reset();
-  assert.equal(g2.level(), 0);
-});
-
 function fakeAthlete(id) {
   return {
     shown: null,
@@ -149,43 +112,179 @@ function fakeAthlete(id) {
   };
 }
 
-test('the governor gives the picture back when a lower resolution buys nothing', () => {
-  // Display-locked frame intervals of a device whose frame costs cost(level) milliseconds.
-  const run = (costAt, seconds, vsync = 1000 / 60, options = {}) => {
-    const g = createGovernor(options);
-    let t = 0;
-    let lowest = 0;
-    while (t < seconds) {
-      const ms = Math.max(vsync, Math.ceil(costAt(g.level(), t) / vsync - 1e-9) * vsync);
-      g.sample(ms / 1000);
-      t += ms / 1000;
-      lowest = Math.max(lowest, g.level());
+// ---- the frame-time governor on simulated devices ------------------------------------------------
+// What a browser reports: frame intervals locked to the display. A frame that costs `cost` ms is
+// shown at the next refresh after it is ready, and never sooner than the browser's own cap allows.
+const SHARE = [1, 0.82, 0.68, 0.55, 0.46, 0.38, 0.32]; // cost of each level of the ladder on a fill-bound device
+const locked = (cost, vsync, cap = 0) => Math.max(cap, vsync, Math.ceil(cost / vsync - 1e-9) * vsync);
+
+/**
+ * Runs a governor on a simulated device.
+ * @param {function(number, number): number} costAt (level, seconds) -> cost of a frame in ms
+ * @param {object} [o] { seconds, vsync, cap: function(seconds) or ms, governor, noise: function(): number (extra ms) }
+ */
+function runDevice(costAt, o = {}) {
+  const vsync = o.vsync || 1000 / 60;
+  const g = o.governor || createGovernor();
+  const capAt = typeof o.cap === 'function' ? o.cap : () => o.cap || 0;
+  const trace = []; // [seconds, level] at every change
+  let t = 0;
+  let deepest = 0;
+  let away = 0; // seconds spent under the starting level
+  const start = g.level();
+  const end = o.seconds || 120;
+  let tailMs = 0;
+  let tailN = 0;
+  while (t < end) {
+    const before = g.level();
+    const ms = locked(costAt(before, t) + (o.noise ? o.noise() : 0), vsync, capAt(t));
+    g.sample(ms / 1000);
+    t += ms / 1000;
+    if (before > start) away += ms / 1000;
+    if (g.level() !== before) trace.push([t, g.level()]);
+    deepest = Math.max(deepest, g.level());
+    if (t > end - 15) { tailMs += ms; tailN++; }
+  }
+  return { g, trace, deepest, away, fps: 1000 / (tailMs / tailN), levelAt: (sec) => { let lv = start; for (const [tt, l] of trace) if (tt <= sec) lv = l; return lv; } };
+}
+
+/** The level a perfect governor would choose: the best picture that holds the best frame time the ladder can reach. */
+function idealLevel(base, vsync, cap = 0) {
+  const at = (lv) => locked(base * SHARE[lv], vsync, cap);
+  if (at(0) <= 21.5) return 0;
+  const best = at(SHARE.length - 1);
+  if (best > at(0) * 0.88) return 0; // nothing to gain: keep the picture
+  const target = Math.max(18.2, best * 1.06);
+  for (let lv = 0; lv < SHARE.length; lv++) if (at(lv) <= target) return lv;
+  return SHARE.length - 1;
+}
+
+/** Deterministic noise of a real phone: the odd missed refresh, and a hitch now and then. */
+function phoneNoise(seed) {
+  let x = seed >>> 0 || 1;
+  const rnd = () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; };
+  return () => { const r = rnd(); return r < 0.004 ? 150 + 80 * rnd() : r < 0.03 ? 6 : rnd() * 0.8; };
+}
+
+test('the governor leaves a fast device alone, ignores stalls and hitches, and reports what it applies', () => {
+  const applied = [];
+  const g = createGovernor({ apply: (s) => applied.push(s) });
+  assert.equal(g.level(), 0);
+  for (let i = 0; i < 600; i++) g.sample(1 / 60);
+  assert.equal(g.level(), 0, 'a smooth 60 Hz changes nothing');
+  g.sample(2.5); // tab switch
+  assert.equal(g.level(), 0, 'one stall is not a slow machine');
+  // hitches: a 240 ms frame, then three frames of 120 ms in one second, on an otherwise smooth device
+  g.sample(0.24);
+  for (let i = 0; i < 90; i++) g.sample(1 / 60);
+  for (let k = 0; k < 3; k++) { g.sample(0.12); for (let i = 0; i < 18; i++) g.sample(1 / 60); }
+  for (let i = 0; i < 200; i++) g.sample(1 / 60);
+  assert.equal(g.state().changes, 0, 'hitches are not slowness');
+  assert.equal(applied.length, 0);
+  // simply fast devices, on three kinds of display, with the noise of a real phone, for ten minutes
+  for (const [vsync, cost] of [[1000 / 60, 9], [1000 / 60, 14.5], [1000 / 120, 6], [1000 / 120, 9], [1000 / 90, 9]]) {
+    const r = runDevice(() => cost, { vsync, seconds: 600, noise: phoneNoise(7) });
+    assert.equal(r.g.state().changes, 0, `a fast device is never touched (${Math.round(1000 / vsync)} Hz, ${cost} ms: ${r.g.state().changes} changes)`);
+  }
+  // sustained slowness is answered within about a second, and the setting applied is the one reported
+  const g1 = createGovernor({ apply: (s) => applied.push(s) });
+  let t = 0;
+  while (g1.level() === 0 && t < 10) { g1.sample(1 / 30); t += 1 / 30; }
+  assert.ok(g1.level() > 0 && t > 0.6 && t < 3.5, `reacts after about a second of slow frames (${t.toFixed(2)} s)`);
+  assert.deepEqual(applied[applied.length - 1], g1.setting());
+  g1.reset();
+  assert.equal(g1.level(), 0);
+  assert.deepEqual(applied[applied.length - 1], GOVERNOR_LADDER[0]);
+});
+
+test('the governor on display-locked frames: a capped device keeps its picture, a slow one gets the best level that holds the display rate', () => {
+  // 1. Frames capped by the browser (iOS Low Power Mode: 30 per second whatever a frame costs) and
+  //    phones limited by their processor: no resolution helps, so the full picture comes back and stays.
+  for (const [label, o, cost] of [
+    ['30 fps cap, 6 ms frames', { cap: 1000 / 30 }, () => 6],
+    ['30 fps cap on a 120 Hz display', { cap: 1000 / 30, vsync: 1000 / 120 }, () => 6],
+    ['CPU bound, 25 ms at every level', {}, () => 25],
+    ['CPU bound with a little to gain, 30 to 28.5 ms', {}, (lv) => 30 - lv * 0.25],
+    ['90 Hz display, 12 ms at every level', { vsync: 1000 / 90 }, () => 12],
+  ]) {
+    const r = runDevice(cost, { ...o, seconds: 300 });
+    const s = r.g.state();
+    assert.equal(r.g.level(), 0, `${label}: full resolution in the end`);
+    assert.equal(s.scale, 1);
+    assert.equal(s.reflection, 1);
+    assert.ok(s.changes <= 2 && s.held, `${label}: one look at the bottom of the ladder, not again and again (${s.changes} changes)`);
+    assert.ok(r.away < 1.6, `${label}: the look is short (${r.away.toFixed(2)} s under full resolution)`);
+  }
+
+  // 2. Phones limited by their graphics chip. One step often buys nothing that can be seen (31 ms
+  //    and 25 ms are both shown after 33 ms): the level reached must be the best one that holds the
+  //    display rate, whatever the number of steps it takes.
+  const cases = [];
+  for (let base = 12; base <= 110; base += base < 66 ? 1 : 4) cases.push([1000 / 60, base]);
+  for (let base = 9; base <= 60; base += 3) cases.push([1000 / 120, base], [1000 / 90, base]);
+  const seen = new Set();
+  for (const [vsync, base] of cases) {
+    const want = idealLevel(base, vsync);
+    const label = `${base} ms at full resolution on ${Math.round(1000 / vsync)} Hz`;
+    const r = runDevice((lv) => base * SHARE[lv], { vsync, seconds: 120 });
+    assert.equal(r.levelAt(8), want, `${label}: level ${want} within 8 s (trace ${r.trace.map(([t, l]) => `${t.toFixed(1)}:${l}`).join(' ')})`);
+    assert.equal(r.g.level(), want, `${label}: and still there two minutes later`);
+    assert.ok(r.g.state().searches <= 1, `${label}: found in one search (${r.g.state().searches})`);
+    const bestFps = 1000 / locked(base * SHARE[6], vsync);
+    assert.ok(r.fps > Math.min(bestFps, 60) * 0.93, `${label}: ${r.fps.toFixed(0)} fps of the ${bestFps.toFixed(0)} that the device can show`);
+    if (vsync > 16) seen.add(want);
+  }
+  assert.deepEqual([...seen].sort(), [0, 1, 2, 3, 4, 5, 6], 'the cases cover every level of the ladder');
+  // the very cases of the regression: they used to stay at levels 0, 1 and 2 and at 30 fps
+  for (const [base, want] of [[31, 4], [32, 4], [33, 4], [38, 5], [40, 5], [44, 6], [48, 6]]) {
+    const r = runDevice((lv) => base * SHARE[lv], { seconds: 120 });
+    assert.equal(r.g.level(), want, `${base} ms: level ${want}`);
+    assert.ok(r.fps > 56, `${base} ms: ${r.fps.toFixed(0)} fps`);
+  }
+  // a phone too slow for the display rate at any level gets the best picture of the best rate it has
+  let r = runDevice((lv) => 56 * SHARE[lv], { seconds: 120 });
+  assert.equal(r.g.level(), 3);
+  assert.ok(r.fps > 29 && r.g.state().held && r.g.state().searches === 1, 'and is not searched again and again');
+
+  // 3. The same with the noise of a real phone: the level is the ideal one or its neighbour below,
+  //    and the resolution does not pump.
+  for (const base of [24, 31, 36, 40, 48]) {
+    for (const seed of [1, 2, 3]) {
+      r = runDevice((lv) => base * SHARE[lv], { seconds: 180, noise: phoneNoise(seed) });
+      const want = idealLevel(base + 0.4, 1000 / 60);
+      assert.ok(r.g.level() >= want - 1 && r.g.level() <= want + 1, `noisy ${base} ms (seed ${seed}): level ${r.g.level()} for an ideal ${want}`);
+      assert.ok(r.g.state().searches <= 3, `noisy ${base} ms (seed ${seed}): ${r.g.state().searches} searches in three minutes`);
+      assert.ok(r.fps > 50, `noisy ${base} ms (seed ${seed}): ${r.fps.toFixed(0)} fps`);
     }
-    return { g, lowest };
-  };
-  // iOS Low Power Mode: the browser shows 30 frames per second whatever a frame costs.
-  let r = run(() => 6, 120, 1000 / 30);
-  assert.equal(r.g.level(), 0, 'a 30 fps cap keeps the full resolution');
-  assert.ok(r.lowest <= 3, `the trial descent is short (down to level ${r.lowest})`);
-  assert.equal(r.g.setting().scale, 1);
-  assert.equal(r.g.setting().reflection, 1);
-  assert.ok(r.g.state().held && r.g.state().changes <= 4, `and it is not tried again and again (${r.g.state().changes} changes)`);
-  // A phone limited by its processor: 25 ms at every level.
-  r = run(() => 25, 120);
-  assert.equal(r.g.level(), 0, 'a CPU-bound phone keeps the full resolution');
-  // A phone limited by its graphics chip still gets its cheaper settings, and stays there.
-  const fill = [30, 24.6, 20.4, 16.5, 13.8, 11.4, 9.6];
-  r = run((level) => fill[level], 120);
-  assert.ok(r.g.level() >= 2 && r.g.level() <= 3, `a fill-bound phone settles low (level ${r.g.level()})`);
-  // The cap goes away (Low Power Mode switched off), then real slowness comes: the ladder works again.
-  r = run(() => 6, 30, 1000 / 30);
-  assert.equal(r.g.level(), 0);
+  }
+  r = runDevice(() => 6, { cap: 1000 / 30, seconds: 180, noise: phoneNoise(5) });
+  assert.equal(r.g.level(), 0, 'a noisy capped phone keeps the full picture');
+  assert.ok(r.g.state().changes <= 2);
+
+  // 4. What was learnt does not outlive its cause. The cap goes away (Low Power Mode switched off),
+  //    then real slowness comes: the ladder works again.
+  r = runDevice(() => 6, { cap: 1000 / 30, seconds: 30 });
   const g = r.g;
+  assert.ok(g.state().held);
   for (let i = 0; i < 600; i++) g.sample(1 / 60);
   assert.equal(g.state().held, false, 'smooth frames release the hold');
-  let t = 0;
-  while (t < 60) { const ms = Math.ceil(56 * [1, 0.82, 0.68, 0.55, 0.46, 0.38, 0.32][g.level()] / (1000 / 60) - 1e-9) * (1000 / 60); g.sample(ms / 1000); t += ms / 1000; }
-  assert.ok(g.level() >= 3, `and a really slow picture is still cured (level ${g.level()})`);
+  r = runDevice((lv) => 38 * SHARE[lv], { governor: g, seconds: 60 });
+  assert.equal(g.level(), 5, 'and a really slow picture is still cured');
+  // A scene that gets heavier for good: a second search from where the governor stands.
+  r = runDevice((lv, t) => (t < 40 ? 24 : 34) * SHARE[lv], { seconds: 100 });
+  assert.equal(r.levelAt(38), idealLevel(24, 1000 / 60));
+  assert.equal(r.g.level(), idealLevel(34, 1000 / 60), 'a heavier scene is followed');
+  // A scene that gets lighter: one level back after the calm period, not at once; a step up that
+  // fails is undone, and the next one waits longer.
+  r = runDevice((lv) => 30 * SHARE[lv], { seconds: 15 });
+  assert.equal(r.g.level(), 3);
+  const calmBefore = r.g.state().calm;
+  const r2 = runDevice((lv) => 22 * SHARE[lv], { governor: r.g, seconds: 200 });
+  assert.equal(r2.g.level(), 2, 'a lighter scene gives resolution back (22 ms holds the rate at level 2)');
+  const waited = 15 + r2.trace[0][0] - r.trace[r.trace.length - 1][0]; // since the search ended
+  assert.ok(r2.trace.length >= 3 && waited > 6 && r2.trace[0][1] === 2, `step by step, after a wait (first step after ${waited.toFixed(1)} s)`);
+  assert.ok(r2.g.state().calm > calmBefore, 'a failed step up doubles the wait');
+  assert.equal(r2.g.state().searches, 1, 'a failed step up is undone by one step, not by a search');
 });
 
 test('the replay tape gives back what was shown, at any speed', () => {
@@ -319,31 +418,54 @@ test('the shoot-out is presented towards x < 0 and the pad reaches the simulatio
   assert.equal(input.b, true);
 });
 
-test('7 m: no prompt and no shot button before the thrower stands at the line with the ball', () => {
-  for (const role of ['shooter', 'keeper']) {
-    const s = createSession({ mode: 'penalties', category: 'F', difficulty: 'easy', seed: 3 });
-    let walking = 0;
-    let ready = 0;
-    let guard = 0;
-    while (ready < 30 && guard++ < 60 * 30) {
-      s.step(null);
+test('7 m: the visitor is prompted only while there is something to do (not on the walk to the line, not once the ball has gone)', () => {
+  // The oracle follows the events of the simulation; promptSnapshot only sees snapshots.
+  for (const [botName, seed] of [['', 3], ['sensible', 5], ['reader', 8], ['mash', 11]]) {
+    const bot = botName ? PENALTY_BOTS[botName](seed) : null;
+    const s = createSession({ mode: 'penalties', category: seed % 2 ? 'F' : 'M', difficulty: 'easy', seed }, { bot });
+    let stage = 'walk'; // walk -> ready (ball in the thrower's hand) -> flight -> done
+    const seen = { shooter: { walk: 0, ready: 0, flight: 0, done: 0 }, keeper: { walk: 0, ready: 0, flight: 0, done: 0 } };
+    let throws = 0;
+    let shownOverGoal = 0;
+    for (let i = 0; i < 60 * 150 && !s.finished; i++) {
+      const events = s.step(bot ? s.inputFromBot() : null);
       const snap = s.latest;
       const m = snap.match;
-      if (m.phase !== PHASE.RESTART || !m.penalties || m.penalties.userRole !== role) { if (ready || walking > 600) break; continue; }
-      const told = promptSnapshot(snap);
-      if (snap.ball.holder !== m.restart.takerId) {
-        walking++;
-        assert.equal(told.user.context, 'none', 'no button while the thrower walks in');
-        assert.equal(told.match.penalties.userRole, '', 'no "your turn" either');
-        assert.equal(told.match.score, m.score, 'the rest of the snapshot is the same');
-        assert.notEqual(snap.match.penalties.userRole, '', 'the snapshot of the simulation is not touched');
-      } else {
-        ready++;
-        assert.equal(told, snap, 'the thrower is ready: the snapshot is shown as it is');
+      for (const e of events) {
+        if (e.type === EVT.RESTART) { stage = 'walk'; throws++; }
+        else if (e.type === EVT.RELEASE && e.kind === 'shot') stage = 'flight';
+        else if (e.type === EVT.PENALTY_RESULT) stage = 'done';
       }
+      if (stage === 'walk' && m.phase === PHASE.RESTART && snap.ball.holder === m.restart.takerId) stage = 'ready';
+      if (m.phase === PHASE.INTRO || m.phase === PHASE.FULL_TIME) continue;
+      const role = m.penalties.userRole;
+      const before = JSON.stringify(snap.match.penalties) + snap.user.context;
+      const told = promptSnapshot(snap);
+      const want = stage === 'ready' || (role === 'keeper' && stage === 'flight');
+      seen[role][stage]++;
+      const where = `${role}, ${stage}, t=${snap.time.toFixed(2)}, seed ${seed}`;
+      if (want) {
+        assert.equal(told, snap, `prompted as the snapshot says (${where})`);
+      } else {
+        assert.equal(told.match.penalties.userRole, '', `no "your turn" (${where})`);
+        assert.equal(told.user.context, 'none', `no action button (${where})`);
+        assert.equal(told.match.score, m.score, 'the rest of the snapshot is the same');
+        assert.equal(told.players, snap.players);
+        assert.equal(told.match.penalties.round, m.penalties.round);
+        assert.equal(JSON.stringify(snap.match.penalties) + snap.user.context, before, 'the snapshot of the simulation is not touched');
+      }
+      if (m.phase === PHASE.GOAL && told.match.penalties.userRole) shownOverGoal++;
     }
-    if (role === 'shooter') assert.ok(walking > 60 && ready === 30, `a walk-in (${walking} ticks), then the prompt (${ready})`);
+    assert.ok(throws >= 6, `several throws in both roles (${throws})`);
+    assert.equal(shownOverGoal, 0, 'nothing is prompted over the goal splash');
+    for (const role of ['shooter', 'keeper']) {
+      const n = seen[role];
+      assert.ok(n.walk > 60 && n.ready > 20 && n.flight > 3 && n.done > 60, `every stage was met as ${role} (${JSON.stringify(n)})`);
+    }
   }
+  // a watched shoot-out and a match are shown as they are
+  const demo = createSession({ mode: 'penalties', category: 'F', difficulty: 'easy', seed: 3, demo: true });
+  for (let i = 0; i < 900; i++) { demo.step(null); assert.equal(promptSnapshot(demo.latest), demo.latest); }
   const match = createSession({ mode: 'match', category: 'F', difficulty: 'easy', halfSeconds: 30, seed: 3, demo: true });
   for (let i = 0; i < 300; i++) { match.step(null); assert.equal(promptSnapshot(match.latest), match.latest); }
 });

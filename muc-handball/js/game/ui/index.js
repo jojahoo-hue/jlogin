@@ -3,5 +3,6 @@
 export { createHud } from './hud.js';
 export { createMenus } from './menus.js';
 export { createControls } from './controls.js';
-export { STRINGS } from './strings.js';
+export { STRINGS, roleName } from './strings.js';
+export { stylesReady } from './dom.js';
 export { createAudio } from '../audio/index.js';

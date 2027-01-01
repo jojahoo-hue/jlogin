@@ -12,6 +12,7 @@ import { updateAction, updateHeldBall, orderPass, orderShot, setShotAim } from '
 import { stepBall } from './ballphys.js';
 import { updateRules, kickoffSpot, placeKickoff } from './rules.js';
 import { updateContacts } from './fouls.js';
+import { holdReachSide } from './body.js';
 import { receive, chase, raiseCatch, assignChasers, bestPass } from './team.js';
 import { carrier, offBall, updateBreak, chooseAim } from './attack.js';
 import { defend, updateDefenceBrain } from './defence.js';
@@ -200,19 +201,6 @@ function think(M, dt) {
   }
 }
 
-function restartCircle(M, p, dt) {
-  // Opponents stay 3 m away from the thrower.
-  const R = M.restart;
-  if (p.team === R.team || p.isGK || R.kind === RESTART.GOALKEEPER_THROW || R.kind === RESTART.SEVEN_METRE) return;
-  const dx = p.x - R.x;
-  const dz = p.z - R.z;
-  const d = hyp(dx, dz);
-  if (d >= 3 || d < 1e-3) return;
-  const push = Math.min(3 - d, 4.5 * dt);
-  p.x += (dx / d) * push;
-  p.z += (dz / d) * push;
-}
-
 function stepMatch(M, input) {
   const dt = STEP;
   readInput(M, input);
@@ -223,20 +211,25 @@ function stepMatch(M, input) {
   }
   const ps = M.players;
   for (let i = 0; i < 14; i++) updateAction(M, ps[i], dt);
-  for (let i = 0; i < 14; i++) movePlayer(M, ps[i], dt);
+  for (let i = 0; i < 14; i++) { const p = ps[i]; p.px = p.x; p.pz = p.z; movePlayer(M, p, dt); }
   separate(M);
-  const restart = M.phase === PHASE.RESTART && M.mode === 'match';
   for (let i = 0; i < 14; i++) {
     const p = ps[i];
-    if (restart && p.onCourt) restartCircle(M, p, dt);
     constrain(M, p);
+    // What the body did in this tick, whoever moved it (its own legs, another body, a line it may not cross):
+    // the velocity the snapshot reports is this one, so that nobody is ever seen to move without stepping.
+    p.bvx = (p.x - p.px) / dt;
+    p.bvz = (p.z - p.pz) / dt;
     advanceSteps(M, p, dt);
+    if (p.arm === ARM.REACH) holdReachSide(p);
   }
   if (M.ball.holder >= 0) updateHeldBall(M, dt); else stepBall(M, dt);
   if (M.mode === 'match') {
     updateContacts(M, dt);
     updateRules(M, dt);
   }
+  // (a reach that started in this tick notes its side with the body as the snapshot will show it)
+  for (let i = 0; i < 14; i++) if (ps[i].arm === ARM.REACH) holdReachSide(ps[i]);
   M.tick++;
   M.time = M.tick * dt;
 }
@@ -244,7 +237,7 @@ function stepMatch(M, input) {
 function snapPlayer(p) {
   return {
     id: p.id, team: p.team, role: p.role, number: p.number, height: p.height, hand: p.hand,
-    x: p.x, y: p.y, z: p.z, vx: p.vx, vy: p.vy, vz: p.vz, facing: p.facing,
+    x: p.x, y: p.y, z: p.z, vx: p.bvx, vy: p.vy, vz: p.bvz, facing: p.facing,
     stance: p.stance, stanceT: p.stanceT, stanceDur: p.stanceDur,
     arm: p.arm, armT: p.armT, armDur: p.armDur, throwKind: p.throwKind,
     aimX: p.aimX, aimY: p.aimY, aimZ: p.aimZ,

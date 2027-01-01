@@ -97,7 +97,13 @@ export async function runStudio({ canvas, info, params }) {
   const roster = makeRoster(cat, seed).map((e) => withLook(e, forced));
   // &assets=<url of another assets/athletes/ folder, relative to the page> (work-in-progress bakes).
   const assetsBase = params.get('assets') || undefined;
-  const factory = await createBodyFactory({ category: cat, quality, assetsBase });
+  // &lazy=1 draws without waiting for the close-up level (detail 0 then shows the gameplay level,
+  // as in a match that has just started); &stall=<ms> is the end of wait of each download.
+  const stallMs = parseInt(params.get('stall') || '0', 10) || undefined;
+  // &patience=<ms> a body left at detail 0 takes the close-up level that long after it arrived.
+  const closeUpPatience = params.has('patience') ? parseInt(params.get('patience'), 10) || 0 : undefined;
+  const factory = await createBodyFactory({ category: cat, quality, assetsBase, stallMs, closeUpPatience });
+  if (params.get('lazy') !== '1') await factory.closeUps;
   const bodies = [];
   let target = new THREE.Vector3();
   let extent = 2;
@@ -251,5 +257,6 @@ export async function runStudio({ canvas, info, params }) {
   window.__bodies = bodies;
   window.__factory = factory;
   window.__renderer = renderer;
+  window.__draw = draw;
   window.__ready = true;
 }

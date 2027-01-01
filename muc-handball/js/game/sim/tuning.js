@@ -117,6 +117,8 @@ export const RULES = Object.freeze({
   holdLimit: 3.0,
   autoPassAt: 2.4,
   restartLimit: 3.0,
+  circle: 3.0, // m the opponents keep from a throw (they step out of that circle themselves, see motion.js)
+  circleWait: 2.4, // s of preparation after which a throw is whistled even with an opponent still inside it
   goalPause: 2.2,
   halfPause: 4.2, // (the half-time card of the HUD stays 4.2 s: the second half is not whistled under it)
   halfCut: 1.0, // s after the half-time whistle: the teams are on their new ends (a cut, under the half-time card)

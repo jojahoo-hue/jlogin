@@ -1,5 +1,6 @@
 // Checks the BODY runtime in a real browser (headless Chromium, software WebGL) through the studio
-// viewer: the public contract of a body, the draw-call budget, detail levels, disposal, no warnings.
+// viewer: the public contract of a body, the draw-call budget, detail levels, disposal, no warnings,
+// the close-up level that arrives after the match has started, and textures that fail.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -81,7 +82,7 @@ test('one body in the rest pose honours the contract', { timeout: 180000 }, asyn
     assert.ok(r.shadows && r.culling);
     assert.ok(r.tri[0] >= 20000 && r.tri[0] <= 35000, `detail 0: ${r.tri[0]} triangles`);
     assert.ok(r.tri[1] >= 5000 && r.tri[1] <= 9000, `detail 1: ${r.tri[1]} triangles`);
-    assert.ok(r.tri[2] <= 2700, `detail 2: ${r.tri[2]} triangles`);
+    assert.equal(r.tri[2], r.tri[1], 'above `low` the game never asks for detail 2: it is the gameplay level, not one more file');
     assert.deepEqual(ctx.logs, [], 'no console error or warning');
   });
 });
@@ -197,5 +198,153 @@ test('finalizePose: helper bones follow the 53 game bones', { timeout: 180000 },
     assert.ok(Math.abs(r.hip - 0.7) < 0.05, `the hip helper takes half of the thigh swing (${r.hip})`);
     assert.ok(r.back.helper < 1e-4, `helpers refresh without finalizePose (${r.back.helper})`);
     assert.deepEqual(ctx.logs, [], 'no console error or warning');
+  });
+});
+
+/** Waits until a request has been caught by a route (the page does not wait for it, the test must). */
+async function caught(held, what) {
+  for (let i = 0; i < 300 && held.length === 0; i++) await new Promise((resolve) => { setTimeout(resolve, 50); });
+  assert.equal(held.length, 1, what);
+}
+
+// The viewer with some athlete files intercepted before the page loads.
+async function viewer(query, routes, fn, size = { width: 320, height: 400 }) {
+  await withPage({ root, urlPath: '/README.md', ...size }, async (page, ctx) => {
+    await routes(page);
+    ctx.logs.length = 0;
+    await page.goto(`${ctx.server.url}/dev/body.html?${query}`, { waitUntil: 'load' });
+    await fn(page, ctx);
+  });
+}
+
+test('the close-up level is not waited for; bodies take it once it is there, without a change of mesh in the middle of a shot', { timeout: 240000 }, async () => {
+  const held = [];
+  const asked = [];
+  await viewer('cat=F&lineup=1&detail=0&quality=medium&ui=0&lazy=1&patience=3600000', async (page) => {
+    page.on('request', (r) => { if (/assets\/athletes\//.test(r.url())) asked.push(r.url().split('/').pop()); });
+    await page.route(/assets\/athletes\/f-l0\.bin/, (route) => { held.push(route); });
+  }, async (page, ctx) => {
+    // The picture is drawn while the close-up level (2 MB) is still on its way.
+    await waitReady(page, 180000);
+    await caught(held, 'the close-up level was asked for, in the background');
+    assert.deepEqual(asked.filter((f) => /^(m-|skin-m|scalp-m)/.test(f) || f === 'manifest.json' || /l[13]\.bin$/.test(f)), [], 'nothing of the other category, no level that is never shown');
+    const early = await page.evaluate(() => {
+      const bodies = window.__bodies;
+      // What the game does to every athlete: a render layer for the mirror of the floor.
+      for (const b of bodies) b.object3d.traverse((o) => { o.layers.enable(1); });
+      return {
+        state: window.__factory.info.closeUps,
+        bytes: window.__factory.info.bytes,
+        tri: bodies.map((b) => b.triangles()),
+        meshes: bodies.map((b) => b.object3d.children.filter((c) => c.isSkinnedMesh).length),
+      };
+    });
+    assert.equal(early.state, 'loading');
+    assert.ok(early.bytes > 400e3 && early.bytes < 1e6, `the factory waited for ${early.bytes} bytes`);
+    for (const n of early.tri) assert.ok(n >= 2500 && n <= 4600, `detail 0 shows the gameplay level meanwhile (${n} triangles)`);
+    assert.ok(early.meshes.every((n) => n === 3), 'one level built');
+    for (const route of held.splice(0)) await route.continue();
+    const r = await page.evaluate(async () => {
+      const bodies = window.__bodies;
+      const arrived = await window.__factory.closeUps;
+      const out = { arrived, state: window.__factory.info.closeUps };
+      // The shot goes on: nothing changes under the eyes of the visitor.
+      for (const b of bodies) { b.setDetail(0); b.object3d.updateMatrixWorld(true); }
+      out.during = bodies.map((b) => b.triangles());
+      // The next close-up of a body (it went back to the gameplay detail in between) is the real one.
+      bodies[0].setDetail(1);
+      out.between = bodies[0].triangles();
+      bodies[0].setDetail(0);
+      out.next = bodies[0].triangles();
+      const meshes = bodies[0].object3d.children.filter((c) => c.isSkinnedMesh);
+      out.meshes = meshes.length;
+      out.visible = meshes.filter((m) => m.visible).length;
+      out.layers = meshes.every((m) => (m.layers.mask & 2) !== 0 && m.castShadow && m.receiveShadow);
+      window.__draw();
+      out.others = bodies.slice(1).map((b) => b.triangles());
+      // An athlete created now has every level from the start.
+      const extra = window.__factory.create({ id: 99, team: 0, role: 'LW', number: 9, height: 1.7, hand: 'R', look: {} });
+      out.extra = extra.object3d.children.filter((c) => c.isSkinnedMesh).length;
+      extra.setDetail(0);
+      out.extraTri = extra.triangles();
+      extra.dispose();
+      return out;
+    });
+    assert.equal(r.arrived, true);
+    assert.equal(r.state, 'ready');
+    for (const n of r.during) assert.ok(n <= 4600, `no change of mesh during the shot (${n} triangles)`);
+    assert.ok(r.between <= 4600);
+    assert.ok(r.next >= 20000, `the next close-up shows the close-up level (${r.next} triangles)`);
+    assert.equal(r.meshes, 6);
+    assert.equal(r.visible, 3);
+    assert.ok(r.layers, 'the meshes built late carry the layers and shadows set on the first ones');
+    for (const n of r.others) assert.ok(n <= 4600, 'the bodies whose shot goes on keep their mesh, frame after frame');
+    assert.equal(r.extra, 6);
+    assert.ok(r.extraTri >= 20000);
+    assert.deepEqual(ctx.logs, [], 'no console error or warning');
+  }, { width: 480, height: 320 });
+});
+
+test('a close-up that does not end (the 7 m duel): once the patience is over the bodies take the close-up level where they stand', { timeout: 240000 }, async () => {
+  const held = [];
+  await viewer('cat=M&id=5&detail=0&quality=low&ui=0&lazy=1&patience=0', async (page) => {
+    await page.route(/assets\/athletes\/m-l2\.bin/, (route) => { held.push(route); });
+  }, async (page, ctx) => {
+    await waitReady(page, 180000);
+    const early = await page.evaluate(() => ({ state: window.__factory.info.closeUps, tri: window.__bodies[0].triangles() }));
+    assert.equal(early.state, 'loading');
+    assert.ok(early.tri <= 2700, `the gameplay level of the low tier meanwhile (${early.tri} triangles)`);
+    await caught(held, 'the close-up level was asked for');
+    for (const route of held.splice(0)) await route.continue();
+    const r = await page.evaluate(async () => {
+      const body = window.__bodies[0];
+      await window.__factory.closeUps;
+      const before = body.triangles();
+      window.__draw(); // nobody called setDetail: the body changes when its matrices are next updated
+      return { before, after: body.triangles(), drawn: window.__stats.perAthlete };
+    });
+    assert.equal(r.before, early.tri, 'nothing changes outside a frame');
+    assert.ok(r.after >= 2900 && r.after <= 4600, `the close-up level of the low tier (${r.after} triangles)`);
+    assert.equal(r.drawn, r.after);
+    assert.deepEqual(ctx.logs, [], 'no console error or warning');
+  });
+});
+
+test('a texture that fails or stalls is replaced by a plain one, with a warning; the close-up level that fails leaves the match level', { timeout: 240000 }, async () => {
+  await viewer('cat=M&id=2&detail=0&quality=low&ui=0&stall=1500', async (page) => {
+    await page.route(/assets\/athletes\/(skin-m-dark|hair\.webp)/, (route) => route.fulfill({ status: 404, body: 'gone' }));
+    await page.route(/assets\/athletes\/(skin-m-light|scalp-m)/, () => { /* never answered */ });
+    await page.route(/assets\/athletes\/m-l2\.bin/, (route) => route.fulfill({ status: 503, body: 'later' }));
+  }, async (page, ctx) => {
+    await waitReady(page, 180000);
+    const r = await page.evaluate(() => ({
+      degraded: window.__factory.info.degraded.slice().sort(),
+      closeUps: window.__factory.info.closeUps,
+      tri: window.__bodies[0].triangles(),
+      calls: window.__stats.calls,
+    }));
+    assert.deepEqual(r.degraded, ['hair.webp', 'scalp-m.png', 'skin-m-dark-1024.jpg', 'skin-m-light-1024.jpg']);
+    assert.equal(r.closeUps, 'failed');
+    assert.ok(r.tri >= 1500 && r.tri <= 2700, `the match level is shown in the close-up (${r.tri} triangles)`);
+    assert.ok(r.calls >= 3, 'the athlete is drawn');
+    const warnings = ctx.logs.filter((l) => l.startsWith('[warning] [body] '));
+    for (const f of ['skin-m-dark-1024.jpg', 'hair.webp']) assert.ok(warnings.some((l) => l.includes(`${f} could not be loaded`) && /HTTP 404/.test(l)), `${f}:\n${ctx.logs.join('\n')}`);
+    for (const f of ['skin-m-light-1024.jpg', 'scalp-m.png']) assert.ok(warnings.some((l) => l.includes(`${f} could not be loaded`) && /nothing received for 2 s/.test(l)), `${f}:\n${ctx.logs.join('\n')}`);
+    assert.ok(warnings.some((l) => /close-up level could not be loaded.*m-l2\.bin: HTTP 503/.test(l)));
+    assert.equal(warnings.length, 5);
+    // Nothing else: what is left is the browser's own report of the failed requests.
+    const other = ctx.logs.filter((l) => !l.startsWith('[warning] [body] ') && !/^\[http (404|503)\]|^\[error\] Failed to load resource|^\[requestfailed\]/.test(l));
+    assert.deepEqual(other, []);
+  });
+});
+
+test('a geometry file that fails rejects the factory with an Error that names it', { timeout: 240000 }, async () => {
+  await viewer('cat=F&id=2&detail=1&quality=medium&ui=0', async (page) => {
+    await page.route(/assets\/athletes\/f-l2\.bin/, (route) => route.fulfill({ status: 404, body: 'gone' }));
+  }, async (page, ctx) => {
+    await page.waitForFunction(() => /Erreur/.test(document.getElementById('info').textContent), null, { timeout: 120000 });
+    assert.match(await page.evaluate(() => document.getElementById('info').textContent), /athlete asset .*f-l2\.bin: HTTP 404/);
+    assert.ok(ctx.logs.some((l) => /\[pageerror\].*f-l2\.bin: HTTP 404/.test(l)));
+    assert.equal(await page.evaluate(() => window.__ready === true), false);
   });
 });

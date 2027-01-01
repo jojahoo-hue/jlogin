@@ -66,7 +66,10 @@ test('blocking and saving limbs are where the simulation has its colliders', () 
           limbPoint(anim, ri.limb, o);
           const d = Math.hypot(o[0] - ri.x, o[1] - ri.y, o[2] - ri.z);
           checked++;
-          assert.ok(d < 0.1, `${name} ${label(body)} t=${t.toFixed(2)}: ${ri.limb} is ${(d * 100).toFixed(1)} cm from its collider`);
+          // (a foot is wherever its stride has it when a leg save starts, which is not where the collider starts
+          // from: it takes 0.1 s to get onto it, the shortest reach there is, and does not jump there)
+          const going = ri.limb.startsWith('foot') && player.armT < 0.1 + 1e-6;
+          assert.ok(d < (going ? 0.3 : 0.1), `${name} ${label(body)} t=${t.toFixed(2)}: ${ri.limb} is ${(d * 100).toFixed(1)} cm from its collider`);
         } else if (player.arm === 'block') {
           for (const s of [1, -1]) {
             const h = blockHand(player, s);
